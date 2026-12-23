@@ -161,8 +161,7 @@ describe('MobileChatCard composer (DOM)', () => {
 
     // If send fails (returns false), button re-enables instead of staying stuck on "Continuing…"
     resolveContinue(false);
-    await new Promise((r) => setTimeout(r, 0));
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(((await screen.findByRole('button', { name: 'Continue' })) as HTMLButtonElement).disabled).toBe(false);
 
     // Hidden when reason is nothing_to_answer
     rerender(

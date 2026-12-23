@@ -151,6 +151,7 @@ const MUTATING_TOOLS = new Set([
   'bash',
   'process_image',
   'stage_to_public',
+  'add_font',
   'create_page',
   'set_page_visibility',
   'restart_preview',
@@ -678,6 +679,8 @@ export function EditorPage({
     activeGoogleKey,
     setActiveGoogleKey,
     folderNotice,
+    skippedFiles,
+    setSkippedFiles,
     setFolderNotice,
     attachGoogleUrl,
     recheckGoogleChip,
@@ -2976,6 +2979,14 @@ export function EditorPage({
                 />
               )}
 
+              {skippedFiles && (
+                <GoogleFolderNotice
+                  title="This file type can't be attached"
+                  message={`${skippedFiles} was left out. Attach photos, PDFs, Word .docx files or fonts (.woff2, .woff, .ttf, .otf).`}
+                  onDismiss={() => setSkippedFiles(null)}
+                />
+              )}
+
               {googleChips.length > 0 && (
                 <div className="space-y-1.5">
                   <GoogleResourceChipStrip
@@ -3326,6 +3337,8 @@ export function EditorPage({
           onRecheckGoogleChip={recheckGoogleChip}
           onAttachGoogleUrl={attachGoogleUrl}
           onDismissFolderNotice={() => setFolderNotice(null)}
+          skippedFiles={skippedFiles}
+          onDismissSkippedFiles={() => setSkippedFiles(null)}
           onPasteText={handlePasteText}
           uploading={uploading}
           onTriggerPhotoUpload={() => fileInputRef.current?.click()}

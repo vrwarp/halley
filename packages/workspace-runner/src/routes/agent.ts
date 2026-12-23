@@ -1,3 +1,4 @@
+import { countChanges } from '@halley/shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ChatClientMessageSchema, type OptimizationFindingDto } from '@halley/shared';
@@ -56,10 +57,10 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
       broadcast({
         type: 'checkpoint_created',
         checkpoint: prePass.checkpoint,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
       });
       notifySessionDiverged(
-        changes.length,
+        countChanges(changes),
         changes.map((c) => c.path),
       );
     }

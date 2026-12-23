@@ -1,4 +1,5 @@
 export * from './protocol.js';
+export * from './changes.js';
 export * from './ci-coverage.js';
 export * from './google-url.js';
 

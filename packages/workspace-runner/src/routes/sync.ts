@@ -1,3 +1,4 @@
+import { countChanges } from '@halley/shared';
 import path from 'node:path';
 import { SyncStartRequestSchema, type ConflictResolutionRecordDto, type MergeReviewStateDto } from '@halley/shared';
 import type { Hono } from 'hono';
@@ -514,7 +515,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     const changes = await changesOrEmpty();
     return c.json({
       ok: true,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((ch) => ch.path),
       baseSha: ctx.baseSha,
       prevBaseSha: ctx.prevBaseSha || null,
@@ -693,12 +694,12 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       broadcast({
         type: 'checkpoint_created',
         checkpoint: ckpt,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         origin: 'git',
       });
     }
     notifySessionDiverged(
-      changes.length,
+      countChanges(changes),
       changes.map((ch) => ch.path),
     );
     await persistMergeReviewState();
@@ -842,7 +843,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         await persistMergeReviewState();
         return c.json({
           ...result,
-          changedFilesCount: changes.length,
+          changedFilesCount: countChanges(changes),
           changedFiles: changes.map((ch) => ch.path),
           review: ctx.activeMergeState,
         });
@@ -852,7 +853,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       const changes = await changesOrEmpty();
       return c.json({
         ...result,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         changedFiles: changes.map((ch) => ch.path),
       });
     } finally {

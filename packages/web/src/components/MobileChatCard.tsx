@@ -69,6 +69,8 @@ interface Props {
   googleChips?: GoogleChipState[];
   activeGoogleKey?: string | null;
   folderNotice?: string | null;
+  skippedFiles?: string | null;
+  onDismissSkippedFiles?: () => void;
   onSelectGoogleChip?: (key: string | null) => void;
   onRemoveGoogleChip?: (key: string) => void;
   onChangeGoogleIntent?: (key: string, intent: GoogleResourceIntent) => void;
@@ -135,6 +137,8 @@ export function MobileChatCard({
   googleChips = [],
   activeGoogleKey = null,
   folderNotice = null,
+  skippedFiles = null,
+  onDismissSkippedFiles,
   onSelectGoogleChip,
   onRemoveGoogleChip,
   onChangeGoogleIntent,
@@ -668,6 +672,13 @@ export function MobileChatCard({
             <>
               {folderNotice && onDismissFolderNotice && (
                 <GoogleFolderNotice message={folderNotice} onDismiss={onDismissFolderNotice} />
+              )}
+              {skippedFiles && onDismissSkippedFiles && (
+                <GoogleFolderNotice
+                  title="This file type can't be attached"
+                  message={`${skippedFiles} was left out. Attach photos, PDFs, Word .docx files or fonts (.woff2, .woff, .ttf, .otf).`}
+                  onDismiss={onDismissSkippedFiles}
+                />
               )}
 
               {googleChips.length > 0 && onSelectGoogleChip && onRemoveGoogleChip && (
