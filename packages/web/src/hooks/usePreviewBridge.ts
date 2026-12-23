@@ -74,6 +74,12 @@ function measureSafeAreaBottom(): number {
   return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
 }
 
+/** Whether two addresses are the same page (ignoring the query and a trailing slash). */
+function samePath(a: string, b: string): boolean {
+  const path = (url: string) => new URL(url, window.location.href).pathname.replace(/\/+$/, '');
+  return path(a) === path(b);
+}
+
 /** Longer than the page's own request for the change list may take (8 s in hot-client.ts). */
 const REFRESH_ANSWER_TIMEOUT_MS = 10_000;
 
@@ -134,6 +140,13 @@ export function usePreviewBridge({
   const recoveryAttemptsRef = useRef(0);
   /** How often a broken page was loaded again to see whether only a restart was to blame. */
   const brokenReloadsRef = useRef(0);
+  /** One of those failures said that the preview server had stopped. */
+  const restartSeenRef = useRef(false);
+  /**
+   * Where the editor last sent the preview, until a page reports in. Unlike `pendingRouteRef` it does
+   * not run out, because a page can take long to render.
+   */
+  const navigationRef = useRef<{ path: string; retried: boolean } | null>(null);
   const pinsRef = useRef<PreviewPin[]>([]);
   const pendingHighlightKeyRef = useRef<string | null>(null);
   const onElementContextStable = useStableCallback(onElementContext);
@@ -336,6 +349,19 @@ export function usePreviewBridge({
       const href = win?.location?.href;
       if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) return;
       recordLoad(session.id, doc?.title === 'Preview starting…');
+      const navigation = navigationRef.current;
+      if (navigation) {
+        const arrived = samePath(href, navigation.path);
+        if (arrived || navigation.retried) navigationRef.current = null;
+        if (!arrived && !navigation.retried) {
+          // The page being left reloaded itself and so cancelled the navigation. After a rename that
+          // page no longer exists: the preview would stay on its 404.
+          navigation.retried = true;
+          expectLoad('navigate');
+          replaceFrameLocation(frame, navigation.path);
+          return;
+        }
+      }
       if (doc && isBrokenPreviewPage(doc)) {
         const path = win.location.pathname.split('/').slice(3).join('/');
         const base = (session.astroBase || '').replace(/^\/+|\/+$/g, '');
@@ -352,7 +378,9 @@ export function usePreviewBridge({
             if (!message && (tries += 1) < 30) return readLater();
             // The dev server stopped while it rendered the page, or cut it off without a reason: probably
             // nothing is wrong with it. When it keeps failing, the message is all there is to show.
-            const reloads = TRANSIENT_PREVIEW_ERROR_RE.test(message) ? MAX_RESTART_RELOADS : message ? 0 : 1;
+            // One restart can cut the page off more than once, the second time without a reason.
+            if (TRANSIENT_PREVIEW_ERROR_RE.test(message)) restartSeenRef.current = true;
+            const reloads = message && !TRANSIENT_PREVIEW_ERROR_RE.test(message) ? 0 : restartSeenRef.current ? MAX_RESTART_RELOADS : 1;
             if (brokenReloadsRef.current >= reloads) {
               setPageError({ route, message, checking: false });
               return;
@@ -368,6 +396,7 @@ export function usePreviewBridge({
       if (doc?.getElementById('__halley-bridge-host')) {
         recoveryAttemptsRef.current = 0;
         brokenReloadsRef.current = 0;
+        restartSeenRef.current = false;
         return;
       }
       const contentType = doc?.contentType || '';
@@ -431,6 +460,7 @@ export function usePreviewBridge({
     setPageError(null);
     recoveryAttemptsRef.current = 0;
     brokenReloadsRef.current = 0;
+    restartSeenRef.current = false;
     const clean = route.startsWith('/') ? route : `/${route}`;
     lastNavigationAtRef.current = Date.now();
     pendingRouteRef.current = clean;
@@ -441,7 +471,9 @@ export function usePreviewBridge({
     }, 5_000);
     if (iframeRef.current) {
       expectLoad('navigate');
-      replaceFrameLocation(iframeRef.current, previewPath(session, clean));
+      const path = previewPath(session, clean);
+      navigationRef.current = { path, retried: false };
+      replaceFrameLocation(iframeRef.current, path);
     }
     setCurrentRoute(clean);
     return true;
@@ -552,6 +584,7 @@ export function usePreviewBridge({
         clearRefreshTimer();
         recoveryAttemptsRef.current = 0;
         pendingRouteRef.current = null;
+        navigationRef.current = null;
         if (pendingRouteTimerRef.current) {
           clearTimeout(pendingRouteTimerRef.current);
           pendingRouteTimerRef.current = null;
@@ -605,6 +638,7 @@ export function usePreviewBridge({
       } else if (data.type === 'halley:route-changed') {
         reportRoute(data.route, pendingRouteRef.current !== null);
         pendingRouteRef.current = null;
+        navigationRef.current = null;
         if (pendingRouteTimerRef.current) {
           clearTimeout(pendingRouteTimerRef.current);
           pendingRouteTimerRef.current = null;
