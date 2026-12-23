@@ -58,6 +58,7 @@ import { setReplayState } from '../help/replay/capture.js';
 import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
+import { CapturePrimerModal } from '../components/CapturePrimerModal.js';
 import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
@@ -303,6 +304,8 @@ export function EditorPage({
   const [undoPubReason, setUndoPubReason] = useState('');
   const [undoPubBusy, setUndoPubBusy] = useState(false);
   const [showBranchOffModal, setShowBranchOffModal] = useState(false);
+  const [showCapturePrimer, setShowCapturePrimer] = useState(false);
+  const [capturePrimerHint, setCapturePrimerHint] = useState<string | null>(null);
   const [branchOffBusy, setBranchOffBusy] = useState(false);
   const [branchOffError, setBranchOffError] = useState<string | null>(null);
 
@@ -557,6 +560,7 @@ export function EditorPage({
         showDebug ||
         showBranchOffModal ||
         showUndoPubModal ||
+        showCapturePrimer ||
         showHistory ||
         showPageSwitcher
       ) {
@@ -589,6 +593,7 @@ export function EditorPage({
     showDebug,
     showBranchOffModal,
     showUndoPubModal,
+    showCapturePrimer,
     showHistory,
     showPageSwitcher,
   ]);
@@ -745,8 +750,6 @@ export function EditorPage({
   // Desktop Chromium Capture-into-Draw preview screenshot state
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const captureSessionRef = useRef<PreviewCaptureSession | null>(null);
-  const [showCapturePrimer, setShowCapturePrimer] = useState(false);
-  const [capturePrimerHint, setCapturePrimerHint] = useState<string | null>(null);
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [markupFrame, setMarkupFrame] = useState<CapturedFrame | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
@@ -766,18 +769,6 @@ export function EditorPage({
       captureSessionRef.current = null;
     };
   }, [sessionId]);
-
-  useEffect(() => {
-    if (!showCapturePrimer) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowCapturePrimer(false);
-        setCapturePrimerHint(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showCapturePrimer]);
 
   const grabPreviewIntoMarkup = async () => {
     const target = previewFrameRef.current;
@@ -808,25 +799,25 @@ export function EditorPage({
       return;
     }
     setCapturePrimerHint(null);
-    setShowCapturePrimer((prev) => !prev);
+    setShowCapturePrimer(true);
   };
 
   const handleConfirmCapturePrimer = async () => {
     const target = previewFrameRef.current;
     const cap = captureSessionRef.current;
     if (!target || !cap) return;
+    // Close before sharing starts: the modal covers the preview, so it could end up in the picture.
+    setShowCapturePrimer(false);
     setCapturePrimerHint(null);
     // Must be called synchronously inside the click handler to satisfy Chrome transient user activation.
     const status = await cap.ensureStream(target);
     if (status === 'ready') {
-      setShowCapturePrimer(false);
       await grabPreviewIntoMarkup();
     } else if (status === 'wrong-surface') {
       setCapturePrimerHint('Please select this Halley tab so we can capture the preview.');
-    } else {
-      // User dismissed Chrome's dialog — return quietly with draft text preserved.
-      setShowCapturePrimer(false);
+      setShowCapturePrimer(true);
     }
+    // Otherwise the user dismissed Chrome's dialog: return quietly with draft text preserved.
   };
 
   const handleRetryBoot = async () => {
@@ -3052,47 +3043,6 @@ export function EditorPage({
                   />
                 )}
 
-                {showCapturePrimer && !activeGoogleChip && !showAddGooglePopover && canCapturePreview && !markupFrame && (
-                  <div
-                    role="dialog"
-                    aria-label="Take a preview screenshot"
-                    className="absolute bottom-full left-0 right-0 z-20 mb-2 rounded-xl border border-[#DCD8D0] bg-white p-3 shadow-[0_12px_28px_rgba(28,25,23,0.14)]"
-                  >
-                    <p className="text-xs font-semibold text-stone-900">Take a preview screenshot</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-stone-600">
-                      Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.
-                    </p>
-                    {capturePrimerHint && (
-                      <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
-                        {capturePrimerHint}
-                      </p>
-                    )}
-                    <div className="mt-2.5 flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowCapturePrimer(false);
-                          setCapturePrimerHint(null);
-                        }}
-                        className="rounded-md px-2.5 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 hover:text-stone-800"
-                      >
-                        Not now
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmCapturePrimer()}
-                        className="rounded-md bg-stone-900 px-3 py-1 text-[11px] font-semibold text-white hover:bg-stone-800"
-                      >
-                        Continue
-                      </button>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1.5 left-24 h-3 w-3 rotate-45 border-b border-r border-[#DCD8D0] bg-white"
-                    />
-                  </div>
-                )}
-
                 <DesktopComposer
                   isBrowseOnly={isBrowseOnly}
                   composerRef={composerRef}
@@ -3114,18 +3064,15 @@ export function EditorPage({
                   canCapturePreview={canCapturePreview}
                   isPreviewPaused={isPreviewPaused}
                   markupActive={Boolean(markupFrame)}
-                  showCapturePrimer={showCapturePrimer}
                   onOpenEarlierEdit={() => setShowEarlierEdit(true)}
                   onOpenAddGooglePopover={() => {
                     setActiveGoogleKey(null);
-                    setShowCapturePrimer(false);
                     setShowAddGooglePopover(true);
                   }}
                   onTriggerScreenshot={handleScreenshotClick}
                   onCloseOtherPopovers={() => {
                     setActiveGoogleKey(null);
                     setShowAddGooglePopover(false);
-                    setShowCapturePrimer(false);
                   }}
                   persona={persona}
                   onChangePersona={(next) => {
@@ -4119,6 +4066,14 @@ export function EditorPage({
             void loadSessionMeta();
           }}
           onOpenExistingRoute={(route) => navigatePreview(route)}
+        />
+      )}
+
+      {showCapturePrimer && canCapturePreview && (
+        <CapturePrimerModal
+          hint={capturePrimerHint}
+          onCancel={() => setShowCapturePrimer(false)}
+          onContinue={() => void handleConfirmCapturePrimer()}
         />
       )}
 

@@ -10,6 +10,7 @@ sources:
   - packages/web/src/hooks/usePreviewBridge.ts
   - packages/astro-dev-edit/src/hot-client.ts
   - packages/web/src/components/DesktopComposer.tsx
+  - packages/web/src/components/CapturePrimerModal.tsx
   - packages/web/src/components/MobileChatCard.tsx
   - packages/web/src/components/GoogleResourceChips.tsx
   - packages/web/src/components/QueuedMessagesShelf.tsx
@@ -81,7 +82,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab. Its icon is a camera; the same camera on a dashed tile beside an attached screenshot takes another one. There is no other camera or screenshot button in the editor.
 
-- The first time, Halley's own small box **Take a preview screenshot** explains **Chrome will ask once to share this tab so Halley can capture your preview. You can stop anytime.** Choose **Continue** or **Not now** in that box; after **Continue**, the browser shows its own window asking which tab to share. Picking another tab gives **Please select this Halley tab so we can capture the preview.**
+- Unless you are already sharing the tab, Halley's own window **Take a preview screenshot** opens in the middle of the screen and explains **Next, Chrome will ask to share this tab so Halley can capture your preview. You can stop sharing anytime.** Choose **Continue** or **Not now**; after **Continue**, Halley's window closes and the browser shows its own window asking to share the tab. Picking another tab brings Halley's window back with **Please select this Halley tab so we can capture the preview.** While sharing stays on, further screenshots are taken straight away; after you stop sharing, reload the page or open another draft, both windows appear again.
 - The preview freezes and a toolbar appears. Draw by pressing and dragging across the picture; a single click draws nothing. The arrow is selected to begin with. The toolbar has: **Draw arrow**, **Draw circle**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
 - While site checks have paused the preview, the item reads **Resume preview to capture** and is disabled.
 

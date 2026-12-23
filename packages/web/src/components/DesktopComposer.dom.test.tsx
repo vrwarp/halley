@@ -29,7 +29,6 @@ function makeProps(overrides: Partial<DesktopComposerProps> = {}): DesktopCompos
     canCapturePreview: true,
     isPreviewPaused: false,
     markupActive: false,
-    showCapturePrimer: false,
     onOpenAddGooglePopover: vi.fn(),
     onTriggerScreenshot: vi.fn(),
     onCloseOtherPopovers: vi.fn(),
