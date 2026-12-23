@@ -755,6 +755,7 @@ export interface DebugTraceDto {
     sessionTitle?: string | null;
     googleWorkspaceSkill?: string | null;
     emailSkill?: string | null;
+    fontSkill?: string | null;
     agentsMd: string | null;
     contextNotes?: string[];
   };

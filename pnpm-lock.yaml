@@ -164,6 +164,9 @@ importers:
       sharp:
         specifier: ^0.34.1
         version: 0.34.5
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1
       ws:
         specifier: ^8.18.1
         version: 8.23.0
@@ -3019,6 +3022,10 @@ packages:
         optional: true
       jsdom:
         optional: true
+
+  wawoff2@2.0.1:
+    resolution: {integrity: sha512-r0CEmvpH63r4T15ebFqeOjGqU4+EgTx4I510NtK35EMciSdcTxCw3Byy3JnBonz7iyIFZ0AbVo0bbFpEVuhCYA==}
+    hasBin: true
 
   web-namespaces@2.0.1:
     resolution: {integrity: sha512-bKr1DkiNa2krS7qxNtdrtHAmzuYGFQLiQ13TsorsdT6ULTkPLKuu5+GsFpDlg6JFjUTwX2DyhMPG2be8uPrqsQ==}
@@ -6153,6 +6160,10 @@ snapshots:
       - terser
       - tsx
       - yaml
+
+  wawoff2@2.0.1:
+    dependencies:
+      argparse: 2.0.1
 
   web-namespaces@2.0.1: {}
 

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { FONT_FILE_RE } from '../fonts.js';
 import { DOCX_MIME, UNSUPPORTED_DOC_EXT, isDocx } from '../docx-html.js';
 import type { RunnerContext } from '../runner-context.js';
 
@@ -40,7 +41,7 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
       return c.json({ error: 'Missing file' }, 400);
     }
     const buf = Buffer.from(await file.arrayBuffer());
-    // Photos, PDFs and Word documents from the chat (stageFile sends images through stageImage)
+    // Photos, PDFs, Word documents and fonts from the chat (stageFile sends images through stageImage)
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     if (UNSUPPORTED_DOC_EXT.test(file.name)) {
       return c.json({ error: `${file.name}: this kind of document can't be read. Save it as .docx or PDF and attach it again.` }, 415);
@@ -49,7 +50,9 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
       ? await uploadManager.stageFile(file.name, 'application/pdf', buf)
       : isDocx(file.name, file.type)
         ? await uploadManager.stageFile(file.name, DOCX_MIME, buf)
-        : await uploadManager.stageImage(file.name, file.type || 'image/png', buf);
+        : FONT_FILE_RE.test(file.name)
+          ? await uploadManager.stageFile(file.name, `font/${path.extname(file.name).slice(1).toLowerCase()}`, buf)
+          : await uploadManager.stageImage(file.name, file.type || 'image/png', buf);
     return c.json({ attachment: staged });
   });
 
