@@ -2326,7 +2326,12 @@ export function buildClientBridgeScript(previewBase: string): string {
     return false;
   }
 
+  function tellReloading(cause) {
+    window.parent.postMessage({ type: 'halley:reloading', cause }, window.location.origin);
+  }
+
   function reloadWithToast(msg) {
+    tellReloading('edit');
     try {
       sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));
       sessionStorage.setItem('__halley_toast', String(msg || ''));
@@ -4357,6 +4362,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Edit conflict' }, window.location.origin);
         setTimeout(() => {
           if (activeEl) return; // user started another edit; the next save will 409 again if stale
+          tellReloading('edit_conflict');
           try {
             sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));
           } catch (storageErr) {
@@ -4693,17 +4699,22 @@ export function buildClientBridgeScript(previewBase: string): string {
       else void performUndo();
     } else if (msg.type === 'halley:refresh') {
       if (!hot) {
-        if (!activeEl) window.location.reload();
+        if (activeEl) return;
+        tellReloading('turn_end');
+        window.location.reload();
         return;
       }
       hot.refresh().then(() => {
         window.parent.postMessage({ type: 'halley:refresh-current', id: msg.id }, window.location.origin);
       }).catch((err) => {
         console.warn('[halley-dev-edit] checking for changes failed; reloading', err);
-        if (!activeEl) window.location.reload();
+        if (activeEl) return;
+        tellReloading('turn_end');
+        window.location.reload();
       });
     } else if (msg.type === 'halley:reload') {
       if (activeEl && !msg.force) return;
+      tellReloading(msg.cause || 'other');
       try {
         sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));
       } catch (err) {
@@ -4740,6 +4751,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       const here = new URL(window.location.href);
       if (url.pathname === here.pathname && url.search === here.search) {
         // Same page (e.g. a #section link): no new editor step.
+        if (url.href.indexOf('#') < 0) tellReloading('navigate');
         window.location.replace(url.href);
         return;
       }

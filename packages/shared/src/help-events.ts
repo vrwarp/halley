@@ -161,6 +161,45 @@ const LiveConnectionEvent = z.object({
   attempt: z.number().int().min(0).max(10_000).optional(),
 });
 
+/**
+ * Why the site preview loaded a page: opened, asked for by the person or by the editor, or by the page
+ * itself (`file_change` … `edit_conflict`). `dev_server`: astro dev asked, without a change we know of.
+ * `unexplained`: nothing in Halley asked for it.
+ */
+export const PREVIEW_LOAD_CAUSES = [
+  'open',
+  'navigate',
+  'button',
+  'undo',
+  'site_update',
+  'page_action',
+  'turn_end',
+  'checkpoint',
+  'resumed',
+  'reconnect',
+  'recovery',
+  'starting',
+  'server_ready',
+  'file_change',
+  'missed_change',
+  'server_restart',
+  'dev_server',
+  'edit',
+  'edit_conflict',
+  'other',
+  'unexplained',
+] as const;
+export type PreviewLoadCause = (typeof PREVIEW_LOAD_CAUSES)[number];
+
+/** The site preview loaded a page (again). Which files changed is inside-only. */
+const PreviewLoadEvent = z.object({
+  ...base,
+  kind: z.literal('preview_load'),
+  cause: z.enum(PREVIEW_LOAD_CAUSES),
+  /** Time since the load before. */
+  sinceMs: ms.optional(),
+});
+
 /** An assistant run started or ended. */
 const AssistantRunEvent = z.object({
   ...base,
@@ -395,6 +434,7 @@ const EVENT_SCHEMAS = [
   RequestEvent,
   LiveMessageEvent,
   LiveConnectionEvent,
+  PreviewLoadEvent,
   AssistantRunEvent,
   ErrorEvent,
   FreezeEvent,
@@ -436,6 +476,7 @@ export type HelpTapEvent = z.infer<typeof TapEvent> & Inside;
 export type HelpRequestEvent = z.infer<typeof RequestEvent> & Inside;
 export type HelpLiveMessageEvent = z.infer<typeof LiveMessageEvent> & Inside;
 export type HelpLiveConnectionEvent = z.infer<typeof LiveConnectionEvent> & Inside;
+export type HelpPreviewLoadEvent = z.infer<typeof PreviewLoadEvent> & Inside;
 export type HelpAssistantRunEvent = z.infer<typeof AssistantRunEvent> & Inside;
 export type HelpErrorEvent = z.infer<typeof ErrorEvent> & Inside;
 export type HelpFreezeEvent = z.infer<typeof FreezeEvent> & Inside;
@@ -455,6 +496,7 @@ export type HelpEvent =
   | HelpRequestEvent
   | HelpLiveMessageEvent
   | HelpLiveConnectionEvent
+  | HelpPreviewLoadEvent
   | HelpAssistantRunEvent
   | HelpErrorEvent
   | HelpFreezeEvent

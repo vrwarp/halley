@@ -4,11 +4,13 @@ import type {
   LiveRefreshState,
   PostMessageFromPreview,
   PostMessageToPreview,
+  PreviewLoadCause,
   PreviewMode,
   PreviewRect,
 } from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { reportIgnored, useStableCallback } from '../lib/retry.js';
+import { getRecorder } from '../help/instance.js';
 import { tracedFetch } from '../help/traced-fetch.js';
 import { isBrokenPreviewPage, readPreviewError, type PreviewPageError } from '../lib/preview-error.js';
 
@@ -78,6 +80,19 @@ const REFRESH_ANSWER_TIMEOUT_MS = 10_000;
 /** Reloads of a page that keeps failing as if the preview server had just stopped. */
 const MAX_RESTART_RELOADS = 3;
 
+interface ExpectedLoad {
+  cause: PreviewLoadCause;
+  files?: string[];
+  at: number;
+  /** The page being left: it may still finish loading before the new one does. */
+  leaving: Document | null;
+  /** Why the page being left was loaded, while its own load has not been recorded. */
+  before: ExpectedLoad | null;
+}
+
+/** A load this long after someone asked for one has another cause. */
+const LOAD_CAUSE_TTL_MS = 30_000;
+
 const TRANSIENT_PREVIEW_ERROR_RE =
   /transport was disconnected|The service (?:is no longer running|was stopped)|Preview upstream temporarily unavailable|502 Bad Gateway|503 Service Temporarily Unavailable|504 Gateway Time-out/i;
 
@@ -107,6 +122,8 @@ export function usePreviewBridge({
   /** Set while the preview holds a page that could not be rendered. */
   const [pageError, setPageError] = useState<PreviewPageError | null>(null);
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadCauseRef = useRef<ExpectedLoad | null>(null);
+  const lastLoadRef = useRef<{ session: string; at: number; starting: boolean } | null>(null);
   const refreshSeqRef = useRef(0);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPreviewReloadAtRef = useRef(0);
@@ -132,6 +149,50 @@ export function usePreviewBridge({
     const initial = firstRouteReportRef.current;
     firstRouteReportRef.current = false;
     onRouteReportStable(route, shellInitiated || initial);
+  };
+
+  const previewDocument = (): Document | null => {
+    try {
+      return iframeRef.current?.contentDocument ?? null;
+    } catch (err) {
+      reportIgnored(err, 'preview frame cross-origin while noting a load');
+      return null;
+    }
+  };
+
+  /** The next load of the preview is for this reason (Help shows it: a reload nobody expected is a bug). */
+  const expectLoad = (cause: PreviewLoadCause, files?: string[]) => {
+    const leaving = previewDocument();
+    const pending = loadCauseRef.current;
+    const before = pending && pending.leaving === leaving ? pending.before : pending;
+    loadCauseRef.current = { cause, files, at: Date.now(), leaving, before: before && { ...before, before: null } };
+  };
+
+  const recordLoad = (sessionId: string, starting: boolean) => {
+    const now = Date.now();
+    const last = lastLoadRef.current?.session === sessionId ? lastLoadRef.current : null;
+    let expected = loadCauseRef.current;
+    if (expected?.leaving && expected.leaving === previewDocument()) {
+      // the page being left only now finished loading; the one asked for is still to come
+      const own = expected.before;
+      loadCauseRef.current = { ...expected, before: null };
+      expected = own;
+    } else {
+      loadCauseRef.current = null;
+    }
+    lastLoadRef.current = { session: sessionId, at: now, starting };
+    const known = expected && now - expected.at < LOAD_CAUSE_TTL_MS ? expected : null;
+    const cause: PreviewLoadCause = starting
+      ? 'starting'
+      : !last
+        ? 'open'
+        : (known?.cause ?? (last.starting ? 'server_ready' : 'unexplained'));
+    getRecorder().record({
+      kind: 'preview_load',
+      cause,
+      ...(last ? { sinceMs: Math.min(now - last.at, 24 * 3600_000) } : {}),
+      ...(known?.files?.length ? { inside: { detail: known.files.join(', ').slice(0, 2000) } } : {}),
+    });
   };
 
   const clearRecoveryTimer = () => {
@@ -173,7 +234,7 @@ export function usePreviewBridge({
     }
   };
 
-  const reloadPreview = (force = false) => {
+  const reloadPreview = (force = false, cause: PreviewLoadCause = 'other') => {
     const now = Date.now();
     if (!force) {
       if (pendingRouteRef.current !== null) return;
@@ -188,6 +249,7 @@ export function usePreviewBridge({
       // A navigation is still on its way: the frame may still hold the page being left, and
       // reloading that page would cancel the navigation (the preview then stays on the old page).
       // Loading the target afresh is the reload that was asked for.
+      expectLoad(cause);
       replaceFrameLocation(frame, previewPath(session, pendingRouteRef.current));
       return;
     }
@@ -198,6 +260,7 @@ export function usePreviewBridge({
         const href = win?.location?.href;
         if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) {
           if (force || href === 'about:blank') {
+            expectLoad(cause);
             replaceFrameLocation(frame, previewPath(session, currentRouteRef.current));
           }
           return;
@@ -205,6 +268,7 @@ export function usePreviewBridge({
         const hasBridge = Boolean(doc?.getElementById('__halley-bridge-host'));
         if (!hasBridge) {
           if (force || doc?.readyState === 'complete') {
+            expectLoad(cause);
             if (typeof win?.location?.reload === 'function') {
               win.location.reload();
             } else {
@@ -218,12 +282,13 @@ export function usePreviewBridge({
         // reset src back to preview when forced.
         reportIgnored(err, 'preview frame cross-origin during reload');
         if (force) {
+          expectLoad(cause);
           replaceFrameLocation(frame, previewPath(session, currentRouteRef.current));
         }
         return;
       }
     }
-    postToPreview({ type: 'halley:reload', force });
+    postToPreview({ type: 'halley:reload', force, cause });
   };
 
   /**
@@ -240,7 +305,7 @@ export function usePreviewBridge({
       reportIgnored(err, 'preview frame cross-origin during refresh');
     }
     if (!bridged || pendingRouteRef.current !== null) {
-      reloadPreview(true);
+      reloadPreview(true, 'turn_end');
       return;
     }
     clearRefreshTimer();
@@ -249,7 +314,7 @@ export function usePreviewBridge({
     refreshTimerRef.current = setTimeout(() => {
       refreshTimerRef.current = null;
       // not forced: the page may be slow, and someone may be typing in it
-      reloadPreview();
+      reloadPreview(false, 'turn_end');
     }, REFRESH_ANSWER_TIMEOUT_MS);
   };
 
@@ -270,6 +335,7 @@ export function usePreviewBridge({
       const doc = frame.contentDocument;
       const href = win?.location?.href;
       if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) return;
+      recordLoad(session.id, doc?.title === 'Preview starting…');
       if (doc && isBrokenPreviewPage(doc)) {
         const path = win.location.pathname.split('/').slice(3).join('/');
         const base = (session.astroBase || '').replace(/^\/+|\/+$/g, '');
@@ -343,7 +409,7 @@ export function usePreviewBridge({
               const data = (await res.json()) as { astroReady?: boolean; astroState?: string };
               if (data.astroState === 'crashed') return giveUp();
               if (data.astroReady) {
-                reloadPreview(true);
+                reloadPreview(true, 'recovery');
                 return;
               }
             }
@@ -374,6 +440,7 @@ export function usePreviewBridge({
       pendingRouteTimerRef.current = null;
     }, 5_000);
     if (iframeRef.current) {
+      expectLoad('navigate');
       replaceFrameLocation(iframeRef.current, previewPath(session, clean));
     }
     setCurrentRoute(clean);
@@ -513,6 +580,8 @@ export function usePreviewBridge({
         }
       } else if (data.type === 'halley:refresh-current') {
         if (data.id === refreshSeqRef.current) clearRefreshTimer();
+      } else if (data.type === 'halley:reloading') {
+        expectLoad(data.cause, data.files);
       } else if (data.type === 'halley:hot-status') {
         setLiveRefresh(data.state);
       } else if (data.type === 'halley:navigate-request') {
@@ -527,6 +596,7 @@ export function usePreviewBridge({
         const prefix = session ? previewPath(session, '/').replace(/\/$/, '') : null;
         const inPreview = prefix !== null && (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`));
         if (!inPreview || !onNavigateRequest) {
+          expectLoad('navigate');
           replaceFrameLocation(frame, target.href);
           return;
         }

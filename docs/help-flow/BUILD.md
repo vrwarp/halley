@@ -13,7 +13,7 @@ the server-side evidence collector. No Help UI yet.
 
 - `HELP_EVENT_SCHEMA_VERSION` (`1`); every event carries `v`, `t` (device epoch ms) and `seq`.
 - `HelpEventSchema` (Zod, discriminated on `kind`) and the type `HelpEvent`. Kinds:
-  `screen`, `intent`, `tap`, `request`, `live_message`, `live_connection`, `assistant_run`,
+  `screen`, `intent`, `tap`, `request`, `live_message`, `live_connection`, `preview_load`, `assistant_run`,
   `error`, `freeze`, `console_error`, `service_worker`, `network`, `device`, `recorder`, `repeat`.
 - **Two zones by construction.** Top-level fields only accept ids, codes, enums, numbers, route
   templates, fixed labels and normalised stack frames (patterns and enums, objects are strict).

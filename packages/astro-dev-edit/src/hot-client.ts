@@ -158,7 +158,8 @@ export function buildHotClientScript(previewBase: string): string {
     // an earlier change of this file that still needs a reload is not settled by a newer one
     const before = stale.get(change.file);
     const asked = Boolean(change.asked) || Boolean(before && before.asked);
-    const entry = { hash: change.hash, at: change.at || Date.now(), minor, asked };
+    const recovered = Boolean(change.recovered) || Boolean(before && before.recovered);
+    const entry = { hash: change.hash, at: change.at || Date.now(), minor, asked, recovered };
     stale.set(change.file, entry);
     if (refreshWanted) schedule();
     if (minor) return;
@@ -291,6 +292,15 @@ export function buildHotClientScript(previewBase: string): string {
 
   function reloadPage() {
     reloadStartedAt = Date.now();
+    const files = [];
+    let recovered = false;
+    stale.forEach((s, file) => {
+      if (s.minor) return;
+      files.push(file);
+      if (s.recovered) recovered = true;
+    });
+    const cause = outdated ? 'server_restart' : refreshWanted ? 'turn_end' : recovered ? 'missed_change' : files.length ? 'file_change' : 'dev_server';
+    window.parent.postMessage({ type: 'halley:reloading', cause, files: files.slice(0, 10) }, window.location.origin);
     rememberShown();
     try {
       sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));

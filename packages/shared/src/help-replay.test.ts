@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP_EVENT_SCHEMA_VERSION, isMediumEvent, parseHelpEvent, toExportableEvent, type HelpEvent } from './help-events.js';
+import { HELP_EVENT_SCHEMA_VERSION, HelpEventSchema, isMediumEvent, parseHelpEvent, toExportableEvent, type HelpEvent } from './help-events.js';
 import { HelpReplaySchema, PREVIEW_NOT_RECORDED_NOTE, buildHelpReplay, clockOffset, isHelpOwnEvent, maskReplay, ringFor, stepStripLine, storyboard } from './help-replay.js';
 
 let seq = 0;
@@ -151,6 +151,21 @@ describe('storyboard and the step strip', () => {
     const req = toExportableEvent(ev({ t: T, kind: 'request', requestId: 'b-a-1', method: 'POST', route: '/api/x', outcome: 'http_error', status: 500, ms: 12.4 }))!;
     expect(stepStripLine(req)).toBe('POST `/api/x` → 500 (12 ms) [`b-a-1`]');
     expect(stepStripLine(req, (k, v) => (k === 'id' ? null : v))).toBe('POST `/api/x` → 500 (12 ms) [`?`]');
+  });
+});
+
+describe('why the preview loaded', () => {
+  const load = (cause: 'open' | 'navigate' | 'file_change' | 'unexplained', sinceMs?: number) =>
+    ({ v: 1, t: 1, seq: 1, kind: 'preview_load', cause, ...(sinceMs === undefined ? {} : { sinceMs }) }) as const;
+  it('is a step of its own, except when another page was opened', () => {
+    expect(stepStripLine(load('open'))).toBe('preview opened');
+    expect(stepStripLine(load('navigate', 900))).toBeNull();
+    expect(stepStripLine(load('unexplained', 20_140))).toBe('preview reloaded: unexplained (20.1 s after the load before)');
+  });
+  it('keeps the changed files inside', () => {
+    const ev = { ...load('file_change', 5), inside: { detail: 'src/pages/index.astro' } };
+    expect(HelpEventSchema.parse(ev)).toEqual(ev);
+    expect(JSON.stringify(toExportableEvent(ev))).not.toContain('index.astro');
   });
 });
 

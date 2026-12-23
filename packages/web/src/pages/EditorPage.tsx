@@ -910,7 +910,7 @@ export function EditorPage({
       setUpstreamNotice((prev) => (prev ? { ...prev, behind: false, newerCount: 0 } : prev));
       await loadSessionMeta();
       if (!res.alreadyUpToDate) {
-        reloadPreview(true);
+        reloadPreview(true, 'site_update');
         setSyncToast('Preview updated to the latest live website.');
       } else {
         setSyncToast('Already up to date with the live site.');
@@ -934,10 +934,10 @@ export function EditorPage({
           setSyncToast('Already up to date with the live site.');
         } else if (res.review.status === 'applied') {
           setSyncToast(res.review.summary);
-          reloadPreview(true);
+          reloadPreview(true, 'site_update');
         } else {
           setSyncReview(res.review);
-          reloadPreview(true);
+          reloadPreview(true, 'site_update');
         }
         setUpstreamNotice((prev) => (prev ? { ...prev, behind: false, heldOverlap: undefined } : prev));
         await loadSessionMeta();
@@ -986,7 +986,7 @@ export function EditorPage({
             setUpstreamNotice((prev) =>
               prev ? { ...prev, behind: false, newerCount: 0, heldOverlap: undefined } : prev,
             );
-            reloadPreview(true);
+            reloadPreview(true, 'site_update');
             await loadSessionMeta();
           } else if (res.review?.alreadyUpToDate) {
             setUpstreamNotice((prev) =>
@@ -1017,7 +1017,7 @@ export function EditorPage({
     const [, transcript] = await Promise.all([loadSessionMeta(), api.getTranscript(sessionId)]);
     applyTranscript(transcript);
     if (reason === 'epoch-change' || reason === 'server-restart-close' || reason === 'reconnect') {
-      reloadPreview(false);
+      reloadPreview(false, 'reconnect');
     }
   }
 
@@ -1081,7 +1081,7 @@ export function EditorPage({
         // Defer reload to the single post-turn completion handler so the iframe never reloads twice.
         hadMutatingToolRef.current = true;
       } else {
-        reloadPreview();
+        reloadPreview(false, 'checkpoint');
       }
       if (sessionKindRef.current === 'revert') {
         void loadSessionMeta();
@@ -1121,7 +1121,7 @@ export function EditorPage({
           // now that it is finished, rather than reloading whatever document the frame holds.
           navigatePreview(pr.route);
         } else if (pr.route === currentRouteRef.current) {
-          reloadPreview(true);
+          reloadPreview(true, 'page_action');
         }
         if (autoNavigatedRouteRef.current === pr.route) autoNavigatedRouteRef.current = null;
       }
@@ -1134,7 +1134,7 @@ export function EditorPage({
   const isPreviewPaused = previewPaused.paused;
   useEffect(() => {
     if (prevPreviewPausedRef.current && !isPreviewPaused) {
-      reloadPreview(true);
+      reloadPreview(true, 'resumed');
     }
     prevPreviewPausedRef.current = isPreviewPaused;
   }, [isPreviewPaused]);
@@ -1346,7 +1346,7 @@ export function EditorPage({
     }
     clearStaleFailedPublish();
     await loadSessionMeta();
-    reloadPreview(true);
+    reloadPreview(true, 'undo');
   };
 
   const handleRestoreCheckpoint = async (sha: string) => {
@@ -1355,7 +1355,7 @@ export function EditorPage({
     setShowHistory(false);
     clearStaleFailedPublish();
     await loadSessionMeta();
-    reloadPreview(true);
+    reloadPreview(true, 'undo');
   };
 
   // Memoized derived data (must stay above the early return below).
@@ -2591,13 +2591,13 @@ export function EditorPage({
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);
-                    reloadPreview(true);
+                    reloadPreview(true, 'site_update');
                     void loadSessionMeta();
                   }}
                   onUndone={() => {
                     setSyncReview(null);
                     setSyncToast('Update undone.');
-                    reloadPreview(true);
+                    reloadPreview(true, 'undo');
                     void loadSessionMeta();
                   }}
                   onDismissed={() => {
@@ -3170,13 +3170,13 @@ export function EditorPage({
               }}
               onNavigateRoute={navigatePreview}
               onOpenNewPage={openNewPageWizard}
-              onReloadPreview={() => reloadPreview(true)}
+              onReloadPreview={() => reloadPreview(true, 'button')}
               liveRefreshOff={liveRefresh === 'degraded'}
               onChangeMode={setMode}
               onChangeViewport={setViewport}
               onVisibilityChanged={async () => {
                 await loadSessionMeta();
-                reloadPreview(true);
+                reloadPreview(true, 'page_action');
               }}
               onRenamed={async (newRoute) => {
                 await loadSessionMeta();
@@ -3630,14 +3630,14 @@ export function EditorPage({
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);
-                    reloadPreview(true);
+                    reloadPreview(true, 'site_update');
                     void loadSessionMeta();
                   }}
                   onUndone={() => {
                     setSyncReview(null);
                     setSyncToast('Update undone.');
                     setMobileSheet(null);
-                    reloadPreview(true);
+                    reloadPreview(true, 'undo');
                     void loadSessionMeta();
                   }}
                   onDismissed={() => {
@@ -3766,7 +3766,7 @@ export function EditorPage({
                   inlineMobile
                   onVisibilityChanged={async () => {
                     await loadSessionMeta();
-                    reloadPreview(true);
+                    reloadPreview(true, 'page_action');
                     setMobileSheet(null);
                   }}
                   onRenamed={async (newRoute) => {
@@ -3950,7 +3950,7 @@ export function EditorPage({
                 type="button"
                 onClick={() => {
                   setMobileSheet(null);
-                  reloadPreview(true);
+                  reloadPreview(true, 'button');
                 }}
                 className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
               >
@@ -4154,7 +4154,7 @@ export function EditorPage({
           }}
           onStartNewEdit={onBack}
           onChangedFilesUpdated={async () => {
-            reloadPreview(true);
+            reloadPreview(true, 'site_update');
             await loadSessionMeta();
           }}
         />
@@ -4173,7 +4173,7 @@ export function EditorPage({
           }}
           onStartNewEdit={onBack}
           onChangedFilesUpdated={async () => {
-            reloadPreview(true);
+            reloadPreview(true, 'site_update');
             await loadSessionMeta();
           }}
           onSubmittedProposal={(updated) => {
