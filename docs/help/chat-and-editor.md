@@ -54,7 +54,7 @@ Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows *
 
 The bar above the preview holds **Page** (new page), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Browse** / **Edit** switch and the **Desktop view** / **Tablet view** / **Mobile view** buttons.
 
-The preview follows the draft by itself: when Halley (or anything else) changes the page you are looking at, the change appears within a second or two, without clicking **Reload preview**. It waits while you are typing in the page, and a change to a different page does not disturb the one on screen. While a page is half-finished and cannot be shown, the preview keeps the last version that worked.
+The preview follows the draft by itself: when Halley (or anything else) changes the page you are looking at, the change appears within a second or two, without clicking **Reload preview**. It waits while you are typing in the page, and a change to a different page does not disturb the one on screen. While Halley is in the middle of a change, the page can briefly be blank or show an error message; it comes back by itself once the page works again.
 
 ## Writing a message
 

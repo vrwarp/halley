@@ -112,8 +112,6 @@ export function buildHotClientScript(previewBase: string): string {
   let reloadAskedAt = 0;
   /** The editor asked for the latest version and this page may not be it. */
   let refreshWanted = false;
-  /** Last boot and revision seen after the server restarted. */
-  let outdatedAt = '';
   let isBusy = () => false;
   let isLocked = () => false;
 
@@ -162,7 +160,6 @@ export function buildHotClientScript(previewBase: string): string {
     const asked = Boolean(change.asked) || Boolean(before && before.asked);
     const entry = { hash: change.hash, at: change.at || Date.now(), minor, asked };
     stale.set(change.file, entry);
-    failedChecks = 0;
     if (refreshWanted) schedule();
     if (minor) return;
     // Vite says when a change it handled needs a reload; for one its watcher missed it may not
@@ -174,11 +171,7 @@ export function buildHotClientScript(previewBase: string): string {
     if (!data || !data.bootId) return;
     if (!boot) boot = data.bootId;
     if (data.bootId !== boot || data.truncated) {
-      // a page that did not render after the restart may do so after the next change
-      const at = data.bootId + ':' + data.revision;
-      if (!outdated || at !== outdatedAt) failedChecks = 0;
       outdated = true;
-      outdatedAt = at;
       schedule();
       return;
     }
@@ -234,20 +227,14 @@ export function buildHotClientScript(previewBase: string): string {
 
   let timer = null;
   let timerDue = 0;
-  let checking = false;
   let lastReloadAt = Date.now();
   let reloadStartedAt = 0;
   let loopUntil = 0;
-  /** Page checks in a row that did not succeed; a new change starts over. */
-  let failedChecks = 0;
-  const MAX_FAILED_CHECKS = 5;
-
   function schedule(delay) {
     if (!embedded) return;
     const ms = delay || (isLocked() ? 700 : 250);
     const due = Date.now() + ms;
     if (timer) {
-      // a new change does not wait for the retry of a page that was broken
       if (due >= timerDue) return;
       clearTimeout(timer);
     }
@@ -272,14 +259,7 @@ export function buildHotClientScript(previewBase: string): string {
     return !applying && reloadAskedAt - lastHarmlessAt > RECENT_MS;
   }
 
-  // An error inside a component comes after the 200 was sent: astro dev then stops where it is and
-  // adds Vite's client as the last thing on the page. A whole page has it in the head.
-  function isCutOff(html) {
-    return html.indexOf('__HALLEY_HOT__') < 0 || /<script type="module" src="[^"]*\\/@vite\\/client"><\\/script>\\s*$/.test(html);
-  }
-
   async function flush() {
-    if (checking) return schedule(300);
     // asking again would restart a reload that is on its way (a page can take long to render)
     if (Date.now() - reloadStartedAt < RELOAD_GRACE_MS) return schedule(RELOAD_GRACE_MS);
     if (editsInFlight > 0 || isBusy()) return schedule(500);
@@ -292,7 +272,6 @@ export function buildHotClientScript(previewBase: string): string {
     }
     // Asking for the page would wake a workspace that is asleep; check() calls again once it is back
     if (transport === 'waiting') return;
-    if (failedChecks >= MAX_FAILED_CHECKS) return;
     const now = Date.now();
     const wait = (isLocked() ? 4000 : 1000) - (now - lastReloadAt);
     if (wait > 0) return schedule(wait);
@@ -305,30 +284,6 @@ export function buildHotClientScript(previewBase: string): string {
       return schedule(loopUntil - now + 50);
     }
 
-    // Keep showing the last good page while the new one does not render
-    checking = true;
-    let ok = false;
-    try {
-      const ctl = new AbortController();
-      const abort = setTimeout(() => ctl.abort(), 15000);
-      const res = await fetch(location.href, { headers: { Accept: 'text/html' }, cache: 'no-store', signal: ctl.signal });
-      // asked for the latest version of a page that was deleted: show that it is gone
-      ok = res.ok || (refreshWanted && res.status === 404);
-      const html = await res.text();
-      if (res.ok && isCutOff(html)) ok = false;
-      clearTimeout(abort);
-    } catch (err) {
-      ok = false;
-      console.debug('[halley-hot] page not ready to refresh yet', err);
-    }
-    checking = false;
-    if (!ok) {
-      // Broken for now. The next change tries again; a few retries cover a server that is just starting.
-      failedChecks += 1;
-      return schedule(3000 * failedChecks);
-    }
-    failedChecks = 0;
-    if (editsInFlight > 0 || isBusy()) return schedule(500);
     reloads.push(now);
     storageSet(RELOADS_KEY, reloads);
     reloadPage();
@@ -346,14 +301,12 @@ export function buildHotClientScript(previewBase: string): string {
   }
 
   // The editor asks for the latest version (end of a turn). Unless this page is provably current it
-  // is reloaded, under the same conditions as always: not while someone is typing or an edit is being
-  // saved, and not into an error page. Resolves once that is arranged, not when it happened.
+  // is reloaded, but like always not while someone is typing or an edit is being saved. Resolves once that is arranged, not when it happened.
   async function refresh() {
     const data = await fetchJournal();
     if (data && data.ok) takeChanges(data);
     if (data && data.ok && provable && !outdated && stale.size === 0 && !reloadAskedAt && editsInFlight === 0) return;
     refreshWanted = true;
-    failedChecks = 0;
     schedule();
   }
 
@@ -621,12 +574,11 @@ export function buildHotClientScript(previewBase: string): string {
       reloadAskedAt = now;
       stale.forEach((s) => { if (now - s.at < RECENT_MS) s.asked = true; });
       undecided.forEach((c) => { if (now - c.at < RECENT_MS) c.asked = true; });
-      failedChecks = 0;
       schedule();
       return;
     }
     if (msg.type === 'error') {
-      // the preview keeps its last good page; the agent and the site checks report the error itself
+      // Vite's overlay would cover the page being shown; a page that is broken itself shows its error after the reload
       console.debug('[halley-hot] dev server error', msg.err && msg.err.message);
       return;
     }

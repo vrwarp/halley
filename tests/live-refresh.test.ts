@@ -181,28 +181,33 @@ describe('live refresh through the preview proxy', () => {
     expect(await text(page, 'main > p')).toContain('TYPING');
   });
 
-  it('keeps the last good page while a file is broken, and recovers when it is fixed', async () => {
+  it('shows the error of a broken page, and the page again as soon as it is fixed', async () => {
     const page = await openEditor();
     await waitLive(page);
     const index = path.join(site, 'src/pages/index.astro');
-    await edit(index, (s) => s.replace('<main>', '<main>{notDefined.x}'));
-    await sleep(3_000);
-    expect(await text(page, 'h1')).toContain('Welcome');
-    await edit(index, (s) => s.replace('{notDefined.x}', '<b id="fixed">fixed</b>'));
-    await expect.poll(() => text(page, '#fixed').catch(() => null), { timeout: 10_000 }).toBe('fixed');
-
-    // an error inside a component: astro dev answers 200 with a page that stops there
     const part = path.join(site, 'src/components/LiveRefreshPart.astro');
     await fs.mkdir(path.dirname(part), { recursive: true });
     await fs.writeFile(part, '<b id="part">part</b>\n');
-    await edit(index, (x) => x.replace('---\n', "---\nimport Part from '../components/LiveRefreshPart.astro';\n").replace('</main>', '<Part /></main>'));
-    await expect.poll(() => text(page, '#part').catch(() => null), { timeout: 10_000 }).toBe('part');
-    await waitLive(page);
-    await edit(part, () => '<b id="part">{notDefined.x}</b>\n');
-    await sleep(4_000);
-    expect(await text(page, '#part')).toBe('part');
-    await edit(part, () => '<b id="part">mended</b>\n');
-    await expect.poll(() => text(page, '#part').catch(() => null), { timeout: 10_000 }).toBe('mended');
+    await edit(index, (s) => s.replace('---\n', "---\nimport Part from '../components/LiveRefreshPart.astro';\n").replace('</main>', '<Part /></main>'));
+    const shows = (want: string) => expect.poll(() => text(page, '#part').catch(() => null), { timeout: 10_000 }).toBe(want);
+    await shows('part');
+    const breaks: Array<[string, string]> = [
+      ['crash', '<b id="part">{notDefined.x}</b>\n'],
+      ['syntax', '<b id="part">{ foo( </b>\n'],
+    ];
+    for (const [name, source] of breaks) {
+      await edit(part, () => source);
+      const overlay = page.frameLocator('iframe').locator('vite-error-overlay');
+      await overlay.waitFor({ state: 'attached', timeout: 10_000 });
+      expect(await page.frameLocator('iframe').locator('#part').count()).toBe(0);
+      if (process.env.HALLEY_E2E_SHOTS_DIR) {
+        await sleep(500);
+        await page.screenshot({ path: path.join(process.env.HALLEY_E2E_SHOTS_DIR, `live-refresh-${name}.png`) });
+      }
+      await edit(part, () => `<b id="part">fixed ${name}</b>\n`);
+      await shows(`fixed ${name}`);
+      await waitLive(page);
+    }
   });
 
   it('reconnects by itself after the preview server restarted', async () => {

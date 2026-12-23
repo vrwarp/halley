@@ -23,9 +23,9 @@ function openPage(store = new Map<string, string>()) {
       this.readyState = 3;
     }
   }
-  const server = { bootId: 'b1', revision: 0, pageStatus: 200, html: '<html><script>__HALLEY_HOT__</script></html>', up: true, missedByWatcher: 0 };
+  const server = { bootId: 'b1', revision: 0, up: true, missedByWatcher: 0 };
   const changes: Array<{ rev: number; file: string; kind: string; hash: string }> = [];
-  const page = { reloads: 0, pageRequests: 0, busy: false, posted: [] as Array<{ type: string; state?: string; reason?: string }>, journalQueries: [] as string[] };
+  const page = { reloads: 0, busy: false, posted: [] as Array<{ type: string; state?: string; reason?: string }>, journalQueries: [] as string[] };
   const documentTarget = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: {} });
   const win = Object.assign(new EventTarget(), {
     WebSocket: FakeSocket,
@@ -46,8 +46,7 @@ function openPage(store = new Map<string, string>()) {
         if (!server.up) return { ok: false, status: 503, json: async () => ({}) };
         return { ok: true, status: 200, json: async () => snapshot(Number(/since=(\d+)/.exec(url)?.[1] ?? server.revision)) };
       }
-      page.pageRequests += 1;
-      return { ok: server.pageStatus === 200, status: server.pageStatus, text: async () => server.html };
+      throw new Error(`unexpected request ${url}`);
     },
     MutationObserver: class {
       constructor(cb: (r: unknown[]) => void) {
@@ -219,39 +218,6 @@ describe('live refresh client', () => {
     expect(t.page.reloads).toBe(1);
   });
 
-  it('a refresh request keeps the last good page while the new one is broken', async () => {
-    const t = openPage();
-    await t.connect();
-    t.server.pageStatus = 500;
-    t.change(INDEX, 'broken');
-    await t.hot.refresh();
-    await t.wait(120_000);
-    expect(t.page.reloads).toBe(0);
-    const asked = t.page.pageRequests;
-    expect(asked).toBeLessThan(15); // gives up asking until something changes
-    t.server.pageStatus = 200;
-    t.change('src/lib/x.ts', 'fixed');
-    await t.wait(3_000);
-    expect(t.page.reloads).toBe(1);
-  });
-
-  it.each([
-    ['before anything was sent', '<script type="module" src="/@vite/client"></script>'],
-    ['halfway', '<html><script>__HALLEY_HOT__</script><h1>Hi</h1><script type="module" src="/p/s/@vite/client"></script>'],
-  ])('keeps the last good page when a component fails %s, although the answer is 200', async (_when, html) => {
-    const t = openPage();
-    await t.connect();
-    const whole = t.server.html;
-    t.server.html = html;
-    t.change('src/components/Hero.astro', 'broken');
-    await t.wait(10_000);
-    expect(t.page.reloads).toBe(0);
-    t.server.html = whole;
-    t.change('src/components/Hero.astro', 'fixed');
-    await t.wait(3_000);
-    expect(t.page.reloads).toBe(1);
-  });
-
   it('a refresh request does nothing when the page is current', async () => {
     const t = openPage();
     await t.connect();
@@ -260,18 +226,13 @@ describe('live refresh client', () => {
     expect(t.page.reloads).toBe(0);
   });
 
-  it('recovers when the page was broken at a server restart and is fixed much later', async () => {
+  it('reloads once after the server restarted', async () => {
     const t = openPage();
     await t.connect();
     t.server.bootId = 'b2';
     t.server.revision = 0;
-    t.server.pageStatus = 500;
     t.dropSocket();
-    await t.wait(90_000);
-    expect(t.page.reloads).toBe(0);
-    t.server.pageStatus = 200;
-    t.server.revision = 1;
-    await t.wait(8_000);
+    await t.wait(10_000);
     expect(t.page.reloads).toBe(1);
   });
 
@@ -298,6 +259,6 @@ describe('live refresh client', () => {
     t.dropSocket();
     await t.wait(120_000);
     expect(t.hot.inspect().status).toEqual({ state: 'waiting' });
-    expect(t.page.reloads + t.page.pageRequests).toBe(0);
+    expect(t.page.reloads).toBe(0);
   });
 });
