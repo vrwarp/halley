@@ -117,7 +117,8 @@ for (const load of Object.values(files)) {
       const syncing = page.waitForRequest((r) => r.url().endsWith('/sync') && r.method() === 'POST', { timeout: 30_000 });
       await page.goto(url);
       await syncing;
-      expect(await killCompiler(path.dirname(stack.repoDir))).toBeGreaterThan(0);
+      // on a slow machine the preview server may not have started its compiler yet
+      await expect.poll(() => killCompiler(path.dirname(stack.repoDir)), { timeout: 10_000, interval: 50 }).toBeGreaterThan(0);
       expect((await synced).status()).toBe(200);
       behind = false;
       await page.waitForTimeout(500);
