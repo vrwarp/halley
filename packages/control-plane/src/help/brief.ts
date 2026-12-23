@@ -6,6 +6,7 @@
  */
 import {
   buildHelpReplay,
+  clockOffset,
   storyboard,
   HELP_CONFIDENCE_WORDS,
   HELP_EVENT_SCHEMA_VERSION,
@@ -58,8 +59,8 @@ export interface CaseFile {
 
 const device = (f: CaseFile) => [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'device' }> => e.kind === 'device') ?? null;
 const requests = (f: CaseFile) => f.events.filter((e): e is Extract<HelpEvent, { kind: 'request' }> => e.kind === 'request');
-/** The request that failed (never one of Help's own calls). */
-const failedRequest = (f: CaseFile) => [...requests(f)].reverse().find((e) => e.outcome !== 'ok' && e.outcome !== 'aborted' && !isHelpOwnEvent(e)) ?? null;
+/** The request that failed (never one of Help's own calls). A refused AI key fails no request. */
+const failedRequest = (f: CaseFile) => aiKeyLine(f) ? null : [...requests(f)].reverse().find((e) => e.outcome !== 'ok' && e.outcome !== 'aborted' && !isHelpOwnEvent(e)) ?? null;
 
 /** The failing request's id (never one of Help's own calls), or null. */
 export function failedRequestId(f: CaseFile): string | null {
@@ -85,6 +86,7 @@ export function deviceLastGood(f: CaseFile): string | null {
  * case, or nothing failed. Null for a case a replay can reproduce.
  */
 export function noCheckWords(f: CaseFile): string | null {
+  if (aiKeyLine(f)) return AI_KEY_NO_CHECK;
   const failed = failedRequest(f);
   const inFront = Boolean(failed && ((failed.status ?? 0) >= 500 || failed.outcome !== 'http_error') && !hasServerLine(f, failed.requestId)) && serverErrorLines(f).length === 0;
   if (inFront) return 'no replay check (in front of Halley)';
@@ -96,9 +98,11 @@ export function noCheckWords(f: CaseFile): string | null {
 
 /** No failed request, no screen that stopped, no device error and no server error: nothing to replay. */
 export function nothingFailed(f: CaseFile): boolean {
-  return !failedRequest(f) && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error' || (e.kind === 'assistant_run' && e.phase === 'end' && e.outcome === 'error'));
+  return !aiKeyLine(f) && !failedRequest(f) && !f.frozen && serverErrorLines(f).length === 0 && !f.events.some((e) => e.kind === 'error' || (e.kind === 'assistant_run' && e.phase === 'end' && e.outcome === 'error'));
 }
 
+/** The AI service refused Halley's key: a setting, not code. */
+export const AI_KEY_NO_CHECK = "no replay check (the AI service refused Halley's key)";
 /** A broken case where nothing failed on the device: nothing to replay. */
 export const NOTHING_FAILED_NO_CHECK = 'no replay check (nothing failed on this device)';
 /** The same for a case with no device (an email, or filed for someone). */
@@ -128,14 +132,41 @@ export function serverErrorLines(f: CaseFile): EvidenceLine[] {
   return (f.server?.lines ?? []).filter((l) => l.level === 'error' || l.level === 'fatal');
 }
 
+/** A crash or a restart that takes the blame before anything else. */
+const memoryCrash = (f: CaseFile) => (f.server?.crashNotes ?? []).find((n) => n.oom || n.exitCode === 137 || n.signal === 'SIGKILL');
+const restartIsTheCause = (f: CaseFile) => f.row.moment === 'most_broken' && (f.server?.restarts['control-plane']?.restartsInWindow ?? 0) > 0;
+
+/** Lines about an assistant turn that failed for a reason other than the key. */
+const OTHER_AI_FAILURE = /^(ASSISTANT_RUN_FAILED|AI_REQUEST_FAILED)$/;
+
+/**
+ * The line that says the AI service refused Halley's key, when that is why the assistant's last turn
+ * failed: not an older refusal, and nothing else went wrong after it. Older evidence has only Help's
+ * own call to the same service to show for it. Every part of the brief asks this one function.
+ */
+export function aiKeyLine(f: CaseFile): EvidenceLine | null {
+  if (!failingStep(f)?.startsWith('assistant.') || memoryCrash(f) || restartIsTheCause(f)) return null;
+  const lines = f.server?.lines ?? [];
+  const sameService = f.modelRoute?.startsWith('anthropic/') && !lines.some((l) => l.code && OTHER_AI_FAILURE.test(l.code));
+  const isKey = (l: EvidenceLine) =>
+    l.code === 'AI_KEY_REJECTED' || (l.code === 'HELP_AGENT_AI_FAILED' && sameService && l.raw?.status === 401 && l.raw.provider === 'anthropic');
+  const at = lines.findLastIndex(isKey);
+  if (at < 0) return null;
+  const line = lines[at]!;
+  const asked = f.events.findLast((e) => e.kind === 'intent' && /^assistant\.(send|continue)$/.test(e.action));
+  if (asked && Date.parse(line.ts) < asked.t + clockOffset(f.events).offsetMs - 1_000) return null;
+  const other = lines.slice(at + 1).some((l) => l.level === 'error' || l.level === 'fatal' || (l.code && (OTHER_AI_FAILURE.test(l.code) || PLAIN_CAUSES[l.code])));
+  return other ? null : line;
+}
+
 export function fingerprintOf(f: CaseFile): Fingerprint {
   const serverFrames: HelpStackFrame[] = [];
   for (const l of serverErrorLines(f)) for (const fr of toExportableLogLine(l).frames ?? []) serverFrames.push(fr);
   return caseFingerprint({
     trigger: f.frozen?.trigger ?? null,
-    events: f.events,
-    serverErrorCodes: serverErrorLines(f).flatMap((l) => (l.code ? [l.code] : [])),
-    serverFrames,
+    events: aiKeyLine(f) ? f.events.filter((e) => e.kind === 'intent') : f.events,
+    serverErrorCodes: aiKeyLine(f) ? ['AI_KEY_REJECTED'] : serverErrorLines(f).flatMap((l) => (l.code ? [l.code] : [])),
+    serverFrames: aiKeyLine(f) ? [] : serverFrames,
     situation: f.row.situation,
     route: f.row.route,
   });
@@ -295,7 +326,7 @@ export interface Hypothesis {
 
 export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {}): Hypothesis {
   const raise = (c: HelpConfidence): HelpConfidence => ((opts.sameCauseTraces ?? 0) >= 3 && (c === 'likely' || c === 'possible') ? 'near_certain' : c);
-  const crash = (f.server?.crashNotes ?? []).find((n) => n.oom || n.exitCode === 137 || n.signal === 'SIGKILL');
+  const crash = memoryCrash(f);
   const step = failingStep(f);
   if (crash) {
     return {
@@ -310,7 +341,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   // Halley not answering has its own story: Halley stopped and came back
   const allLines = f.server?.lines ?? [];
   const cpRestarts = f.server?.restarts['control-plane']?.restartsInWindow ?? 0;
-  if (f.row.moment === 'most_broken' && cpRestarts > 0) {
+  if (restartIsTheCause(f)) {
     const idx = allLines.findIndex((l) => l.code === 'CP_START');
     return {
       text: `control-plane restarted ${cpRestarts === 1 ? 'once' : `${cpRestarts} times`} in the window: Halley was not running for a while`,
@@ -319,6 +350,17 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       codeArea: null,
       refs: idx >= 0 ? [`evidence.serverLines[${idx}]`] : ['evidence.restarts'],
       wouldProve: 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
+    };
+  }
+  const key = aiKeyLine(f);
+  if (key) {
+    return {
+      text: `the AI service refused Halley's key (401)${step ? ` during ${step}` : ''}: the assistant can't answer until an admin puts in a working key`,
+      confidence: raise(f.server?.matchedBy === 'ids' ? 'likely' : 'possible'),
+      component: 'AI service (the key Halley uses)',
+      codeArea: null,
+      refs: [`evidence.serverLines[${allLines.indexOf(key) - outwardStart(f)}]`],
+      wouldProve: "The assistant answering again after a new key was put in and the control plane was restarted.",
     };
   }
   const errLines = serverErrorLines(f);
@@ -357,12 +399,23 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
   if (failedFirst && (failedFirst.status ?? 0) >= 500 && !hasServerLine(f, failedFirst.requestId)) {
     const others = (f.server?.lines.length ?? 0) > 0 && f.server?.matchedBy === 'ids';
     return {
-      text: `${failedFirst.method} ${failedFirst.route} answered ${failedFirst.status}${failedFirst.ms !== undefined ? ` in ${Math.round(failedFirst.ms)} ms` : ''} with no server line for its request id: the answer came from in front of Halley (a proxy or gateway), or Halley never logged it`,
+      text: `${failedFirst.method} ${failedFirst.route} answered ${failedFirst.status}${failedFirst.ms !== undefined ? ` in ${Math.round(failedFirst.ms)} ms` : ''} with no server line for its request id: the answer came from in front of Halley (a proxy or gateway), or Halley never logged it${cpRestarts > 0 ? '. Halley restarted in this window, which explains it' : ''}`,
       confidence: raise(others ? 'likely' : 'possible'),
       component: 'network / proxy in front of control-plane',
       codeArea: null,
       refs: ['evidence.requests'],
       wouldProve: `A proxy or gateway log for request ${failedFirst.requestId}, or a control-plane line for it (none was found).`,
+    };
+  }
+  const run = step?.startsWith('assistant.') ? allLines.find((l) => l.code === 'ASSISTANT_RUN_FAILED') : undefined;
+  if (run && !failedFirst) {
+    return {
+      text: `the assistant's turn failed during ${step}; the reason is in Halley's own log line`,
+      confidence: raise(f.server?.matchedBy === 'ids' ? 'likely' : 'possible'),
+      component: run.component,
+      codeArea: 'workspace-runner/src/pi-runtime.ts',
+      refs: [`evidence.serverLines[${allLines.indexOf(run)}]`],
+      wouldProve: 'The `detail` of that line, or an AI_REQUEST_FAILED line of the control plane at the same moment.',
     };
   }
   const err = [...f.events].reverse().find((e): e is Extract<HelpEvent, { kind: 'error' }> => e.kind === 'error');
@@ -433,7 +486,7 @@ export function serverDownOnEvidence(f: CaseFile): boolean {
 
 /** "Since last good": when this step last worked for anyone (from the server's access lines). */
 export function sinceLastGoodLine(f: CaseFile): string | null {
-  return f.lastGoodAt ? `${lastGoodBasis(f, (r) => r).replace(/`/g, '')} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
+  return f.lastGoodAt && !aiKeyLine(f) ? `${lastGoodBasis(f, (r) => r).replace(/`/g, '')} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}.` : null;
 }
 
 /**
@@ -471,7 +524,9 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     code: f.row.code as HelpBrief['code'],
     moment: f.row.moment,
     triage,
-    whatHappened: failed
+    whatHappened: aiKeyLine(f)
+      ? `The AI service refused Halley's key${step ? ` during ${step}` : ''}.`
+      : failed
       ? `${failed.method} ${failed.route} → ${failed.status ?? failed.outcome}${step ? ` during ${step}` : ''}.`
       : f.frozen
         ? `${f.frozen.trigger.kind}${step ? ` during ${step}` : ''}.`
@@ -600,13 +655,20 @@ export function serverLinesOutward(f: CaseFile, max = 150): Array<ExportableLogL
     const prefixes = ownPrefixes(f);
     all = all.map((l) => (ownLine(l, prefixes) ? l : { ...l, notMatchedById: true as const }));
   }
-  if (all.length <= max) return all;
+  const from = outwardStart(f, max);
+  return all.slice(from, from + max);
+}
+
+/** Where the window of server lines that leave starts. */
+function outwardStart(f: CaseFile, max = 150): number {
+  const all = f.server?.lines ?? [];
+  if (all.length <= max) return 0;
   const failed = failedRequest(f);
-  const at = failed ? (failed.serverTime ?? failed.t + (failed.clockOffsetMs ?? 0)) : Date.parse(all.at(-1)!.ts);
+  const key = aiKeyLine(f);
+  const at = key ? Date.parse(key.ts) : failed ? (failed.serverTime ?? failed.t + (failed.clockOffsetMs ?? 0)) : Date.parse(all.at(-1)!.ts);
   let i = all.findIndex((l) => Date.parse(l.ts) >= at);
   if (i < 0) i = all.length - 1;
-  const from = Math.max(0, Math.min(i - Math.floor(max * 0.7), all.length - max));
-  return all.slice(from, from + max);
+  return Math.max(0, Math.min(i - Math.floor(max * 0.7), all.length - max));
 }
 
 /** How many of the time window's lines came from other sessions (they go in full, labelled). */
@@ -658,7 +720,7 @@ export function composeBundle(f: CaseFile, ctx: Pick<IssueContext, 'reporter' | 
       serverLines: lines,
       crashNotes,
       restarts: f.server ? Object.fromEntries(Object.entries(f.server.restarts).map(([k, r]) => [k, { starts: r.starts, restartsInWindow: r.restartsInWindow }])) : {},
-      sinceLastGood: f.lastGoodAt,
+      sinceLastGood: aiKeyLine(f) ? null : f.lastGoodAt,
       phoneLastAnswer: deviceLastGood(f),
     },
     device: dev ? { os: dev.os, browser: dev.browser, browserMajor: dev.browserMajor ?? null, deviceClass: dev.deviceClass, appBuild: dev.appBuild ?? null, swVersion: dev.swVersion ?? null, standalone: dev.standalone } : null,
@@ -788,7 +850,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
   const versions = Object.entries(ctx.versions)
     .map(([k, v]) => `- ${k}: ${v ? `\`${v}\`` : 'unknown'}`)
     .join('\n');
-  const lastGood = f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
+  const lastGood = aiKeyLine(f) ? 'not known' : f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
   // A failure from in front of Halley has nothing to fix in Halley's code: the coding agent is told so
   const noCheck = noCheckWords(f);
@@ -800,6 +862,8 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
       ? "Nothing to replay: it was filed for them or came in by email, so no device evidence came with it. Check Halley's lines and restarts around the time it was filed (an estimate)."
       : noneFailed
         ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
+        : noCheck === AI_KEY_NO_CHECK
+          ? "Nothing to fix in Halley's code: the AI service refused Halley's key. Put a working key in the control plane's ANTHROPIC_API_KEY (or OPENCODE_API_KEY) and restart it; there is no replay check for it."
         : inFront
           ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
           : stuck
@@ -829,7 +893,9 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
     ],
     [
       '### What happened',
-      failed
+      aiKeyLine(f)
+        ? `The AI service refused Halley's key (401)${step ? ` during \`${step}\`` : ''}.`
+        : failed
         ? `${failed.method} \`${failed.route}\` answered ${failed.status ?? failed.outcome}${failed.ms !== undefined ? ` after ${readableMs(failed.ms)}` : ''}${step ? ` during \`${step}\`` : ''}${hasServerLine(f, failed.requestId) ? '.' : '; the server has no line for this request.'}`
         : f.frozen
           ? `Trigger \`${f.frozen.trigger.kind}\`${step ? ` during \`${step}\`` : ''}.`

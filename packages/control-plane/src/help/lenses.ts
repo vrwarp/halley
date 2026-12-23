@@ -99,6 +99,8 @@ function assistantLens(d: LensDeps, q: LensQuery): LensBody {
     failuresInARow: ai.failuresInARow,
   };
   const failingNow = ai.lastFailure && now - ai.lastFailure.at < AI_TROUBLE_WINDOW_MS && (!ai.lastOk || ai.lastFailure.at > ai.lastOk.at);
+  // Refused (the key, or the account behind it): that does not come right by itself
+  if (failingNow && ai.lastFailure!.status === 401) return { state: 'down', code: 'ai_refused', facts };
   if (failingNow && ai.failuresInARow >= 2) return { state: 'down', code: ai.lastFailure!.status === 0 ? 'ai_unreachable' : 'ai_failing', facts };
   if (spend?.capped) return { state: 'degraded', code: 'allowance_used', facts };
   if (failingNow) return { state: 'degraded', code: 'ai_hiccup', facts };
