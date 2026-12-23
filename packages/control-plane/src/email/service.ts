@@ -1842,11 +1842,19 @@ function stripEmpty<T extends object>(o: T): Partial<T> {
   return out;
 }
 
-function splitForDisplay(mail: ParsedMail): { request: string; quoted: string } {
+/** An email as the review and held-mail screens show it: the sender's words, and everything beneath. */
+export function splitForDisplay(mail: ParsedMail): { request: string; quoted: string } {
   const split = splitEmailBody(mail.text, { subject: mail.subject });
-  const quoted = split.earlier
-    .map((e) => `${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:\n${tidyEmailText(e.text)}`)
-    .join('\n\n');
+  const beneath = split.earlier.map(
+    (e) => `${e.kind === 'forwarded' ? 'Forwarded' : 'Quoted'}${e.attribution ? ` (${e.attribution})` : ''}:\n${tidyEmailText(e.text)}`,
+  );
+  // Emails forwarded as attachments (message/rfc822)
+  const attached = mail.attachedMessages.map((inner) => {
+    const from = inner.from ? (inner.from.name ? `${inner.from.name} <${inner.from.address}>` : inner.from.address) : '';
+    const about = [from && `From: ${from}`, inner.subject && `Subject: ${inner.subject}`].filter(Boolean).join(' · ');
+    return `Forwarded${about ? ` (${about})` : ''}:\n${tidyEmailText(inner.text.trim()) || '(no text)'}`;
+  });
+  const quoted = [...beneath, ...attached].join('\n\n');
   return { request: split.request.slice(0, 20_000), quoted: quoted.slice(0, 20_000) };
 }
 

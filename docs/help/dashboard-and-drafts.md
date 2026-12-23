@@ -12,6 +12,7 @@ sources:
   - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/components/EmailDashboardCard.tsx
   - packages/web/src/components/EmailReview.tsx
+  - packages/web/src/components/UserMessageBadges.tsx
   - packages/web/src/components/PendingDeploysCard.tsx
   - packages/web/src/components/ArchiveChangesView.tsx
   - packages/web/src/components/MakeCopyModal.tsx
@@ -143,6 +144,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. You'll get o
 
 - The card is not an inbox. A first email does not appear in it, because it has already become a draft under **Active Drafts**. The card lists only later emails waiting to be added and, for staff, held mail.
 - **N waiting** / **Emails waiting for review**: click **Open** (or **N new emails · Review** inside the draft) for **Review new emails**. Tick the emails Halley should act on and click **Add N emails**; unticked ones are dismissed (**Dismiss all** when none are ticked). Senders are labelled **Staff**, **Editor**, **Outsider**, **Outsider · not verified** or **Failed verification**. If the draft is already live, adding "starts a follow-up draft from the live site".
+- *Reading the emails.* In the draft's chat, the tag above an emailed request, **Email from <name>**, opens the email: the sender's own words, then the email they forwarded, if any (also when it was forwarded as an attachment). **N earlier messages** beside it opens the older messages in that thread. In **Review new emails**, **Show earlier messages** opens what is beneath an email, including a forwarded one; it is already open when the sender wrote nothing themselves.
 - **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link, and the address shows **Pending confirmation** until the link is used. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
 - **Held mail (N)** (staff editors and admins): mail from unknown or unverified senders. **Claim** it to start a draft, or **Dismiss**.
 

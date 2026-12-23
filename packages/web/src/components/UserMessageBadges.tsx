@@ -24,7 +24,7 @@ function LinkedText({ text }: { text: string }) {
   );
 }
 
-function EmailMessage({ msg, label }: { msg: EmailThreadMessage; label?: string }) {
+function EmailMessage({ msg, label, emptyText = 'No text in this email.' }: { msg: EmailThreadMessage; label?: string; emptyText?: string }) {
   if (msg.halley) {
     return <p className="text-[11px] italic text-stone-500">Halley&apos;s earlier reply{msg.sent ? ` · ${msg.sent}` : ''}</p>;
   }
@@ -43,7 +43,7 @@ function EmailMessage({ msg, label }: { msg: EmailThreadMessage; label?: string 
           <LinkedText text={msg.text} />
         </p>
       ) : (
-        <p className="text-xs italic text-stone-500">No message of their own, just the forward.</p>
+        <p className="text-xs italic text-stone-500">{emptyText}</p>
       )}
     </div>
   );
@@ -53,7 +53,8 @@ type Panel = 'email' | 'earlier';
 
 /**
  * The tags above a user's chat bubble. On an email turn, "Email from …" opens the email itself (the
- * sender's own words) and "N earlier messages" opens the thread history that came along with it.
+ * sender's own words, then anything they forwarded) and "N earlier messages" opens the rest of the
+ * thread history that came along with it.
  */
 export function UserMessageBadges({ badges, email }: { badges: string[]; email?: EmailThreadDisplay }) {
   const [open, setOpen] = useState<Panel | null>(null);
@@ -86,11 +87,25 @@ export function UserMessageBadges({ badges, email }: { badges: string[]; email?:
       </div>
       {email && open && (
         <div id={panelId} className="w-full max-w-[85%] space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-left">
-          {open === 'earlier'
-            ? email.earlier.map((m, i) => <EmailMessage key={`e${i}`} msg={m} />)
-            : email.requests.map((m, i) => (
-                <EmailMessage key={`r${i}`} msg={m} label={email.requests.length > 1 ? `Email ${i + 1} of ${email.requests.length} ·` : undefined} />
+          {open === 'earlier' ? (
+            email.earlier.map((m, i) => <EmailMessage key={`e${i}`} msg={m} />)
+          ) : (
+            <>
+              {email.requests.map((m, i) => (
+                <EmailMessage
+                  key={`r${i}`}
+                  msg={m}
+                  label={email.requests.length > 1 ? `Email ${i + 1} of ${email.requests.length} ·` : undefined}
+                  emptyText={email.forwarded.length ? 'No message of their own, just the forward.' : 'No message of their own.'}
+                />
               ))}
+              {email.forwarded.map((m, i) => (
+                <div key={`f${i}`} className="border-l-2 border-amber-300 pl-3">
+                  <EmailMessage msg={m} />
+                </div>
+              ))}
+            </>
+          )}
         </div>
       )}
     </>
