@@ -52,6 +52,8 @@ export function EmailReviewModal({
         if (cancelled) return;
         setEmails(list);
         setChecked(Object.fromEntries(list.map((e) => [e.id, e.defaultChecked])));
+        // With no words of the sender's own (a plain forward), what is beneath is the email: show it
+        setOpenQuoted(Object.fromEntries(list.map((e) => [e.id, !e.text && Boolean(e.quoted)])));
       })
       .catch((err) => !cancelled && setError(errorMessage(err)));
     return () => {

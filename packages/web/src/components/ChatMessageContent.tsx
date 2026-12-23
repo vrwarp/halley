@@ -426,7 +426,9 @@ export interface EmailThreadMessage {
 export interface EmailThreadDisplay {
   /** Sender names, for the "Email from …" tag. */
   senders: string[];
-  /** Earlier messages in the thread, oldest first. */
+  /** The emails that were passed on in this turn: shown with the email itself, not as history. */
+  forwarded: EmailThreadMessage[];
+  /** Earlier messages in the thread (without the forwarded ones), oldest first. */
   earlier: EmailThreadMessage[];
   /** The emails that make up this turn, with the sender's own words. */
   requests: EmailThreadMessage[];
@@ -462,8 +464,16 @@ function summarizeEmailThread(raw: string): { email: EmailThreadDisplay; text: s
     parts.push(req.text || (req.subject ? `Forwarded an email: ${req.subject}` : 'Forwarded an email'));
   }
   if (parts.length === 0) return null;
-  const earlier = [...inner.matchAll(EARLIER_RE)].map((m) => emailMessage(m[2] ?? '', m[3] ?? '', m[1] === 'halley_reply'));
+  const history = [...inner.matchAll(EARLIER_RE)].map((m) => emailMessage(m[2] ?? '', m[3] ?? '', m[1] === 'halley_reply'));
+  let forwarded = history.filter((m) => m.forwarded);
+  // Some mail apps forward without marking it, so it reads as a quote. When the sender wrote
+  // nothing, the newest message beneath is what they sent.
+  if (!forwarded.some((m) => m.text) && requests.some((r) => !r.text)) {
+    const newest = history.filter((m) => !m.halley && m.text).at(-1);
+    if (newest) forwarded = [...forwarded, newest];
+  }
+  const earlier = history.filter((m) => !forwarded.includes(m));
   const before = raw.slice(0, thread.index).trim();
   const after = raw.slice(thread.index + thread[0].length).trim();
-  return { email: { senders: [...senders], earlier, requests }, text: [before, parts.join('\n\n'), after].filter(Boolean).join('\n') };
+  return { email: { senders: [...senders], forwarded, earlier, requests }, text: [before, parts.join('\n\n'), after].filter(Boolean).join('\n') };
 }

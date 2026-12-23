@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMail } from '../src/email/mime.js';
+import { splitForDisplay } from '../src/email/service.js';
 import { cleanThreadSubject, formatEmailThread, formatLocalTime, parseAttribution, splitThread } from '../src/email/thread-format.js';
 
 const TZ = 'America/Los_Angeles';
@@ -219,6 +220,30 @@ describe('formatEmailThread', () => {
     const out = formatEmailThread([{ mail: fwd, role: 'staff editor' }], { ref: 'r4', mailbox, timeZone: TZ });
     expect(out).toContain('<message n="1" from="Counselor (c@care.org)" sent="Mon 23 Mar 2026, 10:00 AM" forwarded="yes" subject="Grief group">\nTuesdays at 7 in the library.');
     expect(out).toContain('Please post the attached.\n</request>');
+  });
+
+  it('the review screen shows an email forwarded as an attachment', () => {
+    const fwd = parseMail(
+      [
+        'From: Pastor Dan <pastor@church.org>',
+        'Subject: Fwd: Grief group',
+        'Content-Type: multipart/mixed; boundary="b"',
+        '',
+        '--b',
+        'Content-Type: message/rfc822',
+        '',
+        'From: Counselor <c@care.org>',
+        'Subject: Grief group',
+        '',
+        'Tuesdays at 7 in the library.',
+        '--b--',
+        '',
+      ].join('\r\n'),
+    );
+    expect(splitForDisplay(fwd)).toEqual({
+      request: '',
+      quoted: 'Forwarded (From: Counselor <c@care.org> · Subject: Grief group):\nTuesdays at 7 in the library.',
+    });
   });
 
   it('standing instructions come first, outside the thread', () => {
