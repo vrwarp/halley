@@ -1,3 +1,4 @@
+import { countChanges } from '@halley/shared';
 import crypto from 'node:crypto';
 import { realClock, type Clock } from './clock.js';
 import fs from 'node:fs/promises';
@@ -415,7 +416,7 @@ export class PageCreationService {
       this.opts.onBroadcast({
         type: 'checkpoint_created',
         checkpoint,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
       });
     }
 
@@ -466,7 +467,7 @@ export class PageCreationService {
       file: targetFileRel,
       pageRequest,
       checkpoint,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((c) => c.path),
       instructions,
     };
@@ -539,7 +540,7 @@ export class PageCreationService {
       this.opts.onBroadcast({
         type: 'checkpoint_created',
         checkpoint,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
       });
     }
     this.opts.onBroadcast({
@@ -551,7 +552,7 @@ export class PageCreationService {
       ok: true,
       deletedFile: foundRel,
       checkpoint,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((c) => c.path),
     };
   }
@@ -639,7 +640,7 @@ export class PageCreationService {
       this.opts.onBroadcast({
         type: 'checkpoint_created',
         checkpoint,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         origin: 'page',
       });
     }
@@ -682,7 +683,7 @@ export class PageCreationService {
       unlisted,
       file: found.fileRel,
       checkpoint,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((c) => c.path),
       followUpPrompt,
     };
@@ -852,7 +853,7 @@ export class PageCreationService {
       this.opts.onBroadcast({
         type: 'checkpoint_created',
         checkpoint,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         origin: 'page',
       });
     }
@@ -868,7 +869,7 @@ export class PageCreationService {
       file: toFileRel,
       updatedReferencesCount,
       checkpoint,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((c) => c.path),
     };
   }

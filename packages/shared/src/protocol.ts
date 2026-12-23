@@ -888,6 +888,8 @@ export interface ChangeCardDto {
   jsonFields?: Array<{ field: string; before: string; after: string }>;
   diff: string;
   included: boolean;
+  /** Stands for several files that belong together (a font), so it has no per-file Undo. */
+  grouped?: boolean;
 }
 
 export interface VisualDiffHighlightDto {

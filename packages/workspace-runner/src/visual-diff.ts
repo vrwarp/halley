@@ -6,6 +6,7 @@ import type {
   GitFileChange,
 } from '@halley/shared';
 import { inferRouteFromFilePath } from './conflict-protocol.js';
+import { fontFolderOf } from '@halley/shared';
 import { readFileOr } from './fs-util.js';
 import { logger } from './log.js';
 import { getProcessRunner } from './proc.js';
@@ -145,6 +146,7 @@ function humanTitleForFile(relPath: string): string {
   if (relPath.startsWith('public/images/')) {
     return `Photo: ${path.basename(relPath)}`;
   }
+  if (relPath === '.halley.json') return 'Editor settings (not shown on the site)';
   if (relPath === 'src/data/site.ts') return 'Site-wide settings & navigation';
   if (route === '/') return 'Homepage';
   if (route === 'All pages') return `Shared layout (${path.basename(relPath)})`;
@@ -241,6 +243,34 @@ export function resolveVisualReviewRoutes(
   return routes.slice(0, maxRoutes);
 }
 
+async function fontCard(
+  repoRoot: string,
+  folder: string,
+  files: GitFileChange[],
+  opts: { baseRef: string; editorName: string },
+): Promise<ChangeCardDto> {
+  const slug = path.basename(folder);
+  const cssPath = `${folder}/${slug}.css`;
+  const css =
+    (await readFileOr(path.join(repoRoot, cssPath), '', 'visual-diff: read font CSS')) ||
+    (await gitQuiet(repoRoot, ['show', `${opts.baseRef}:${cssPath}`]));
+  const name = /font-family: "([^"]+)"/.exec(css)?.[1] ?? slug;
+  const all = (...statuses: Array<GitFileChange['status']>) => files.every((f) => statuses.includes(f.status));
+  const verb = all('added', 'untracked') ? 'Added' : all('deleted') ? 'Removed' : 'Updated';
+  return {
+    id: `card-${folder}`,
+    path: files.find((f) => f.path === cssPath)?.path ?? files[0]!.path,
+    status: verb === 'Added' ? 'added' : verb === 'Removed' ? 'deleted' : 'modified',
+    title: `Font: ${name}`,
+    route: '/',
+    summary: `${verb} (${files.length} file${files.length === 1 ? '' : 's'})`,
+    attribution: opts.editorName,
+    diff: files.map((f) => f.path).join('\n'),
+    included: true,
+    grouped: true,
+  };
+}
+
 export async function buildChangeCards(
   repoRoot: string,
   changes: GitFileChange[],
@@ -278,7 +308,16 @@ export async function buildChangeCards(
   }
 
   const cards: ChangeCardDto[] = [];
+  const fontFiles = new Map<string, GitFileChange[]>();
   for (const c of changes) {
+    // A font is one change, not one per file (a Chinese font has over a hundred)
+    const fontFolder = fontFolderOf(c.path);
+    if (fontFolder) {
+      const seen = fontFiles.get(fontFolder);
+      if (seen) seen.push(c);
+      else fontFiles.set(fontFolder, [c]);
+      continue;
+    }
     const isImage = IMAGE_EXT_RE.test(c.path);
     const route = inferRouteFromFilePath(c.path);
     const conflict = conflictMap.get(c.path);
@@ -338,7 +377,9 @@ export async function buildChangeCards(
     let beforePreview: string | undefined;
     let afterPreview: string | undefined;
 
-    if (c.path.endsWith('.json') && !isImage) {
+    if (c.path === '.halley.json') {
+      // Settings for Halley itself: the raw JSON means nothing to a reader (Code still shows it)
+    } else if (c.path.endsWith('.json') && !isImage) {
       const beforeJson = await gitQuiet(repoRoot, ['show', `${opts.baseRef}:${c.path}`]);
       // deleted files have no working-tree side
       const afterJson = await readFileOr(path.join(repoRoot, c.path), '', 'visual-diff: read changed JSON file');
@@ -390,5 +431,6 @@ export async function buildChangeCards(
       included: true,
     });
   }
+  for (const [folder, files] of fontFiles) cards.push(await fontCard(repoRoot, folder, files, opts));
   return cards;
 }

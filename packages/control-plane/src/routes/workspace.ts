@@ -1,5 +1,5 @@
 import { earlierEdit, earlierEditMarkdown } from '../session-search.js';
-import { SyncStartRequestSchema } from '@halley/shared';
+import { countChanges, SyncStartRequestSchema } from '@halley/shared';
 import { canChatSession, changedFilesPatch, extractChangedFilePaths, isProposalLockedForUser } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
@@ -177,9 +177,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
     );
     const data = (await res.json()) as { changes?: unknown[]; checkpoints?: unknown[] };
     if (res.ok && Array.isArray(data.changes)) {
+      const paths = extractChangedFilePaths(data.changes);
       db.updateSession(s.id, {
-        changed_files_count: data.changes.length,
-        changed_files_json: JSON.stringify(extractChangedFilePaths(data.changes)),
+        changed_files_count: countChanges(paths.map((path) => ({ path }))),
+        changed_files_json: JSON.stringify(paths),
       });
     }
     return c.json(data, res.status as 200);

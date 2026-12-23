@@ -233,7 +233,7 @@ async function downloadGoogleFamily(meta: GoogleFamilyMeta, fetchFn: typeof fetc
   return {
     family: meta.family,
     category: googleCategory(meta.category),
-    source: `https://fonts.google.com/specimen/${encodeURIComponent(meta.family).replace(/%20/g, '+')}`,
+    source: 'from Google Fonts',
     faces,
     files,
   };

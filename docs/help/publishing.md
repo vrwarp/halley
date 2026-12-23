@@ -52,7 +52,7 @@ This top button is never greyed out: it can always be clicked and only changes i
 
 - **Update title** — a short name for this update.
 - **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Highlights**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
-- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) takes out everything you changed in that file, not just one word; it can be brought back from **Version history**.
+- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) takes out everything you changed in that file, not just one word; it can be brought back from **Version history**. A font you added is one line however many files it has, and has no **Undo** there; ask Halley to take it out.
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 

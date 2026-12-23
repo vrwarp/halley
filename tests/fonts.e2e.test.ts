@@ -69,8 +69,16 @@ describe('Adding a font (E2E)', () => {
 
       await page.click('button:has-text("Edit")');
       await waitForPreviewEditMode(page);
-      await frame.locator('p').first().click();
-      await frame.locator('button[data-act="style"]').click();
+      // Installing the font refreshes the preview, which drops the selection: select again until it holds
+      const style = frame.locator('button[data-act="style"]');
+      await expect
+        .poll(async () => {
+          await frame.locator('p').first().click();
+          await page.waitForTimeout(500);
+          return style.isVisible();
+        }, { timeout: 30_000 })
+        .toBe(true);
+      await style.click();
       const saved = await armPatchSaved(page);
       await frame.locator('button[data-font="brand-sans"]').click();
       await saved();

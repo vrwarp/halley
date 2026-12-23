@@ -5,7 +5,7 @@ import type {
   SiteRouteEntryDto,
   SpendStatusDto,
 } from '@halley/shared';
-import type { PageVisibility } from '@halley/shared';
+import { countChanges, type PageVisibility } from '@halley/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { backoffDelayMs, errorMessage, useStableCallback } from '../lib/retry.js';
@@ -95,7 +95,7 @@ export function useSessionMeta({ sessionId, initialSpend, onReadOnly, onLoadStar
       try {
         const [ch, rt] = await Promise.all([api.getChanges(sessionId), api.getRoutes(sessionId)]);
         if (isStale()) return latestMetaPromiseRef.current ?? null;
-        setChangesFromServer(ch.changes.length, ch.checkpoints);
+        setChangesFromServer(countChanges(ch.changes), ch.checkpoints);
         setSiteRoutes(rt.routes);
         return rt.routes;
       } catch (err) {
