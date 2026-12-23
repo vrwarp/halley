@@ -580,7 +580,8 @@ export function buildHotClientScript(previewBase: string): string {
     if (msg.type === 'error') {
       // Vite's overlay would cover the page being shown; a page that is broken itself shows its error after the reload
       console.debug('[halley-hot] dev server error', msg.err && msg.err.message);
-      return;
+      // astro dev ends a page that failed halfway with a second copy of Vite's client
+      if (document.querySelectorAll('script[src$="/@vite/client"]').length < 2) return;
     }
     if (msg.type === 'connected') {
       if (forwardedConnected) return;

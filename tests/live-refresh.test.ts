@@ -197,8 +197,8 @@ describe('live refresh through the preview proxy', () => {
     ];
     for (const [name, source] of breaks) {
       await edit(part, () => source);
-      const overlay = page.frameLocator('iframe').locator('vite-error-overlay');
-      await overlay.waitFor({ state: 'attached', timeout: 10_000 });
+      await page.getByText('This page has an error right now').waitFor({ timeout: 10_000 });
+      await page.getByText('Show technical details').waitFor({ timeout: 10_000 });
       expect(await page.frameLocator('iframe').locator('#part').count()).toBe(0);
       if (process.env.HALLEY_E2E_SHOTS_DIR) {
         await sleep(500);
@@ -206,7 +206,29 @@ describe('live refresh through the preview proxy', () => {
       }
       await edit(part, () => `<b id="part">fixed ${name}</b>\n`);
       await shows(`fixed ${name}`);
+      await page.getByTestId('preview-error-cover').waitFor({ state: 'detached', timeout: 5_000 });
       await waitLive(page);
+    }
+  });
+
+  it('offers the technical error, and to ask Halley to fix the page', async () => {
+    const page = await openEditor();
+    await waitLive(page);
+    const about = path.join(site, 'src/pages/im-new.astro');
+    const good = await fs.readFile(about, 'utf8');
+    try {
+      await fs.writeFile(about, '---\nconst x = 1;\n---\n<html><head><title>x</title></head><body>{notDefined.x}</body></html>\n');
+      const base = (await previewFrame(page)).url().replace(/\/$/, '');
+      await page.locator('iframe').evaluate((f: HTMLIFrameElement, url: string) => f.contentWindow!.location.replace(url), `${base}/im-new`);
+      await page.getByText('Show technical details').click({ timeout: 15_000 });
+      await page.frameLocator('iframe').locator('vite-error-overlay').getByText('notDefined is not defined').first().waitFor();
+      await page.getByText('Hide technical details').click();
+      await page.fill('textarea', 'something I was still writing');
+      await page.getByRole('button', { name: 'Ask Halley to fix it' }).click();
+      await page.getByText(/The page \/im-new shows an error in the preview.*notDefined is not defined/).first().waitFor({ timeout: 10_000 });
+      expect(await page.inputValue('textarea')).toBe('something I was still writing');
+    } finally {
+      await fs.writeFile(about, good);
     }
   });
 

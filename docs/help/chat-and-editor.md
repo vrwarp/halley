@@ -6,6 +6,7 @@ reviewed: 8a2118b
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/PreviewToolbar.tsx
+  - packages/web/src/components/PreviewErrorCover.tsx
   - packages/web/src/hooks/usePreviewBridge.ts
   - packages/astro-dev-edit/src/hot-client.ts
   - packages/web/src/components/DesktopComposer.tsx
@@ -54,7 +55,7 @@ Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows *
 
 The bar above the preview holds **Page** (new page), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Browse** / **Edit** switch and the **Desktop view** / **Tablet view** / **Mobile view** buttons.
 
-The preview follows the draft by itself: when Halley (or anything else) changes the page you are looking at, the change appears within a second or two, without clicking **Reload preview**. It waits while you are typing in the page, and a change to a different page does not disturb the one on screen. While Halley is in the middle of a change, the page can briefly be blank or show an error message; it comes back by itself once the page works again.
+The preview follows the draft by itself: when Halley (or anything else) changes the page you are looking at, the change appears within a second or two, without clicking **Reload preview**. It waits while you are typing in the page, and a change to a different page does not disturb the one on screen.
 
 ## Writing a message
 
@@ -165,6 +166,8 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Preview paused** with **Your draft is saved and your live website is unaffected.**: the draft could not start. Try **Reload preview** or **Back to drafts**; **Get help** opens Halley Help about it; **Technical details** is for support.
 - Opening or waking a draft normally takes seconds. If it is still loading after a minute or two, something is wrong: reload the browser page, or go back to the dashboard and open the draft again. Nothing in the draft is lost by doing that.
 - **Checking your pages…** over the preview is normal: **Your preview is paused for a moment while Halley checks your pages. It will come right back.**
+- **This page can’t be shown yet** over the preview: the page has an error while Halley is working. (**Halley is working at the moment. If the page is only half-finished, it will come back here by itself.**) Wait until Halley has finished.
+- **This page has an error right now** over the preview: the page cannot be shown because something in it is broken, and Halley is not working at the moment. In a draft it also says **Your live website is not affected.** Click **Ask Halley to fix it** to send Halley the error; what you have typed in the message box stays there. The button is missing if you cannot edit this draft or the daily AI budget is used up. **Show technical details** shows the error itself, for a developer; **Hide technical details** closes it. Other pages keep working, so you can switch to one with the page switcher. The message goes away by itself once the page works again.
 - **Live refresh off** above the preview (computer only; tooltip **Changes still appear in the preview, a little later than usual. Click to reload it now.**): the preview's instant updates are not getting through, so it checks for changes every few seconds instead. Your work is not affected. Click it to reload the preview. It disappears by itself once instant updates work again.
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.

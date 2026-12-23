@@ -335,6 +335,31 @@ describe('usePreviewBridge refreshPreview', () => {
     expect(t.posted.filter((m) => m.type === 'halley:reload')).toHaveLength(1);
   });
 
+  it('covers a broken page until another one is opened or it works again', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const frame = t.api().iframeRef.current as unknown as { contentDocument: Document; contentWindow: { location: Record<string, unknown> } };
+    const works = frame.contentDocument;
+    const broken = document.implementation.createHTMLDocument('Error');
+    broken.head.innerHTML = '<script type="module" src="/@vite/client"></script>';
+    frame.contentWindow.location.pathname = `/p/${baseSession.id}/thecrossing.website/about`;
+    frame.contentWindow.location.replace = () => {};
+    (frame as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => ({ top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 });
+    const load = (doc: Document) => {
+      frame.contentDocument = doc;
+      act(() => t.api().handlePreviewLoad());
+    };
+    load(broken);
+    expect(t.api().pageError).toEqual({ route: '/about', message: '' });
+    act(() => void t.api().navigatePreview('/'));
+    expect(t.api().pageError).toBeNull();
+
+    load(broken);
+    frame.contentDocument = works;
+    t.answer({ type: 'halley:ready', route: '/about' });
+    expect(t.api().pageError).toBeNull();
+  });
+
   it('exposes whether live refresh works', () => {
     const t = setup();
     expect(t.api().liveRefresh).toBeNull();
