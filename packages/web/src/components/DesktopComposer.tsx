@@ -36,7 +36,6 @@ export interface DesktopComposerProps {
   canCapturePreview: boolean;
   isPreviewPaused: boolean;
   markupActive: boolean;
-  showCapturePrimer: boolean;
   onOpenAddGooglePopover: () => void;
   /** Attach a published edit for context (the "Earlier edit" picker). */
   onOpenEarlierEdit?: () => void;
@@ -69,7 +68,6 @@ export function DesktopComposer({
   canCapturePreview,
   isPreviewPaused,
   markupActive,
-  showCapturePrimer,
   onOpenAddGooglePopover,
   onOpenEarlierEdit,
   onTriggerScreenshot,
@@ -312,9 +310,7 @@ export function DesktopComposer({
         />
 
         <div
-          className={`mt-1.5 flex items-center justify-between gap-2 transition-opacity ${
-            showCapturePrimer ? 'opacity-55' : ''
-          }`}
+          className="mt-1.5 flex items-center justify-between gap-2"
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <button

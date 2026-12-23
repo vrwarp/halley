@@ -52,7 +52,7 @@ describe('PreviewMarkupOverlay', () => {
     return { container, onAttach, onCancel };
   };
 
-  it('renders markup tools with Arrow active by default and toggles to Circle', () => {
+  it('renders markup tools with Arrow active by default and switches between tools', () => {
     const { container } = renderOverlay();
     const arrowBtn = container.querySelector('button[title="Draw arrow"]') as HTMLButtonElement;
     const circleBtn = container.querySelector('button[title="Draw circle"]') as HTMLButtonElement;
@@ -62,6 +62,11 @@ describe('PreviewMarkupOverlay', () => {
     act(() => circleBtn.click());
     expect(circleBtn.getAttribute('aria-pressed')).toBe('true');
     expect(arrowBtn.getAttribute('aria-pressed')).toBe('false');
+
+    const boxBtn = container.querySelector('button[title="Draw box"]') as HTMLButtonElement;
+    act(() => boxBtn.click());
+    expect(boxBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(circleBtn.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('calls onCancel on Escape and onAttach on Enter', async () => {
