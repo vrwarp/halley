@@ -2,10 +2,10 @@
  * Pure geometry, rendering, and JPEG compositing helpers for Halley's quick screenshot markup.
  *
  * All stroke coordinates are normalized to `[0, 1]` relative to the captured frame so
- * arrows and circles never drift across viewport resizes or DPR scaling.
+ * drawn shapes never drift across viewport resizes or DPR scaling.
  */
 
-export type MarkupTool = 'arrow' | 'circle';
+export type MarkupTool = 'arrow' | 'circle' | 'box';
 
 export interface MarkupStroke {
   tool: MarkupTool;
@@ -49,6 +49,16 @@ export function ellipseGeometry(stroke: MarkupStroke, width: number, height: num
   };
 }
 
+/** Computes a rectangle in pixel space from a normalized bounding drag, whichever way it was dragged. */
+export function boxGeometry(stroke: MarkupStroke, width: number, height: number) {
+  return {
+    x: Math.min(stroke.x1, stroke.x2) * width,
+    y: Math.min(stroke.y1, stroke.y2) * height,
+    width: Math.max(4, Math.abs(stroke.x2 - stroke.x1) * width),
+    height: Math.max(4, Math.abs(stroke.y2 - stroke.y1) * height),
+  };
+}
+
 /** Computes triangular arrowhead wing points in pixel space for an arrow from (x1,y1) to (x2,y2). */
 export function arrowHeadPoints(
   x1: number,
@@ -80,10 +90,15 @@ export function renderMarkupStroke(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (stroke.tool === 'circle') {
-    const { cx, cy, rx, ry } = ellipseGeometry(stroke, width, height);
+  if (stroke.tool === 'circle' || stroke.tool === 'box') {
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    if (stroke.tool === 'circle') {
+      const { cx, cy, rx, ry } = ellipseGeometry(stroke, width, height);
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    } else {
+      const box = boxGeometry(stroke, width, height);
+      ctx.rect(box.x, box.y, box.width, box.height);
+    }
     ctx.strokeStyle = MARKUP_HALO_COLOR;
     ctx.lineWidth = haloWidth;
     ctx.stroke();

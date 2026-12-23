@@ -1,4 +1,4 @@
-import { ArrowUpRight, Circle, CornerDownLeft, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Circle, CornerDownLeft, Square, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MARKUP_HALO_COLOR,
@@ -6,6 +6,7 @@ import {
   type MarkupStroke,
   type MarkupTool,
   arrowHeadPoints,
+  boxGeometry,
   clampUnit,
   compositeAnnotatedScreenshot,
   ellipseGeometry,
@@ -23,6 +24,12 @@ export interface PreviewMarkupOverlayProps {
 }
 
 const SVG_VIEW_W = 1000;
+
+const TOOLS = [
+  { id: 'arrow', label: 'Arrow', title: 'Draw arrow', Icon: ArrowUpRight },
+  { id: 'circle', label: 'Circle', title: 'Draw circle', Icon: Circle },
+  { id: 'box', label: 'Box', title: 'Draw box', Icon: Square },
+] as const satisfies readonly { id: MarkupTool; label: string; title: string; Icon: unknown }[];
 
 function StrokeSvg({ stroke, viewHeight }: { stroke: MarkupStroke; viewHeight: number }) {
   const baseUnit = Math.max(4, Math.min(SVG_VIEW_W, viewHeight) * 0.0085);
@@ -54,6 +61,16 @@ function StrokeSvg({ stroke, viewHeight }: { stroke: MarkupStroke; viewHeight: n
     );
   }
 
+  if (stroke.tool === 'box') {
+    const box = boxGeometry(stroke, SVG_VIEW_W, viewHeight);
+    return (
+      <g fill="none" strokeLinejoin="round">
+        <rect {...box} stroke={MARKUP_HALO_COLOR} strokeWidth={haloWidth} />
+        <rect {...box} stroke={MARKUP_STROKE_COLOR} strokeWidth={baseUnit} />
+      </g>
+    );
+  }
+
   const x1 = stroke.x1 * SVG_VIEW_W;
   const y1 = stroke.y1 * viewHeight;
   const x2 = stroke.x2 * SVG_VIEW_W;
@@ -78,8 +95,8 @@ function StrokeSvg({ stroke, viewHeight }: { stroke: MarkupStroke; viewHeight: n
 /**
  * Preview-anchored Capture-into-Draw overlay.
  *
- * Freezes the captured preview frame, lets the user draw arrows/circles directly on top,
- * and attaches the composited JPEG via `Enter` or the amber `Attach` pill without hijacking
+ * Freezes the captured preview frame, lets the user draw arrows, circles and boxes directly on top,
+ * and attaches the composited JPEG via `Enter` or the amber `Attach` button without hijacking
  * the left chat composer.
  */
 export function PreviewMarkupOverlay({
@@ -177,84 +194,77 @@ export function PreviewMarkupOverlay({
       aria-label="Screenshot quick markup"
       className="absolute inset-0 z-30 flex flex-col bg-[#0B0D10] ring-2 ring-inset ring-amber-600"
     >
-      {/* Preview-anchored floating markup bar (inset top-3 so it never clips in desktop or mobile frames) */}
-      <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center px-2">
+      {/* Preview-anchored markup bar. In narrow (mobile) frames the actions wrap onto a second row. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center px-2">
         <div
           role="toolbar"
           aria-label="Screenshot markup tools"
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-zinc-900/95 px-1.5 py-1 text-xs text-zinc-200 shadow-[0_10px_28px_rgba(0,0,0,0.42)] backdrop-blur"
+          className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border border-white/15 bg-zinc-900/95 p-2.5 text-sm text-zinc-200 shadow-[0_16px_40px_rgba(0,0,0,0.5)] backdrop-blur transition-opacity ${
+            draft ? 'opacity-30' : ''
+          }`}
         >
-          <button
-            type="button"
-            onClick={() => setTool('arrow')}
-            aria-pressed={tool === 'arrow'}
-            title="Draw arrow"
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] transition ${
-              tool === 'arrow'
-                ? 'bg-white font-semibold text-zinc-900'
-                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <ArrowUpRight className="h-3.5 w-3.5" />
-            <span>Arrow</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTool('circle')}
-            aria-pressed={tool === 'circle'}
-            title="Draw circle"
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] transition ${
-              tool === 'circle'
-                ? 'bg-white font-semibold text-zinc-900'
-                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <Circle className="h-3 w-3" />
-            <span>Circle</span>
-          </button>
+          <div className="flex items-center gap-1">
+            {TOOLS.map(({ id, label, title, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTool(id)}
+                aria-pressed={tool === id}
+                title={title}
+                className={`inline-flex h-11 items-center gap-1.5 rounded-xl px-3.5 transition ${
+                  tool === id
+                    ? 'bg-white font-semibold text-zinc-900'
+                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
 
-          <button
-            type="button"
-            disabled={strokes.length === 0 || attaching}
-            onClick={() => setStrokes((prev) => prev.slice(0, -1))}
-            title="Undo last stroke (Ctrl/Cmd+Z)"
-            aria-label="Undo last stroke"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={strokes.length === 0 || attaching}
-            onClick={() => setStrokes([])}
-            title="Clear all markup"
-            className="rounded-full px-2 py-1 text-[11.5px] text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
-          >
-            Clear
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={strokes.length === 0 || attaching}
+              onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+              title="Undo last stroke (Ctrl/Cmd+Z)"
+              aria-label="Undo last stroke"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
+            >
+              <Undo2 className="h-[18px] w-[18px]" />
+            </button>
+            <button
+              type="button"
+              disabled={strokes.length === 0 || attaching}
+              onClick={() => setStrokes([])}
+              title="Clear all markup"
+              className="h-11 rounded-xl px-3 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-35"
+            >
+              Clear
+            </button>
 
-          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-white/15" />
-
-          <button
-            type="button"
-            disabled={attaching}
-            onClick={onCancel}
-            title="Cancel screenshot (Esc)"
-            className="rounded-full px-2 py-1 text-[11.5px] text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={attaching}
-            onClick={() => void handleAttach()}
-            title="Attach screenshot to chat (Enter)"
-            className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-3 py-1 text-[11.5px] font-semibold text-white transition hover:bg-amber-500 disabled:opacity-60"
-          >
-            <span>{attaching ? 'Attaching…' : 'Attach'}</span>
-            {!attaching && <CornerDownLeft className="h-3 w-3 opacity-90" />}
-          </button>
+            <button
+              type="button"
+              disabled={attaching}
+              onClick={onCancel}
+              title="Cancel screenshot (Esc)"
+              className="h-11 rounded-xl px-3 text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={attaching}
+              onClick={() => void handleAttach()}
+              title="Attach screenshot to chat (Enter)"
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-amber-600 px-6 text-base font-semibold text-white shadow-sm transition hover:bg-amber-500 disabled:opacity-60"
+            >
+              <span>{attaching ? 'Attaching…' : 'Attach'}</span>
+              {!attaching && <CornerDownLeft className="h-4 w-4 opacity-90" />}
+            </button>
+          </div>
         </div>
       </div>
 

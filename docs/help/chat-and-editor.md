@@ -83,7 +83,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 **Screenshot preview** (**Capture & mark up the page**): computer only, in browsers that can capture a tab. Its icon is a camera; the same camera on a dashed tile beside an attached screenshot takes another one. There is no other camera or screenshot button in the editor.
 
 - Unless you are already sharing the tab, Halley's own window **Take a preview screenshot** opens in the middle of the screen and explains **Next, Chrome will ask to share this tab so Halley can capture your preview. You can stop sharing anytime.** Choose **Continue** or **Not now**; after **Continue**, Halley's window closes and the browser shows its own window asking to share the tab. Picking another tab brings Halley's window back with **Please select this Halley tab so we can capture the preview.** While sharing stays on, further screenshots are taken straight away; after you stop sharing, reload the page or open another draft, both windows appear again.
-- The preview freezes and a toolbar appears. Draw by pressing and dragging across the picture; a single click draws nothing. The arrow is selected to begin with. The toolbar has: **Draw arrow**, **Draw circle**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
+- The preview freezes and a large dark toolbar appears at the bottom middle of the picture. It fades while you draw. Draw by pressing and dragging across the picture; a single click draws nothing. The arrow is selected to begin with. The toolbar has: **Draw arrow**, **Draw circle**, **Draw box**, **Undo last stroke (Ctrl/Cmd+Z)**, **Clear**, **Cancel** (Esc) and **Attach** (Enter), which adds the marked-up picture to your message.
 - While site checks have paused the preview, the item reads **Resume preview to capture** and is disabled.
 
 **Google link** (**Docs, Sheets, Slides, or Drive**): see below.
@@ -220,7 +220,7 @@ Visitors can't open it. Follow the steps on the chip, change sharing in Google, 
 It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or PDF** instead.
 
 **Can I point at or circle something for Halley?**
-Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows and circles on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask Halley**; the `editing-in-preview` topic covers that.
+Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask Halley**; the `editing-in-preview` topic covers that.
 
 **Can I schedule a change for a later date?**
 Nothing publishes by itself on a date. The nearest thing is **Schedule follow-up** on an edit that is already published (see above): at the time you set, Halley prepares a draft and emails you, and someone still has to publish it.
