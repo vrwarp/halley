@@ -11,6 +11,8 @@ export interface PreviewPageError {
   route: string;
   /** What went wrong, for Halley and for "technical details"; '' while (or when) not known. */
   message: string;
+  /** Not known yet whether the page is broken or the preview server just stopped while rendering it. */
+  checking: boolean;
 }
 
 const MAX_MESSAGE = 400;

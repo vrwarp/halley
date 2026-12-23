@@ -2,6 +2,8 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 interface Props {
+  /** Not known yet whether the page really is broken. */
+  checking?: boolean;
   /** Halley is working in this draft, on this page or on something else. */
   working: boolean;
   /** Changes in this session are a draft, so the live website cannot be affected. */
@@ -15,7 +17,7 @@ interface Props {
 const ASK_TIMEOUT_MS = 15_000;
 
 /** Covers a preview page that could not be rendered; the technical error is one click away. */
-export function PreviewErrorCover({ working, isDraft, hasDetails, onAskFix }: Props) {
+export function PreviewErrorCover({ checking, working, isDraft, hasDetails, onAskFix }: Props) {
   const [showDetails, setShowDetails] = useState(false);
   const [asking, setAsking] = useState(false);
   // Halley started on it, so a later "still broken" can be asked about again
@@ -26,6 +28,19 @@ export function PreviewErrorCover({ working, isDraft, hasDetails, onAskFix }: Pr
     const timer = setTimeout(() => setAsking(false), ASK_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [working, asking]);
+
+  if (checking) {
+    return (
+      <div
+        role="status"
+        data-testid="preview-loading-cover"
+        className="absolute inset-0 z-20 flex items-center justify-center gap-2.5 bg-[#FAF9F7] text-xs text-stone-500"
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
+        Loading the page…
+      </div>
+    );
+  }
 
   if (showDetails && hasDetails) {
     return (

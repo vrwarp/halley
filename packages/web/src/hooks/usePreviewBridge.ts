@@ -72,11 +72,20 @@ function measureSafeAreaBottom(): number {
   return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
 }
 
+/** Whether two addresses are the same page (ignoring the query and a trailing slash). */
+function samePath(a: string, b: string): boolean {
+  const path = (url: string) => new URL(url, window.location.href).pathname.replace(/\/+$/, '');
+  return path(a) === path(b);
+}
+
 /** Longer than the page's own request for the change list may take (8 s in hot-client.ts). */
 const REFRESH_ANSWER_TIMEOUT_MS = 10_000;
 
+/** Reloads of a page that keeps failing as if the preview server had just stopped. */
+const MAX_RESTART_RELOADS = 3;
+
 const TRANSIENT_PREVIEW_ERROR_RE =
-  /transport was disconnected|Preview upstream temporarily unavailable|502 Bad Gateway|503 Service Temporarily Unavailable|504 Gateway Time-out/i;
+  /transport was disconnected|The service (?:is no longer running|was stopped)|Preview upstream temporarily unavailable|502 Bad Gateway|503 Service Temporarily Unavailable|504 Gateway Time-out/i;
 
 /**
  * The editor side of the preview iframe's postMessage bridge: current route tracking, navigation,
@@ -112,6 +121,15 @@ export function usePreviewBridge({
   const pendingRouteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recoveryAttemptsRef = useRef(0);
+  /** How often a broken page was loaded again to see whether only a restart was to blame. */
+  const brokenReloadsRef = useRef(0);
+  /** One of those failures said that the preview server had stopped. */
+  const restartSeenRef = useRef(false);
+  /**
+   * Where the editor last sent the preview, until a page reports in. Unlike `pendingRouteRef` it does
+   * not run out, because a page can take long to render.
+   */
+  const navigationRef = useRef<{ path: string; retried: boolean } | null>(null);
   const pinsRef = useRef<PreviewPin[]>([]);
   const pendingHighlightKeyRef = useRef<string | null>(null);
   const onElementContextStable = useStableCallback(onElementContext);
@@ -265,12 +283,24 @@ export function usePreviewBridge({
       const doc = frame.contentDocument;
       const href = win?.location?.href;
       if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) return;
+      const navigation = navigationRef.current;
+      if (navigation) {
+        const arrived = samePath(href, navigation.path);
+        if (arrived || navigation.retried) navigationRef.current = null;
+        if (!arrived && !navigation.retried) {
+          // The page being left reloaded itself and so cancelled the navigation. After a rename that
+          // page no longer exists: the preview would stay on its 404.
+          navigation.retried = true;
+          replaceFrameLocation(frame, navigation.path);
+          return;
+        }
+      }
       if (doc && isBrokenPreviewPage(doc)) {
         const path = win.location.pathname.split('/').slice(3).join('/');
         const base = (session.astroBase || '').replace(/^\/+|\/+$/g, '');
         const inSite = base && (path === base || path.startsWith(`${base}/`)) ? path.slice(base.length) : path;
         const route = `/${decodeURIComponent(inSite).replace(/^\/+|\/+$/g, '')}`;
-        broken = { route, message: '' };
+        broken = { route, message: '', checking: true };
         // the error itself follows a moment after the page
         let tries = 0;
         const readLater = () => {
@@ -278,22 +308,28 @@ export function usePreviewBridge({
             errorTimerRef.current = null;
             if (frame.contentDocument !== doc) return;
             const message = readPreviewError(doc);
-            if (TRANSIENT_PREVIEW_ERROR_RE.test(message)) {
-              // the dev server restarted while it rendered: nothing is wrong with the page
-              setPageError(null);
-              recoverWhenReady();
-            } else if (message) {
-              setPageError({ route, message });
-            } else if ((tries += 1) < 20) {
-              readLater();
+            if (!message && (tries += 1) < 30) return readLater();
+            // The dev server stopped while it rendered the page, or cut it off without a reason: probably
+            // nothing is wrong with it. When it keeps failing, the message is all there is to show.
+            // One restart can cut the page off more than once, the second time without a reason.
+            if (TRANSIENT_PREVIEW_ERROR_RE.test(message)) restartSeenRef.current = true;
+            const reloads = message && !TRANSIENT_PREVIEW_ERROR_RE.test(message) ? 0 : restartSeenRef.current ? MAX_RESTART_RELOADS : 1;
+            if (brokenReloadsRef.current >= reloads) {
+              setPageError({ route, message, checking: false });
+              return;
             }
-          }, 250);
+            brokenReloadsRef.current += 1;
+            setPageError({ route, message, checking: true });
+            recoverWhenReady();
+          }, 100);
         };
         readLater();
         return;
       }
       if (doc?.getElementById('__halley-bridge-host')) {
         recoveryAttemptsRef.current = 0;
+        brokenReloadsRef.current = 0;
+        restartSeenRef.current = false;
         return;
       }
       const contentType = doc?.contentType || '';
@@ -315,13 +351,14 @@ export function usePreviewBridge({
     }
 
     function recoverWhenReady() {
-      if (!session || recoveryAttemptsRef.current >= 20) return;
+      const giveUp = () => setPageError((e) => e && { ...e, checking: false });
+      if (!session || recoveryAttemptsRef.current >= 20) return giveUp();
       const sid = session.id;
       const schedulePoll = (delayMs: number) => {
         clearRecoveryTimer();
         recoveryTimerRef.current = setTimeout(async () => {
           recoveryTimerRef.current = null;
-          if (recoveryAttemptsRef.current >= 20) return;
+          if (recoveryAttemptsRef.current >= 20) return giveUp();
           recoveryAttemptsRef.current += 1;
           try {
             // Polling a preview that is recovering: failures are expected, so no case is frozen
@@ -332,7 +369,7 @@ export function usePreviewBridge({
             );
             if (res.ok) {
               const data = (await res.json()) as { astroReady?: boolean; astroState?: string };
-              if (data.astroState === 'crashed') return;
+              if (data.astroState === 'crashed') return giveUp();
               if (data.astroReady) {
                 reloadPreview(true);
                 return;
@@ -355,6 +392,8 @@ export function usePreviewBridge({
     clearErrorTimer();
     setPageError(null);
     recoveryAttemptsRef.current = 0;
+    brokenReloadsRef.current = 0;
+    restartSeenRef.current = false;
     const clean = route.startsWith('/') ? route : `/${route}`;
     lastNavigationAtRef.current = Date.now();
     pendingRouteRef.current = clean;
@@ -364,7 +403,9 @@ export function usePreviewBridge({
       pendingRouteTimerRef.current = null;
     }, 5_000);
     if (iframeRef.current) {
-      replaceFrameLocation(iframeRef.current, previewPath(session, clean));
+      const path = previewPath(session, clean);
+      navigationRef.current = { path, retried: false };
+      replaceFrameLocation(iframeRef.current, path);
     }
     setCurrentRoute(clean);
     return true;
@@ -475,6 +516,7 @@ export function usePreviewBridge({
         clearRefreshTimer();
         recoveryAttemptsRef.current = 0;
         pendingRouteRef.current = null;
+        navigationRef.current = null;
         if (pendingRouteTimerRef.current) {
           clearTimeout(pendingRouteTimerRef.current);
           pendingRouteTimerRef.current = null;
@@ -525,6 +567,7 @@ export function usePreviewBridge({
       } else if (data.type === 'halley:route-changed') {
         reportRoute(data.route, pendingRouteRef.current !== null);
         pendingRouteRef.current = null;
+        navigationRef.current = null;
         if (pendingRouteTimerRef.current) {
           clearTimeout(pendingRouteTimerRef.current);
           pendingRouteTimerRef.current = null;

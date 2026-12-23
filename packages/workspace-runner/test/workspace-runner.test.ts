@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AstroDevManager } from '../src/astro-manager.js';
 import { ManualClock } from '../src/clock.js';
 import {
@@ -647,6 +647,47 @@ describe('workspace-runner git, protection & hygiene', () => {
       expect(elapsed).toBeLessThan(5_000);
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('AstroDevManager stops the dev server before the compiler processes it started', async () => {
+    const order: string[] = [];
+    const fake = Object.assign(new EventEmitter(), {
+      pid: 2 ** 30, // no such process
+      exitCode: null as number | null,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: () => {
+        if (fake.exitCode !== null) return true;
+        order.push('server');
+        setTimeout(() => {
+          fake.exitCode = 0;
+          order.push('server exited');
+          fake.emit('exit', 0);
+        }, 20);
+        return true;
+      },
+    });
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation((pid) => {
+      if (pid === -fake.pid) order.push('group');
+      return true;
+    });
+    try {
+      const mgr = new AstroDevManager({
+        repoRoot: '/tmp',
+        sessionId: 'test-astro-stop-order',
+        astroPort: 4331,
+        runnerPort: 4111,
+        isReadOnly: () => false,
+        onPatched: () => {},
+        spawnAstro: () => fake as never,
+        probeReady: async () => true,
+      });
+      await mgr.start();
+      await mgr.stop();
+      expect(order).toEqual(['server', 'server exited', 'group']);
+    } finally {
+      groupKill.mockRestore();
     }
   });
 

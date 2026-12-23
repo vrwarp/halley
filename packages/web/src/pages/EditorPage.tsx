@@ -3232,6 +3232,7 @@ export function EditorPage({
               {pageError && !isPreviewPaused && !session.revertPending && (
                 <PreviewErrorCover
                   key={pageError.route}
+                  checking={pageError.checking}
                   working={live.busy && !isBrowseOnly}
                   isDraft={session.canEdit && !isBrowseOnly && session.status !== 'published' && session.status !== 'merged'}
                   hasDetails={pageError.message !== ''}
