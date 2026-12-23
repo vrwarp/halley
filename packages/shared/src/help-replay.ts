@@ -24,6 +24,7 @@ import {
   type HelpDomNode,
   type HelpEvent,
   type HelpStateEvent,
+  type PreviewLoadCause,
 } from './help-events.js';
 
 export const HELP_REPLAY_VERSION = 1 as const;
@@ -143,10 +144,40 @@ export function stepStripLine(ex: ExportableHelpEvent, v: StripCheck = identity)
     return `${ex.method} \`${v('route', ex.route) ?? '?'}\` → ${ex.status ?? ex.outcome}${ex.ms !== undefined ? ` (${Math.round(ex.ms)} ms)` : ''} [\`${v('id', ex.requestId) ?? '?'}\`]`;
   if (ex.kind === 'error') return `error \`${v('code', ex.name) ?? 'Error'}\``;
   if (ex.kind === 'live_connection' && ex.state !== 'open') return `live connection ${ex.state}`;
+  if (ex.kind === 'preview_load') return previewLoadLine(ex.cause, ex.sinceMs);
   if (ex.kind === 'network') return `network ${ex.online ? 'online' : 'offline'}`;
   if (ex.kind === 'freeze') return `page froze ${Math.round(ex.ms)} ms`;
   return null;
 }
+
+/** Opening another page is a `screen` step already. */
+function previewLoadLine(cause: PreviewLoadCause, sinceMs?: number): string | null {
+  if (cause === 'navigate') return null;
+  if (cause === 'open') return 'preview opened';
+  return `preview reloaded: ${cause}${sinceMs === undefined ? '' : ` (${(sinceMs / 1000).toFixed(1)} s after the load before)`}`;
+}
+
+const PREVIEW_CAUSE_WORDS: Record<Exclude<PreviewLoadCause, 'open' | 'navigate'>, string> = {
+  button: 'someone asked for it',
+  undo: 'a change was undone',
+  site_update: 'updates from the live website were added',
+  page_action: 'a page was changed or finished',
+  turn_end: 'the assistant finished',
+  checkpoint: 'a change was saved',
+  resumed: 'the preview was paused before',
+  reconnect: 'the connection came back',
+  recovery: 'the page had not loaded properly',
+  starting: 'the preview was still starting',
+  server_ready: 'the preview had started',
+  file_change: 'a file of the site changed',
+  missed_change: 'a change was noticed late',
+  server_restart: 'the preview server had restarted',
+  dev_server: 'the preview server asked for it, without a change we know of',
+  edit: 'an edit needed it',
+  edit_conflict: 'the text had changed meanwhile',
+  other: 'the editor asked for it',
+  unexplained: 'Halley does not know why',
+};
 
 const SCREEN_WORDS: Record<string, string> = {
   dashboard: 'the list of drafts',
@@ -259,6 +290,9 @@ export function stepPlainLine(ev: HelpEvent): string | null {
       return 'Halley stopped on the screen.';
     case 'live_connection':
       return ev.state === 'drop' ? 'The live connection dropped.' : ev.state === 'reconnect' ? 'The live connection came back.' : null;
+    case 'preview_load':
+      if (ev.cause === 'navigate') return null;
+      return ev.cause === 'open' ? 'The preview opened.' : `The preview reloaded: ${PREVIEW_CAUSE_WORDS[ev.cause]}.`;
     case 'network':
       return ev.online ? 'The device was online.' : 'The device went offline.';
     case 'freeze':

@@ -1,7 +1,7 @@
 /** Shared by the live refresh suites: looking into the preview page, and editing files like the app does. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Frame } from './e2e-harness.js';
+import type { Frame, Page } from './e2e-harness.js';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,3 +27,33 @@ export async function edit(file: string, change: (src: string) => string): Promi
   await fs.writeFile(tmp, after);
   await fs.rename(tmp, file);
 }
+
+export interface RecordedLoad {
+  kind: string;
+  cause: string;
+  t: number;
+  seq: number;
+  inside?: { detail?: string };
+}
+/** The preview loads in the app's own flight recorder (what a Help case would carry), oldest first. */
+export const recordedLoads = (page: Page) =>
+  page.evaluate(async () => {
+    const found: RecordedLoad[] = [];
+    const visit = (v: unknown): void => {
+      if (!v || typeof v !== 'object') return;
+      if ((v as { kind?: unknown }).kind === 'preview_load') found.push(v as RecordedLoad);
+      else for (const x of Object.values(v)) visit(x);
+    };
+    const done = <T>(r: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue;
+      const db = await done(indexedDB.open(name));
+      for (const store of [...db.objectStoreNames]) visit(await done(db.transaction(store).objectStore(store).getAll()));
+      db.close();
+    }
+    return found.sort((a, b) => a.t - b.t || a.seq - b.seq);
+  });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PreviewLoadCause } from './help-events.js';
 
 // Browse = the real site (links work). Edit = clicks select elements; editable
 // static text gets an inline caret, and anything can be explicitly sent to chat.
@@ -64,7 +65,8 @@ export type PostMessageToPreview =
       visibleHeight: number;
     }
   | { type: 'halley:lock'; locked: boolean; reason?: string }
-  | { type: 'halley:reload'; force?: boolean }
+  /** `cause` comes back in `halley:reloading`, unless the page declines (someone is typing in it). */
+  | { type: 'halley:reload'; force?: boolean; cause?: PreviewLoadCause }
   /** Show the latest version: reloads unless the page can prove it is current (then `halley:refresh-current`). */
   | { type: 'halley:refresh'; id: number }
   | { type: 'halley:undo' }
@@ -91,6 +93,8 @@ export type PostMessageFromPreview =
   | { type: 'halley:refresh-current'; id: number }
   /** Whether the preview refreshes by itself when files change; sent on load and on every change. */
   | { type: 'halley:hot-status'; state: LiveRefreshState; reason?: string }
+  /** The page is about to reload itself; `files`: the changed files it reloads for. */
+  | { type: 'halley:reloading'; cause: PreviewLoadCause; files?: string[] }
   /** Sent only when the user explicitly presses "Ask Halley…". `rect` is in iframe viewport coords. */
   | { type: 'halley:element-context'; context: ElementContext; rect?: PreviewRect }
   | { type: 'halley:patch-saved'; file: string; loc: string; summary: string }

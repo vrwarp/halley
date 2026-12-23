@@ -30,6 +30,7 @@ const samples: HelpEvent[] = [
   },
   { ...at, kind: 'live_message', dir: 'out', type: 'prompt', msgId: 'm-abc-3' },
   { ...at, kind: 'live_connection', state: 'drop', code: 1006, attempt: 2 },
+  { ...at, kind: 'preview_load', cause: 'file_change', sinceMs: 1200, inside: { detail: 'src/pages/index.astro' } },
   { ...at, kind: 'assistant_run', phase: 'start', runId: 'run_123' },
   {
     ...at,

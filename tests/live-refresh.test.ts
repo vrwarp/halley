@@ -18,7 +18,7 @@ import {
   type HalleyStack,
   type Page,
 } from './e2e-harness.js';
-import { edit, inspect, mark, marked, sleep } from './live-refresh-helpers.js';
+import { edit, inspect, mark, marked, recordedLoads, sleep } from './live-refresh-helpers.js';
 
 type BrowserContext = import('playwright').BrowserContext;
 type WebSocketRoute = import('playwright').WebSocketRoute;
@@ -127,6 +127,13 @@ describe('live refresh through the preview proxy', () => {
 
     await edit(path.join(site, 'src/content/announcements/welcome.json'), (s) => s.replace('Fall', 'Winter'));
     await expect.poll(() => text(page, 'small'), { timeout: 8_000 }).toContain('Winter');
+
+    // Help can tell why the preview reloaded: every load has a cause, and none is unexplained
+    const loads = async () => (await recordedLoads(page)).map((e) => e.cause);
+    await expect.poll(loads, { timeout: 10_000 }).toContain('file_change');
+    expect((await loads())[0]).toBe('open');
+    expect((await loads()).slice(1).filter((c) => c !== 'file_change')).toEqual([]);
+    expect((await recordedLoads(page)).some((e) => e.inside?.detail?.includes('src/pages/index.astro'))).toBe(true);
 
     // a page that is not on screen
     await waitLive(page);

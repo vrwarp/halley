@@ -192,6 +192,7 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
       if (prev !== "It didn't go through." && prev !== "Halley didn't answer." && prev !== "The phone couldn't reach Halley.") out.push('Halley stopped on the screen.');
     }
     else if (e.kind === 'live_connection' && e.state === 'drop') out.push('The connection dropped.');
+    else if (e.kind === 'preview_load' && e.cause === 'unexplained') out.push('The preview reloaded by itself.');
     else if (e.kind === 'network' && !e.online) out.push('The device went offline.');
   }
   const dedup = out.filter((s, i) => s !== out[i - 1]);
@@ -206,7 +207,9 @@ export function stepStrip(f: CaseFile, max = 20): string[] {
   const out: string[] = [];
   // Help's own steps (its sheet, cards, lights, polling) fold into one line; the replay in Halley has them
   let help = 0;
+  let reloads = { cause: '', count: 0 };
   const flush = () => {
+    if (help > 0) reloads = { cause: '', count: 0 };
     if (help > 0) out.push(`used Help (${help} ${help === 1 ? 'step' : 'steps'}; the replay in Halley shows them)`);
     help = 0;
   };
@@ -222,6 +225,13 @@ export function stepStrip(f: CaseFile, max = 20): string[] {
     const line = stepStripLine(ex);
     if (!line) continue;
     flush();
+    // Reloads in a row for the same reason are one step, or they would push the person's own out
+    if (ex.kind === 'preview_load' && ex.cause === reloads.cause) {
+      reloads.count++;
+      out[out.length - 1] = `preview reloaded ${reloads.count} times: ${ex.cause}`;
+      continue;
+    }
+    reloads = ex.kind === 'preview_load' && ex.cause !== 'open' ? { cause: ex.cause, count: 1 } : { cause: '', count: 0 };
     if (line !== out[out.length - 1]) out.push(line);
   }
   flush();

@@ -2,6 +2,7 @@
 import type { EditorSessionDto } from '@halley/shared';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getRecorder } from '../help/instance.js';
 import { usePreviewBridge } from './usePreviewBridge.js';
 
 const baseSession: EditorSessionDto = {
@@ -129,7 +130,7 @@ describe('usePreviewBridge reloadPreview', () => {
     });
 
     expect(reloadSpy).not.toHaveBeenCalled();
-    expect(postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
+    expect(postSpy).toHaveBeenCalledWith({ type: 'halley:reload', force: true, cause: 'other' }, window.location.origin);
   });
 
   it('a forced reload during a navigation loads the target instead of reloading the page being left', () => {
@@ -181,7 +182,7 @@ describe('usePreviewBridge reloadPreview', () => {
     });
 
     expect(reloadSpy).not.toHaveBeenCalled();
-    expect(postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true }, window.location.origin);
+    expect(postSpy).not.toHaveBeenCalledWith({ type: 'halley:reload', force: true, cause: 'other' }, window.location.origin);
     expect(replaceSpy).toHaveBeenCalledTimes(2);
     expect(replaceSpy).toHaveBeenLastCalledWith(target);
   });
@@ -437,6 +438,51 @@ describe('usePreviewBridge refreshPreview', () => {
     for (let i = 0; i < 2; i++) expect(await load(null)).toMatchObject({ error: { checking: true }, reloaded: true });
     // ... but not for ever
     expect(await load(null)).toEqual({ error: { route: '/', message: '', checking: false }, reloaded: false });
+  });
+
+  it('records why the preview loaded, and when nothing in Halley asked for it', () => {
+    vi.useFakeTimers();
+    const record = vi.spyOn(getRecorder(), 'record').mockImplementation(() => true);
+    const t = setup();
+    const location = { pathname: '', href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`, reload: vi.fn(), replace: vi.fn() };
+    (t.api().iframeRef.current as unknown as Record<string, unknown>).contentWindow = Object.assign(t.api().iframeRef.current!.contentWindow!, { location });
+    const frame = t.api().iframeRef.current as unknown as { contentDocument: Document };
+    Object.assign(frame, { getBoundingClientRect: () => ({ top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 }) });
+    const nextPage = () => (frame.contentDocument = document.implementation.createHTMLDocument('Page'));
+    const load = (next = true) => {
+      if (next) nextPage();
+      record.mockClear();
+      act(() => t.api().handlePreviewLoad());
+      vi.advanceTimersByTime(2_000);
+      return record.mock.calls.map(([e]) => e).filter((e) => e.kind === 'preview_load');
+    };
+    expect(load()).toEqual([{ kind: 'preview_load', cause: 'open' }]);
+    act(() => t.api().reloadPreview(true, 'button'));
+    expect(load()).toEqual([{ kind: 'preview_load', cause: 'button', sinceMs: 2_000 }]);
+    t.answer({ type: 'halley:reloading', cause: 'file_change', files: ['src/pages/index.astro'] });
+    expect(load()).toEqual([
+      { kind: 'preview_load', cause: 'file_change', sinceMs: 2_000, inside: { detail: 'src/pages/index.astro' } },
+    ]);
+    expect(load()).toMatchObject([{ cause: 'unexplained' }]);
+    // the page being left finishes loading first: that is not the load asked for
+    act(() => void t.api().navigatePreview('/about'));
+    // the page being left reloaded itself, so the editor goes there once more
+    t.answer({ type: 'halley:reloading', cause: 'file_change', files: [] });
+    expect(load()).toMatchObject([{ cause: 'file_change' }]);
+    location.href += 'about';
+    nextPage();
+    act(() => t.api().reloadPreview(true, 'button'));
+    expect(load(false)).toMatchObject([{ cause: 'navigate' }]);
+    expect(load()).toMatchObject([{ cause: 'button' }]);
+    act(() => t.api().iframeRef.current!.contentDocument!.body.append(Object.assign(document.createElement('div'), { id: '__halley-bridge-host' })));
+    t.answer({ type: 'halley:ready', route: '/about' });
+    // someone is typing in the page, so it declined: nothing to wait for
+    act(() => t.api().reloadPreview(false, 'reconnect'));
+    expect(load()).toMatchObject([{ cause: 'unexplained' }]);
+    // asked for long ago, and it never happened
+    act(() => t.api().reloadPreview(true, 'button'));
+    vi.advanceTimersByTime(60_000);
+    expect(load()).toMatchObject([{ cause: 'unexplained' }]);
   });
 
   it('exposes whether live refresh works', () => {
