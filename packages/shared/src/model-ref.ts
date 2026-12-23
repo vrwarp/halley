@@ -166,6 +166,17 @@ export function formatModelRef(ref: ModelRef, defaultProvider?: LlmProvider): st
 export const RUN_CEILING_REACHED_MARKER = '[run_ceiling_reached]';
 export const OPENCODE_GO_QUOTA_EXCEEDED_TEXT = 'OpenCode Go quota exceeded';
 
+export const AI_KEY_REJECTED_TEXT =
+  "The AI service didn't accept Halley's key, so the assistant can't answer. Trying again won't help until an admin puts in a working key.";
+
+/** Whether a failed model call failed because the provider refused Halley's API key. */
+export function isAiKeyRejected(raw: string | null | undefined): boolean {
+  const text = raw ?? '';
+  // A 401 can be about something else: the workspace's own token, no credit left, a model that is off
+  if (/workspace token|credit|balance|billing|limit|quota|not supported|model ?error/i.test(text)) return false;
+  return /^\s*(?:\w+:\s*)?401\b|authentication_error|invalid (?:x-api-key|api key)|api key is (?:invalid|expired|disabled)/i.test(text);
+}
+
 /**
  * Unwraps raw SDK JSON error payloads (e.g. `429: {"type":"error","error":{"message":"..."}}`)
  * and normalizes Halley/OpenCode quota and ceiling errors into clean human-readable prose.
@@ -173,6 +184,8 @@ export const OPENCODE_GO_QUOTA_EXCEEDED_TEXT = 'OpenCode Go quota exceeded';
 export function formatRunFailureMessage(raw: string | null | undefined): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return 'The AI model request failed. Please try again.';
+
+  if (isAiKeyRejected(trimmed)) return AI_KEY_REJECTED_TEXT;
 
   const lower = trimmed.toLowerCase();
   if (lower.includes('run_ceiling_reached') || lower.includes(RUN_CEILING_REACHED_MARKER)) {

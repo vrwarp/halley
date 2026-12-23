@@ -379,6 +379,10 @@ describe('Halley Help: lenses', () => {
     noteServiceOutcome('ai', 529);
     noteServiceOutcome('ai', 529);
     expect(await lens(t, 'assistant', 'tom@volunteers.org')).toMatchObject({ state: 'down', code: 'ai_failing' });
+    // a refusal does not come right by itself: down at once
+    noteServiceOutcome('ai', 200);
+    noteServiceOutcome('ai', 401, Date.now() + 1);
+    expect(await lens(t, 'assistant', 'tom@volunteers.org')).toMatchObject({ state: 'down', code: 'ai_refused' });
   });
 
   it('github reads the client’s last answer; email is not applicable when not set up', async () => {
