@@ -19,6 +19,8 @@ export type UndoRedoResult =
       ok: true;
       id: string;
       relFile: string;
+      /** sha256 of the file after the undo/redo. */
+      newFileHash: string;
       summary: string;
       canUndo: boolean;
       canRedo: boolean;
@@ -179,7 +181,14 @@ export class EditUndoStack {
       from.pop();
       to.push(entry);
 
-      return { ok: true, id: entry.id, relFile: entry.relFile, summary: entry.summary, ...status() };
+      return {
+        ok: true,
+        id: entry.id,
+        relFile: entry.relFile,
+        newFileHash: sha256(restore),
+        summary: entry.summary,
+        ...status(),
+      };
     });
   }
 }

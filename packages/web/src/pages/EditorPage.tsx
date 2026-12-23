@@ -45,6 +45,7 @@ import { api } from '../api.js';
 import { LoadErrorScreen } from '../components/ErrorBoundary.js';
 import { useHelp } from '../help/HelpProvider.js';
 import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorStatusOverlays.js';
+import { fixPagePrompt, type PreviewPageError } from '../lib/preview-error.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
 import type { ResyncReason } from '../lib/ws-sequencer.js';
@@ -90,6 +91,7 @@ import { ProposalThread } from '../components/ProposalThread.js';
 import { PublishModal } from '../components/PublishModal.js';
 import { RequestChangesModal } from '../components/RequestChangesModal.js';
 import { PreviewMarkupOverlay } from '../components/PreviewMarkupOverlay.js';
+import { PreviewErrorCover } from '../components/PreviewErrorCover.js';
 import { PreviewVerifyingOverlay } from '../components/PreviewVerifyingOverlay.js';
 import {
   PreviewCaptureSession,
@@ -418,6 +420,9 @@ export function EditorPage({
     previewSelectionActive,
     postToPreview,
     reloadPreview,
+    refreshPreview,
+    liveRefresh,
+    pageError,
     handlePreviewLoad,
     navigatePreview: navigateBridge,
     highlightInPreview,
@@ -694,6 +699,20 @@ export function EditorPage({
   const holdSiteChecksFix = () => {
     setSiteChecks((prev) => (prev && prev.autoFixAt !== null ? { ...prev, autoFixAt: null } : prev));
     void dispatchClientMessage({ type: 'checks_action', action: 'hold' });
+  };
+  // Sent on its own: what is waiting in the message box (text, photos, selections) stays there.
+  const askToFixPage = async (error: PreviewPageError): Promise<boolean> => {
+    if (siteChecksCountingDown) holdSiteChecksFix();
+    const ok = await dispatchClientMessage({
+      type: 'submit_input',
+      requestId: crypto.randomUUID(),
+      text: fixPagePrompt(error),
+      contextChips: [],
+      attachments: [],
+      googleResources: [],
+      editorContext: { currentRoute: error.route, viewport, mode },
+    });
+    return ok !== false;
   };
   const siteChecksCountingDown = siteChecks?.checks.status === 'awaiting_user' && siteChecks.autoFixAt !== null;
   const inputAtCountdownStartRef = useRef<string | null>(null);
@@ -1148,7 +1167,7 @@ export function EditorPage({
             .slice(reloadedEntryCountRef.current)
             .some((e) => e.role === 'tool' && e.toolName && MUTATING_TOOLS.has(e.toolName));
         if (mutatedSinceReload) {
-          reloadPreview(true);
+          refreshPreview();
           hadMutatingToolRef.current = false;
           reloadedEntryCountRef.current = entries.length;
           earlyReloadCleanRef.current = true;
@@ -1158,7 +1177,7 @@ export function EditorPage({
       const completedMutatingTool = entries
         .slice(reloadedEntryCountRef.current)
         .some((e) => e.role === 'tool' && e.toolName && MUTATING_TOOLS.has(e.toolName));
-      const shouldReload = hadMutatingToolRef.current || completedMutatingTool || !wsConnected;
+      const shouldReload = hadMutatingToolRef.current || completedMutatingTool || !wsConnected || pageError !== null;
       const beforeRoutes = runStartRoutesRef.current;
       const startedAt = runStartedAtRef.current;
       hadMutatingToolRef.current = false;
@@ -1173,7 +1192,7 @@ export function EditorPage({
           }
         }
         if (shouldReload) {
-          reloadPreview(true);
+          refreshPreview();
         }
       });
 
@@ -3152,6 +3171,7 @@ export function EditorPage({
               onNavigateRoute={navigatePreview}
               onOpenNewPage={openNewPageWizard}
               onReloadPreview={() => reloadPreview(true)}
+              liveRefreshOff={liveRefresh === 'degraded'}
               onChangeMode={setMode}
               onChangeViewport={setViewport}
               onVisibilityChanged={async () => {
@@ -3207,6 +3227,15 @@ export function EditorPage({
                     setMarkupFrame(null);
                     requestAnimationFrame(() => textareaRef.current?.focus());
                   }}
+                />
+              )}
+              {pageError && !isPreviewPaused && !session.revertPending && (
+                <PreviewErrorCover
+                  key={pageError.route}
+                  working={live.busy && !isBrowseOnly}
+                  isDraft={session.canEdit && !isBrowseOnly && session.status !== 'published' && session.status !== 'merged'}
+                  hasDetails={pageError.message !== ''}
+                  onAskFix={session.canEdit && canChat && !isBrowseOnly && !spend.capped ? () => askToFixPage(pageError) : undefined}
                 />
               )}
               {(isPreviewPaused || session.revertPending) && (

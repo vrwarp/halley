@@ -1,6 +1,7 @@
 import type {
   EditorSessionDto,
   ElementContext,
+  LiveRefreshState,
   PostMessageFromPreview,
   PostMessageToPreview,
   PreviewMode,
@@ -9,6 +10,7 @@ import type {
 import { useEffect, useRef, useState } from 'react';
 import { reportIgnored, useStableCallback } from '../lib/retry.js';
 import { tracedFetch } from '../help/traced-fetch.js';
+import { isBrokenPreviewPage, readPreviewError, type PreviewPageError } from '../lib/preview-error.js';
 
 export type PreviewPin = { key: string; n: number };
 
@@ -70,6 +72,9 @@ function measureSafeAreaBottom(): number {
   return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
 }
 
+/** Longer than the page's own request for the change list may take (8 s in hot-client.ts). */
+const REFRESH_ANSWER_TIMEOUT_MS = 10_000;
+
 const TRANSIENT_PREVIEW_ERROR_RE =
   /transport was disconnected|Preview upstream temporarily unavailable|502 Bad Gateway|503 Service Temporarily Unavailable|504 Gateway Time-out/i;
 
@@ -94,6 +99,13 @@ export function usePreviewBridge({
   const currentRouteRef = useRef(currentRoute);
   currentRouteRef.current = currentRoute;
   const [previewSelectionActive, setPreviewSelectionActive] = useState(false);
+  /** Whether the page in the preview refreshes by itself; null until it said so. */
+  const [liveRefresh, setLiveRefresh] = useState<LiveRefreshState | null>(null);
+  /** Set while the preview holds a page that could not be rendered. */
+  const [pageError, setPageError] = useState<PreviewPageError | null>(null);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshSeqRef = useRef(0);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPreviewReloadAtRef = useRef(0);
   const lastNavigationAtRef = useRef(0);
   const pendingRouteRef = useRef<string | null>(null);
@@ -124,9 +136,25 @@ export function usePreviewBridge({
     }
   };
 
+  const clearErrorTimer = () => {
+    if (errorTimerRef.current) {
+      clearTimeout(errorTimerRef.current);
+      errorTimerRef.current = null;
+    }
+  };
+
+  const clearRefreshTimer = () => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
+      clearErrorTimer();
       clearRecoveryTimer();
+      clearRefreshTimer();
       if (pendingRouteTimerRef.current) clearTimeout(pendingRouteTimerRef.current);
     };
   }, []);
@@ -194,20 +222,76 @@ export function usePreviewBridge({
   };
 
   /**
+   * Makes sure the preview shows the latest version, without reloading a page that live refresh
+   * already brought up to date. If the page does not answer in time it is reloaded regardless.
+   */
+  const refreshPreview = () => {
+    let bridged = false;
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      // a page that failed halfway has a bridge too, but only a reload can tell whether it works now
+      bridged = Boolean(doc?.getElementById('__halley-bridge-host')) && !isBrokenPreviewPage(doc!);
+    } catch (err) {
+      reportIgnored(err, 'preview frame cross-origin during refresh');
+    }
+    if (!bridged || pendingRouteRef.current !== null) {
+      reloadPreview(true);
+      return;
+    }
+    clearRefreshTimer();
+    refreshSeqRef.current += 1;
+    postToPreview({ type: 'halley:refresh', id: refreshSeqRef.current });
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      // not forced: the page may be slow, and someone may be typing in it
+      reloadPreview();
+    }, REFRESH_ANSWER_TIMEOUT_MS);
+  };
+
+  /**
    * Detects when an iframe load completed without the Halley client bridge due to a transient
    * mid-SSR Astro restart (`transport was disconnected`), reverse-proxy 502/504, or aborted empty
    * stream, and polls `/__editor/health` until `astro dev` is ready to reload cleanly.
    */
   const handlePreviewLoad = () => {
     clearRecoveryTimer();
+    clearErrorTimer();
     if (!session) return;
     const frame = iframeRef.current;
     if (!frame) return;
+    let broken: PreviewPageError | null = null;
     try {
       const win = frame.contentWindow;
       const doc = frame.contentDocument;
       const href = win?.location?.href;
       if (!href || href === 'about:blank' || !href.includes(`/p/${session.id}`)) return;
+      if (doc && isBrokenPreviewPage(doc)) {
+        const path = win.location.pathname.split('/').slice(3).join('/');
+        const base = (session.astroBase || '').replace(/^\/+|\/+$/g, '');
+        const inSite = base && (path === base || path.startsWith(`${base}/`)) ? path.slice(base.length) : path;
+        const route = `/${decodeURIComponent(inSite).replace(/^\/+|\/+$/g, '')}`;
+        broken = { route, message: '' };
+        // the error itself follows a moment after the page
+        let tries = 0;
+        const readLater = () => {
+          errorTimerRef.current = setTimeout(() => {
+            errorTimerRef.current = null;
+            if (frame.contentDocument !== doc) return;
+            const message = readPreviewError(doc);
+            if (TRANSIENT_PREVIEW_ERROR_RE.test(message)) {
+              // the dev server restarted while it rendered: nothing is wrong with the page
+              setPageError(null);
+              recoverWhenReady();
+            } else if (message) {
+              setPageError({ route, message });
+            } else if ((tries += 1) < 20) {
+              readLater();
+            }
+          }, 250);
+        };
+        readLater();
+        return;
+      }
       if (doc?.getElementById('__halley-bridge-host')) {
         recoveryAttemptsRef.current = 0;
         return;
@@ -222,8 +306,16 @@ export function usePreviewBridge({
         doc && (doc.body?.innerHTML.trim() ?? '') === '' && (doc.head?.innerHTML.trim() ?? '') === '',
       );
       if (!TRANSIENT_PREVIEW_ERROR_RE.test(bodyText) && !isEmptyAbortedDoc) return;
-      if (recoveryAttemptsRef.current >= 20) return;
+      recoverWhenReady();
+    } catch (err) {
+      // Cross-origin navigation in Browse mode: leave untouched.
+      reportIgnored(err, 'preview load inspection skipped (cross-origin)');
+    } finally {
+      setPageError(broken);
+    }
 
+    function recoverWhenReady() {
+      if (!session || recoveryAttemptsRef.current >= 20) return;
       const sid = session.id;
       const schedulePoll = (delayMs: number) => {
         clearRecoveryTimer();
@@ -253,9 +345,6 @@ export function usePreviewBridge({
         }, delayMs);
       };
       schedulePoll(1_200);
-    } catch (err) {
-      // Cross-origin navigation in Browse mode: leave untouched.
-      reportIgnored(err, 'preview load inspection skipped (cross-origin)');
     }
   };
 
@@ -263,6 +352,8 @@ export function usePreviewBridge({
   const navigatePreview = (route: string): boolean => {
     if (!session) return false;
     clearRecoveryTimer();
+    clearErrorTimer();
+    setPageError(null);
     recoveryAttemptsRef.current = 0;
     const clean = route.startsWith('/') ? route : `/${route}`;
     lastNavigationAtRef.current = Date.now();
@@ -369,8 +460,19 @@ export function usePreviewBridge({
       const data = e.data as PostMessageFromPreview;
       if (!data || typeof data !== 'object') return;
       if (data.type === 'halley:ready') {
+        try {
+          // a page that failed halfway reports in as well
+          const doc = iframeRef.current?.contentDocument;
+          if (doc && !isBrokenPreviewPage(doc)) {
+            clearErrorTimer();
+            setPageError(null);
+          }
+        } catch (err) {
+          reportIgnored(err, 'preview frame cross-origin when it reported ready');
+        }
         reportRoute(data.route, pendingRouteRef.current !== null);
         clearRecoveryTimer();
+        clearRefreshTimer();
         recoveryAttemptsRef.current = 0;
         pendingRouteRef.current = null;
         if (pendingRouteTimerRef.current) {
@@ -399,6 +501,10 @@ export function usePreviewBridge({
             postToPreview({ type: 'halley:highlight', key: null });
           }, 1400);
         }
+      } else if (data.type === 'halley:refresh-current') {
+        if (data.id === refreshSeqRef.current) clearRefreshTimer();
+      } else if (data.type === 'halley:hot-status') {
+        setLiveRefresh(data.state);
       } else if (data.type === 'halley:navigate-request') {
         const frame = iframeRef.current;
         let target: URL | null = null;
@@ -456,8 +562,11 @@ export function usePreviewBridge({
     currentRouteRef,
     lastNavigationAtRef,
     previewSelectionActive,
+    liveRefresh,
+    pageError,
     postToPreview,
     reloadPreview,
+    refreshPreview,
     handlePreviewLoad,
     navigatePreview,
     highlightInPreview,

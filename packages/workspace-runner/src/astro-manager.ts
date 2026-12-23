@@ -226,7 +226,9 @@ export default {
       ...((baseConfig.vite && baseConfig.vite.server) || {}),
       strictPort: true,
       allowedHosts: true,
-      hmr: false,
+      // Astro leaves Vite's own base at '/', so by default the page would open wss://<host>/ with
+      // nothing in it that says which session it belongs to, and the preview proxy had to refuse it.
+      hmr: { path: ${JSON.stringify(`${this.previewBase}/__halley_hmr`)} },
       fs: {
         ...((baseConfig.vite && baseConfig.vite.server && baseConfig.vite.server.fs) || {}),
         strict: false,
@@ -284,6 +286,9 @@ export default {
           detached: true,
           env: {
             ...process.env,
+            // Astro's own default. A host's NODE_ENV=production (or test) would reach it otherwise, and
+            // then astro dev never tells the preview that a page changed.
+            NODE_ENV: 'development',
             FORCE_COLOR: '0',
             // W6: astro dev gets its own heap cap (merged into, not clobbering, NODE_OPTIONS)
             NODE_OPTIONS: withMaxOldSpace(

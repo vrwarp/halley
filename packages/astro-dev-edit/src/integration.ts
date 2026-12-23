@@ -14,6 +14,16 @@ import { formatAstroVersions, getAstroCompat } from './compat.js';
 import { isMissingPathError, warnUnexpected } from './diagnostics.js';
 import { resolveRepoStylePresets } from './style-presets.js';
 import { EditUndoStack } from './undo-stack.js';
+import { sha256 } from './ast-classifier.js';
+import { buildHotClientScript } from './hot-client.js';
+import {
+  HOT_CHANGE_EVENT,
+  HOT_PING_EVENT,
+  HOT_PONG_EVENT,
+  HotJournal,
+  isIgnoredForRefresh,
+  type HotChangeKind,
+} from './hot-journal.js';
 
 export interface HalleyDevEditOptions {
   repoRoot: string;
@@ -90,9 +100,9 @@ function toInlineCssModuleId(modUrl: string): string {
  * Invalidates modified file module nodes (and compiled `.css` modules when Tailwind/style inputs
  * change) across Vite's legacy `moduleGraph` and Vite 6+ SSR/client `environments`.
  *
- * Also compensates for `vite.server.hmr: false` in Halley's dev wrapper: Vite skips `onHMRUpdate`
- * on `add` and `unlink` events when `hmr` is disabled, leaving `mod.importers` un-invalidated on
- * file deletion or atomic temp-file rename unless `graph.invalidateModule(mod)` runs here.
+ * Runs synchronously on the watcher event, ahead of Vite's own (async) HMR handling, so a page
+ * requested right after a write never renders from the old module. It also covers sites whose dev
+ * server runs with `server.hmr: false`, where Vite skips `add` and `unlink` events altogether.
  */
 export function invalidateCssModulesForFile(
   server: ViteServerLike,
@@ -103,19 +113,7 @@ export function invalidateCssModulesForFile(
     ? path.resolve(filePath)
     : path.resolve(repoRoot, filePath);
   const rel = path.relative(path.resolve(repoRoot), abs).split(path.sep).join('/');
-  if (
-    !rel ||
-    rel.startsWith('..') ||
-    rel.startsWith('node_modules/') ||
-    rel.startsWith('.node_modules.') ||
-    rel.startsWith('.git/') ||
-    rel.startsWith('.astro/') ||
-    rel.startsWith('dist/') ||
-    rel.includes('.halley-tmp-') ||
-    rel.includes('.tmp-')
-  ) {
-    return 0;
-  }
+  if (isIgnoredForRefresh(rel)) return 0;
 
   const invalidateCss = TAILWIND_SCAN_FILE_RE.test(rel);
   let invalidated = 0;
@@ -189,8 +187,9 @@ export async function compileFreshViteStyles(
     const knownMod = findKnownViteModule(server, unwrapped);
     if (!knownMod) continue;
 
-    // With `server.hmr: false`, Vite skips `astro:build`'s `handleHotUpdate` hook that clears
-    // `astroFileToCompileMetadata` on style-only `.astro` edits. Re-evaluating the owning `.astro`
+    // `astro:build` clears `astroFileToCompileMetadata` for style-only `.astro` edits in its
+    // `handleHotUpdate` hook, which may not have run yet (or at all with `server.hmr: false`).
+    // Re-evaluating the owning `.astro`
     // module first forces `compileAstro` to refresh its cached `css[]` metadata before `?inline` loads.
     const astroOwnerMatch = (knownMod.url || unwrapped).match(ASTRO_SCOPED_STYLE_RE);
     const astroOwnerId = astroOwnerMatch?.[1];
@@ -427,6 +426,8 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           },
         });
 
+        // First: it must be in place before Vite's client module opens its WebSocket
+        injectScript('head-inline', buildHotClientScript(options.previewBase));
         injectScript('head-inline', EARLY_OBSERVER_SCRIPT);
         injectScript(
           'head-inline',
@@ -453,13 +454,39 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           watcherEmitter.on('all', onPreWatcherAll);
         }
 
-        const onFsEvent = (changedFile: string) => {
+        const journal = new HotJournal(options.repoRoot, {
+          onChange: (change) => {
+            server.ws.send({ type: 'custom', event: HOT_CHANGE_EVENT, data: { bootId: journal.bootId, ...change } });
+          },
+          replay: (kind, absFile) => {
+            console.warn(`[halley-dev-edit] file watcher missed a change; replaying it: ${kind} ${absFile}`);
+            // chokidar emits both forms; Vite and Astro listen to one or the other
+            server.watcher.emit(kind, absFile);
+            server.watcher.emit('all', kind, absFile);
+          },
+        });
+        journal.start().catch((err) => warnUnexpected('hot-journal: baseline scan failed', err));
+
+        const onFsEvent = (kind: HotChangeKind) => (changedFile: string) => {
           lastFsEventAt.set(path.resolve(changedFile), Date.now());
           invalidateCssModulesForFile(server as unknown as ViteServerLike, options.repoRoot, changedFile);
+          journal.record(kind, changedFile);
         };
-        server.watcher.on('add', onFsEvent);
-        server.watcher.on('change', onFsEvent);
-        server.watcher.on('unlink', onFsEvent);
+        server.watcher.on('add', onFsEvent('add'));
+        server.watcher.on('change', onFsEvent('change'));
+        server.watcher.on('unlink', onFsEvent('unlink'));
+
+        // The preview's heartbeat. An answer proves the whole round trip, not just an open socket,
+        // and carries whatever the page missed.
+        server.ws.on(HOT_PING_EVENT, (data: { id?: unknown; since?: unknown; scan?: unknown }, client) => {
+          const answer = () =>
+            client.send(HOT_PONG_EVENT, { id: data?.id, ...journal.snapshot(Number(data?.since ?? NaN)) });
+          if (!data?.scan) return answer();
+          journal
+            .reconcile()
+            .catch((err) => warnUnexpected('hot-journal: scan failed', err))
+            .finally(answer);
+        });
 
         server.middlewares.use(async (req, res, next) => {
           const urlPath = (req.url ?? '').split('?')[0] ?? '';
@@ -470,6 +497,22 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'GET' && stripped === '/__editor/health') {
             sendJson(res, 200, { ok: true });
+            return;
+          }
+
+          // Lets a page know which revision it was rendered from (readable through the browser's
+          // navigation timing). Taken before rendering, so it can only be too old, never too new
+          // (content collections: see DATA_STORE in hot-journal.ts).
+          if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) {
+            const { bootId, revision } = journal.current;
+            res.setHeader('Server-Timing', `halley-rev;desc="${bootId}:${revision}"`);
+          }
+
+          if (req.method === 'GET' && stripped === '/__editor/hot') {
+            const since = new URL(req.url ?? '', 'http://localhost').searchParams.get('since');
+            await journal.reconcile().catch((err) => warnUnexpected('hot-journal: scan failed', err));
+            res.setHeader('Cache-Control', 'no-store');
+            sendJson(res, 200, { ok: true, ...journal.snapshot(since === null ? undefined : Number(since)) });
             return;
           }
 
@@ -602,6 +645,8 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 newOuterHash: result.newOuterHash,
                 newLoc: result.newLoc,
                 newFileHash: result.newFileHash,
+                previousFileHash: sha256(result.beforeSource),
+                relFile,
                 newContentHash: result.newContentHash,
                 relocated: result.relocated,
                 subtreeLocs: result.subtreeLocs,
@@ -669,6 +714,8 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 newHash: result.newHash,
                 newOuterHash: result.newOuterHash,
                 newFileHash: result.newFileHash,
+                previousFileHash: sha256(result.beforeSource),
+                relFile,
                 relocated: result.relocated,
                 topLineDelta: result.topLineDelta,
                 afterLine: result.afterLine,

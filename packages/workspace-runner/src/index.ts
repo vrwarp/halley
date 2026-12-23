@@ -1114,8 +1114,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
           changedSourceFile = true;
         }
       }
-      // Deletions and renames remove the old path; with vite.server.hmr: false, Vite's SSR
-      // module graph can retain stale importers pointing at deleted components/layouts.
+      // Deletions and renames remove the old path; Vite's SSR module graph can retain stale
+      // importers pointing at deleted components/layouts when many files change at once.
       if ((status === 'D' || status.startsWith('R')) && paths[0] && SOURCE_MODULE_FILE_RE.test(paths[0])) {
         deletedSourceFile = true;
       }

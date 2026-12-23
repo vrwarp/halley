@@ -309,6 +309,7 @@ export function createControlPlane(
       }
       if (sockets.size === 0) browserWsBySession.delete(sessionId);
     }
+    previewProxy.closeInaccessibleSockets(userId);
   };
 
   const requireSessionEdit = async (c: import('hono').Context<Env>) => {

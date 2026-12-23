@@ -36,6 +36,9 @@ export function buildClientBridgeScript(previewBase: string): string {
 (() => {
   const BASE = ${baseLiteral};
   const sourceMap = window.__HALLEY_SOURCE_MAP__ || new WeakMap();
+  // Live refresh (see hot-client.ts); absent only when this script runs without the integration.
+  const hot = window.__HALLEY_HOT__ || null;
+  const beginHotEdit = (fileHash) => (hot ? hot.beginEdit(fileHash) : () => {});
 
   let mode = 'browse';
   let readOnly = false;
@@ -2327,6 +2330,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     try {
       sessionStorage.setItem('__halley_scroll_y', String(window.scrollY));
       sessionStorage.setItem('__halley_toast', String(msg || ''));
+      if (hot) hot.rememberShown();
     } catch (err) {
       // Expected when storage is blocked (sandbox / privacy mode / quota): scroll and toast are not restored.
       if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] saving reload state failed', err);
@@ -2378,6 +2382,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const isUndo = direction === 'undo';
     const from = isUndo ? clientUndoStack : clientRedoStack;
     const to = isUndo ? clientRedoStack : clientUndoStack;
+    const hotDone = beginHotEdit();
     try {
       const res = await fetch(BASE + (isUndo ? '/__editor/undo' : '/__editor/redo'), { method: 'POST' });
       const data = await res.json();
@@ -2394,6 +2399,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         showToast(message);
         return;
       }
+      hotDone({ file: data.relFile, hash: data.newFileHash });
       const label = (isUndo ? 'Undid: ' : 'Redid: ') + (data.summary || 'edit');
       const notifyParent = () => {
         window.parent.postMessage({
@@ -2437,6 +2443,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     } catch (err) {
       console.warn('[halley-dev-edit] ' + direction + ' request failed', err);
       showToast(isUndo ? 'Could not undo' : 'Could not redo');
+    } finally {
+      hotDone();
     }
   }
 
@@ -2453,6 +2461,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const coalesceKey = opts && opts.coalesceKey ? String(opts.coalesceKey) : undefined;
 
     const beforeLocs = snapshotFileLocs(meta.file);
+    const hotDone = beginHotEdit(selInfo.fileHash);
 
     try {
       const res = await fetch(BASE + '/__editor/mutate', {
@@ -2474,6 +2483,8 @@ export function buildClientBridgeScript(previewBase: string): string {
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Mutation failed' }, window.location.origin);
         return null;
       }
+
+      hotDone({ file: data.relFile, hash: data.newFileHash, previousHash: data.previousFileHash });
 
       const file = meta.file;
       invalidateInspectCache(file);
@@ -2729,6 +2740,8 @@ export function buildClientBridgeScript(previewBase: string): string {
       console.warn('[halley-dev-edit] saving element change failed', err);
       showToast('Network error while saving');
       return null;
+    } finally {
+      hotDone();
     }
   }
 
@@ -4319,6 +4332,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       html: node === el ? prevHtml : node.innerHTML,
     }));
     const beforeLocs = snapshotFileLocs(meta.file);
+    const hotDone = beginHotEdit(expectedFileHash);
     try {
       const res = await fetch(BASE + '/__editor/patch', {
         method: 'POST',
@@ -4359,6 +4373,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Save failed' }, window.location.origin);
         return;
       }
+      hotDone({ file: data.relFile, hash: data.newFileHash, previousHash: data.previousFileHash });
       invalidateInspectCache(meta.file);
       for (let i = 0; i < peers.length; i++) {
         if (peers[i] !== el) {
@@ -4394,7 +4409,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       };
       if (data.relocated && data.newLoc) {
         // The file changed under us and the server found this element elsewhere: the page's
-        // other locs are stale relative to disk anyway (HMR refreshes them), so only re-point
+        // other locs are stale relative to disk anyway (live refresh reloads the page for them), so only re-point
         // this element (and its matching subtree) instead of shifting everything by deltas.
         applyLocsToPeers();
         if (selEl && peers.includes(selEl)) selMeta = { file: meta.file, loc: data.newLoc };
@@ -4447,6 +4462,8 @@ export function buildClientBridgeScript(previewBase: string): string {
       console.warn('[halley-dev-edit] saving inline edit failed', err);
       el.innerHTML = prevHtml;
       showToast('Network error while saving');
+    } finally {
+      hotDone();
     }
   }
 
@@ -4674,6 +4691,17 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (activeEl && activeEl.innerHTML !== originalHtml) return;
       if (msg.type === 'halley:redo') void performRedo();
       else void performUndo();
+    } else if (msg.type === 'halley:refresh') {
+      if (!hot) {
+        if (!activeEl) window.location.reload();
+        return;
+      }
+      hot.refresh().then(() => {
+        window.parent.postMessage({ type: 'halley:refresh-current', id: msg.id }, window.location.origin);
+      }).catch((err) => {
+        console.warn('[halley-dev-edit] checking for changes failed; reloading', err);
+        if (!activeEl) window.location.reload();
+      });
     } else if (msg.type === 'halley:reload') {
       if (activeEl && !msg.force) return;
       try {
@@ -4682,6 +4710,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         // Expected when storage is blocked (sandbox / privacy mode / quota): scroll is not restored.
         if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] saving scroll position failed', err);
       }
+      if (hot) hot.rememberShown();
       window.location.reload();
     }
   });
@@ -4758,6 +4787,10 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (!(err instanceof DOMException)) console.warn('[halley-dev-edit] restoring toast failed', err);
   }
   window.parent.postMessage({ type: 'halley:ready', route: currentRoute() }, '*');
+  if (hot) {
+    hot.setGuards({ isBusy: () => Boolean(activeEl || openPopover), isLocked: () => workspaceLocked });
+    hot.announce();
+  }
 })();
 `;
 }

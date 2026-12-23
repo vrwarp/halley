@@ -279,3 +279,93 @@ describe('usePreviewBridge reloadPreview', () => {
     }
   });
 });
+
+describe('usePreviewBridge refreshPreview', () => {
+  function setup() {
+    let api: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      api = usePreviewBridge({
+        session: baseSession,
+        mode: 'browse',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+    render(<Harness />);
+    const doc = document.implementation.createHTMLDocument('Home');
+    const host = doc.createElement('div');
+    host.id = '__halley-bridge-host';
+    doc.documentElement.appendChild(host);
+    const posted: Array<{ type: string; id?: number }> = [];
+    const contentWindow = {
+      location: { href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`, reload: vi.fn() },
+      postMessage: (m: { type: string; id?: number }) => posted.push(m),
+    };
+    (api!.iframeRef as { current: unknown }).current = { src: '', contentDocument: doc, contentWindow };
+    const answer = (data: unknown) =>
+      act(() => {
+        const e = new MessageEvent('message', { data, origin: window.location.origin });
+        Object.defineProperty(e, 'source', { value: contentWindow });
+        window.dispatchEvent(e);
+      });
+    return { api: () => api!, posted, answer };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('does not reload a page that answers that it is current', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    act(() => t.api().refreshPreview());
+    const ask = t.posted.find((m) => m.type === 'halley:refresh')!;
+    t.answer({ type: 'halley:refresh-current', id: ask.id });
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(t.posted.some((m) => m.type === 'halley:reload')).toBe(false);
+  });
+
+  it('reloads regardless when the page does not answer', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    act(() => t.api().refreshPreview());
+    act(() => void vi.advanceTimersByTime(10_500));
+    expect(t.posted.filter((m) => m.type === 'halley:reload')).toHaveLength(1);
+  });
+
+  it('covers a broken page until another one is opened or it works again', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const frame = t.api().iframeRef.current as unknown as { contentDocument: Document; contentWindow: { location: Record<string, unknown> } };
+    const works = frame.contentDocument;
+    const broken = document.implementation.createHTMLDocument('Error');
+    broken.head.innerHTML = '<script type="module" src="/@vite/client"></script>';
+    frame.contentWindow.location.pathname = `/p/${baseSession.id}/thecrossing.website/about`;
+    frame.contentWindow.location.replace = () => {};
+    (frame as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => ({ top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 });
+    const load = (doc: Document) => {
+      frame.contentDocument = doc;
+      act(() => t.api().handlePreviewLoad());
+    };
+    load(broken);
+    expect(t.api().pageError).toEqual({ route: '/about', message: '' });
+    act(() => void t.api().navigatePreview('/'));
+    expect(t.api().pageError).toBeNull();
+
+    load(broken);
+    frame.contentDocument = works;
+    t.answer({ type: 'halley:ready', route: '/about' });
+    expect(t.api().pageError).toBeNull();
+  });
+
+  it('exposes whether live refresh works', () => {
+    const t = setup();
+    expect(t.api().liveRefresh).toBeNull();
+    t.answer({ type: 'halley:hot-status', state: 'degraded', reason: 'socket' });
+    expect(t.api().liveRefresh).toBe('degraded');
+    t.answer({ type: 'halley:hot-status', state: 'live' });
+    expect(t.api().liveRefresh).toBe('live');
+  });
+});

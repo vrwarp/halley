@@ -215,6 +215,8 @@ export interface DoctorCheckResult {
 export interface WorkspaceDriver {
   setRawWorkspaceToken?(sessionId: string, token: string): void;
   ensureRunning(session: SessionRecord): Promise<WorkspaceEndpoint>;
+  /** The endpoint of a workspace that is already running; null otherwise. Never starts or wakes one. */
+  getRunningEndpoint?(session: SessionRecord): Promise<WorkspaceEndpoint | null>;
   stop(session: SessionRecord): Promise<void>;
   destroy(session: SessionRecord): Promise<void>;
   restart?(session: SessionRecord): Promise<WorkspaceEndpoint>;

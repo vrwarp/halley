@@ -34,6 +34,8 @@ interface PreviewToolbarProps {
   onNavigateRoute: (route: string) => void;
   onOpenNewPage: (prefill?: string) => void;
   onReloadPreview: () => void;
+  /** The preview noticed that it no longer refreshes by itself as files change. */
+  liveRefreshOff?: boolean;
   onChangeMode: (mode: PreviewMode) => void;
   onChangeViewport: (viewport: PreviewViewport) => void;
   onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
@@ -55,6 +57,7 @@ export function PreviewToolbar({
   onNavigateRoute,
   onOpenNewPage,
   onReloadPreview,
+  liveRefreshOff = false,
   onChangeMode,
   onChangeViewport,
   onVisibilityChanged,
@@ -233,6 +236,17 @@ export function PreviewToolbar({
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
+          {liveRefreshOff && (
+            <button
+              type="button"
+              onClick={onReloadPreview}
+              title="Changes still appear in the preview, a little later than usual. Click to reload it now."
+              className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[11px] font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-600/30 transition hover:bg-amber-100"
+            >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Live refresh off
+            </button>
+          )}
 
           {/* De-boxed Page Switcher Dropdown */}
           {showPageSwitcher && (
