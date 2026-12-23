@@ -233,6 +233,7 @@ export function buildHotClientScript(previewBase: string): string {
   // ---------- Reloading ----------
 
   let timer = null;
+  let timerDue = 0;
   let checking = false;
   let lastReloadAt = Date.now();
   let reloadStartedAt = 0;
@@ -242,11 +243,19 @@ export function buildHotClientScript(previewBase: string): string {
   const MAX_FAILED_CHECKS = 5;
 
   function schedule(delay) {
-    if (!embedded || timer) return;
+    if (!embedded) return;
+    const ms = delay || (isLocked() ? 700 : 250);
+    const due = Date.now() + ms;
+    if (timer) {
+      // a new change does not wait for the retry of a page that was broken
+      if (due >= timerDue) return;
+      clearTimeout(timer);
+    }
+    timerDue = due;
     timer = setTimeout(() => {
       timer = null;
       void flush();
-    }, delay || (isLocked() ? 700 : 250));
+    }, ms);
   }
 
   function needsReload() {
@@ -261,6 +270,12 @@ export function buildHotClientScript(previewBase: string): string {
     let applying = false;
     stale.forEach((s) => { if (s.applying) applying = true; });
     return !applying && reloadAskedAt - lastHarmlessAt > RECENT_MS;
+  }
+
+  // An error inside a component comes after the 200 was sent: astro dev then stops where it is and
+  // adds Vite's client as the last thing on the page. A whole page has it in the head.
+  function isCutOff(html) {
+    return html.indexOf('__HALLEY_HOT__') < 0 || /<script type="module" src="[^"]*\\/@vite\\/client"><\\/script>\\s*$/.test(html);
   }
 
   async function flush() {
@@ -299,7 +314,8 @@ export function buildHotClientScript(previewBase: string): string {
       const res = await fetch(location.href, { headers: { Accept: 'text/html' }, cache: 'no-store', signal: ctl.signal });
       // asked for the latest version of a page that was deleted: show that it is gone
       ok = res.ok || (refreshWanted && res.status === 404);
-      await res.text();
+      const html = await res.text();
+      if (res.ok && isCutOff(html)) ok = false;
       clearTimeout(abort);
     } catch (err) {
       ok = false;

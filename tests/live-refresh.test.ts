@@ -190,6 +190,19 @@ describe('live refresh through the preview proxy', () => {
     expect(await text(page, 'h1')).toContain('Welcome');
     await edit(index, (s) => s.replace('{notDefined.x}', '<b id="fixed">fixed</b>'));
     await expect.poll(() => text(page, '#fixed').catch(() => null), { timeout: 10_000 }).toBe('fixed');
+
+    // an error inside a component: astro dev answers 200 with a page that stops there
+    const part = path.join(site, 'src/components/LiveRefreshPart.astro');
+    await fs.mkdir(path.dirname(part), { recursive: true });
+    await fs.writeFile(part, '<b id="part">part</b>\n');
+    await edit(index, (x) => x.replace('---\n', "---\nimport Part from '../components/LiveRefreshPart.astro';\n").replace('</main>', '<Part /></main>'));
+    await expect.poll(() => text(page, '#part').catch(() => null), { timeout: 10_000 }).toBe('part');
+    await waitLive(page);
+    await edit(part, () => '<b id="part">{notDefined.x}</b>\n');
+    await sleep(4_000);
+    expect(await text(page, '#part')).toBe('part');
+    await edit(part, () => '<b id="part">mended</b>\n');
+    await expect.poll(() => text(page, '#part').catch(() => null), { timeout: 10_000 }).toBe('mended');
   });
 
   it('reconnects by itself after the preview server restarted', async () => {
