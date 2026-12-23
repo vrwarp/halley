@@ -503,7 +503,7 @@ export function VisualReview({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       {/* Include/exclude checkboxes ONLY during Undo a publication (Q16) */}
-                      {isUndoMode && onToggleInclude && (
+                      {isUndoMode && onToggleInclude && !card.grouped && (
                         <input
                           type="checkbox"
                           checked={included}
@@ -552,7 +552,7 @@ export function VisualReview({
                         )}
                         Code
                       </button>
-                      {!isUndoMode && onRevertFile && (
+                      {!isUndoMode && onRevertFile && !card.grouped && (
                         <button
                           type="button"
                           onClick={() => onRevertFile(card.path)}

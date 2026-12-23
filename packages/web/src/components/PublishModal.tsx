@@ -368,7 +368,7 @@ export function PublishModal({
   const hasExcludedFiles = isUndoMode && Object.values(excludedPaths).some(Boolean);
   const fileListSummary = `Updated ${includedCards.length} file${includedCards.length === 1 ? '' : 's'}: ${includedCards
     .slice(0, 4)
-    .map((c) => c.path.replace(/^src\/pages\//, '').replace(/^public\//, ''))
+    .map((c) => (c.grouped ? c.title : c.path === '.halley.json' ? 'editor settings' : c.path).replace(/^src\/pages\//, '').replace(/^public\//, ''))
     .join(', ')}${includedCards.length > 4 ? ` and ${includedCards.length - 4} more` : ''}.`;
   const plainSummary =
     includedCards.length === 0

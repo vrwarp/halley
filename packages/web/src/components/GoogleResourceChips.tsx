@@ -123,9 +123,11 @@ function chipSubline(res: GoogleResourceAttachment): string {
 }
 
 export function GoogleFolderNotice({
+  title = "Google Drive folders aren't supported",
   message,
   onDismiss,
 }: {
+  title?: string;
   message: string;
   onDismiss: () => void;
 }) {
@@ -137,14 +139,14 @@ export function GoogleFolderNotice({
       <div className="flex items-start gap-2">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
         <div>
-          <div className="font-semibold">Google Drive folders aren&apos;t supported</div>
+          <div className="font-semibold">{title}</div>
           <div className="mt-0.5 text-red-700/90">{message}</div>
         </div>
       </div>
       <button
         type="button"
         onClick={onDismiss}
-        aria-label="Dismiss folder notice"
+        aria-label="Dismiss notice"
         className="rounded-md p-0.5 text-red-400 hover:bg-red-100 hover:text-red-700"
       >
         <X className="h-3.5 w-3.5" />

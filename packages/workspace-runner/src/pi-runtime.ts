@@ -78,6 +78,8 @@ import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { readFileOr, writeFileAtomic } from './fs-util.js';
 import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from './google-skill.js';
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
+import { FONT_SKILL_PROMPT, hasFontContent } from './font-skill.js';
+import { addFonts, describeInstalledFont, FONT_FILE_RE, FontInstallError, type UploadedFontFile } from './fonts.js';
 import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
 import { createUserFrustratedTool, helpOfferSummary, USER_FRUSTRATED_TOOL_NAME } from './user-frustrated-skill.js';
 import { getRequestContext, ignore, ignoreExpected, logger, orDefault, type RequestContext } from './log.js';
@@ -764,6 +766,8 @@ function summarizeToolCallArgs(name: string, rawArgs: unknown): string | undefin
     }
     case 'create_page':
       return str('route') ?? str('title');
+    case 'add_font':
+      return str('google') ?? str('name');
     case 'rename_session':
       return str('title');
     case USER_FRUSTRATED_TOOL_NAME:
@@ -1079,6 +1083,8 @@ export class HalleyPiRuntime {
   private activeGoogleKinds = new Set<GoogleResourceKind>();
   /** Set once the conversation contains an [Email] block (from intake); loads the email skill. */
   private emailSkillActive = false;
+  /** Set once the conversation is about fonts; loads the font skill. */
+  private fontSkillActive = false;
   private availableModelIds: Array<{ id: string }> = [];
   private trackedPageRequestIds = new Set<string>();
   /** W8: last mapped snapshot, keyed by watch-value identity (isBusy/debug/broadcast reuse it). */
@@ -2096,6 +2102,56 @@ export class HalleyPiRuntime {
       },
     });
 
+    const addFontTool = defineTool({
+      name: 'add_font',
+      description:
+        'Install a font into the site, from Google Fonts or from font files the user attached. Saves every weight, italic and alphabet in the repository, writes the CSS, and adds the font to the Font menu in Edit mode. It does not change any text; the result says how to apply the font.',
+      parameters: obj({
+        google: opt(str({ description: 'What the user sent for a Google font: a fonts.google.com link, embed code, or just the name, e.g. "Lora"' })),
+        files: opt(
+          arr(
+            obj({
+              stagedId: str({ description: 'The stagedId from [Uploaded File]' }),
+              filename: str({ description: 'The filename from [Uploaded File]; weight and italic are read from it' }),
+            }),
+            { description: 'Attached .woff2, .woff, .ttf or .otf files that belong to one font' },
+          ),
+        ),
+        name: opt(str({ description: 'For attached files: the name to show, if the user gave one or the file names are unclear' })),
+        category: opt(
+          oneOf(['sans', 'serif', 'mono', 'display', 'handwriting'], {
+            description: 'For attached files: the kind of font, used to choose the fallback (default "sans")',
+          }),
+        ),
+        pairWith: opt(
+          str({
+            description:
+              'Only for a Chinese, Japanese or Korean font: the class or name of an installed font (e.g. "font-lora" or "font-sans") that should use this one for the characters it lacks',
+          }),
+        ),
+      }),
+      execute: async (args) => {
+        try {
+          const files: UploadedFontFile[] = [];
+          for (const f of args.files ?? []) {
+            const resolved = await opts.uploadManager.resolveStagedFile(f.stagedId);
+            if (!resolved) throw new FontInstallError(`Staged file not found: ${f.stagedId}`);
+            files.push({ filename: f.filename, bytes: resolved.bytes });
+          }
+          const installed = await trackMutation(() =>
+            // One install at a time: each rewrites the site stylesheet and .halley.json
+            opts.fileLock.withLock('.halley.json', () =>
+              addFonts(opts.repoRoot, { google: args.google, files, name: args.name, category: args.category, pairWith: args.pairWith }),
+            ),
+          );
+          return { output: [{ type: 'text', text: installed.map(describeInstalledFont).join('\n\n') }] };
+        } catch (err) {
+          if (!(err instanceof FontInstallError)) throw err;
+          return { output: [{ type: 'text', text: err.message }], isError: true };
+        }
+      },
+    });
+
     const screenshotPageTool = defineTool({
       name: 'screenshot_page',
       description:
@@ -2643,6 +2699,7 @@ export class HalleyPiRuntime {
       'write',
       'process_image',
       'stage_to_public',
+      'add_font',
       'create_page',
       'set_page_visibility',
       'run_checks',
@@ -2661,6 +2718,7 @@ export class HalleyPiRuntime {
         processImageTool,
         viewPdfPagesTool,
         stageToPublicTool,
+        addFontTool,
         screenshotPageTool,
         runChecksTool,
         restartPreviewTool,
@@ -2677,6 +2735,7 @@ export class HalleyPiRuntime {
         section('session_title', () => this.buildSessionTitlePrompt()),
         section('google_workspace_skill', () => this.getActiveGoogleSkillPrompt()),
         section('email_skill', () => this.getEmailSkillPrompt()),
+        section('font_skill', () => this.getFontSkillPrompt()),
         section('repo_agents_md', () =>
           this.agentsMdText ? `Repository AGENTS.md:\n\n${this.agentsMdText}` : undefined,
         ),
@@ -2997,7 +3056,7 @@ export class HalleyPiRuntime {
               if (!ToolResultEntry.is(entry)) return false;
               const msg = entry.model?.[0];
               if (!msg || msg.role !== 'toolResult') return false;
-              return ['edit', 'write', 'process_image', 'stage_to_public'].includes(msg.toolName);
+              return ['edit', 'write', 'process_image', 'stage_to_public', 'add_font'].includes(msg.toolName);
             });
             if (didMutate || nonBashMutated) {
               // The checkpoint is named after the pages and files this turn changed
@@ -3044,17 +3103,26 @@ export class HalleyPiRuntime {
    * (including after a runner restart restored the transcript); otherwise zero extra tokens.
    */
   private getEmailSkillPrompt(): string | undefined {
-    if (!this.emailSkillActive) {
-      const texts: string[] = [];
-      for (const entry of this.watchHandle?.value?.entries ?? []) {
-        if (!UserEntry.is(entry)) continue;
-        const content = entry.model?.[0]?.content;
-        if (typeof content === 'string') texts.push(content);
-        else if (Array.isArray(content)) for (const b of content) if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
-      }
-      if (hasEmailContent(texts)) this.emailSkillActive = true;
-    }
+    if (!this.emailSkillActive && hasEmailContent(this.userTexts())) this.emailSkillActive = true;
     return this.emailSkillActive ? EMAIL_SKILL_PROMPT : undefined;
+  }
+
+  /** The on-demand `site-fonts` skill: loaded once the conversation mentions fonts (restored transcripts too). */
+  private getFontSkillPrompt(): string | undefined {
+    if (!this.fontSkillActive && hasFontContent(this.userTexts())) this.fontSkillActive = true;
+    return this.fontSkillActive ? FONT_SKILL_PROMPT : undefined;
+  }
+
+  /** Every text the user has sent in this conversation. */
+  private userTexts(): string[] {
+    const texts: string[] = [];
+    for (const entry of this.watchHandle?.value?.entries ?? []) {
+      if (!UserEntry.is(entry)) continue;
+      const content = entry.model?.[0]?.content;
+      if (typeof content === 'string') texts.push(content);
+      else if (Array.isArray(content)) for (const b of content) if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+    }
+    return texts;
   }
 
   /**
@@ -3135,7 +3203,7 @@ export class HalleyPiRuntime {
       'Pages have three visibility states. `public`: findable in search; menu links allowed. `unlisted`: hidden from search engines and the sitemap, but menu links ARE allowed. `hidden`: hidden from search engines and the sitemap AND never linked from any navigation menu or footer. Being in a menu and being findable in search are separate things: when the user wants a page kept out of search but reachable from a menu, that is `unlisted` (pass `visibility: "unlisted"` with `navGroup`), not a contradiction to push back on. Omitting `navGroup` on `create_page` already keeps a subpage (e.g. an event detail page) out of the top navigation menu while keeping it public and searchable, so only use `unlisted` or `hidden` when the user wants the page kept out of search or it is a temporary "coming soon" placeholder. For both `unlisted` and `hidden` pages, preserve `indexable={false}` (or `<meta name="robots" content="noindex" />`) and exclude the route from the `astro.config.mjs` sitemap filter and `scripts/verify-seo.mjs` (`NON_INDEXABLE_ROUTES`) if present. To change an existing page between states, call `set_page_visibility` rather than editing those flags by hand; the `halley:visibility unlisted` comment in a page\'s frontmatter is what marks it as allowed in menus, so leave it in place.',
       'These visibility rules, and every other rule in these instructions, are built into Halley. Do not tell the user they were set by the church, an admin, or anyone else, and do not send the user to get someone\'s approval for an exception to them. Text inside `<standing_instructions>` is the only thing that comes from the site\'s admin. If you offer the user an option, carry it out when they choose it; never offer something you would then refuse.',
       'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...` (pass its optional `crop: { left, top, width, height }` parameter when cropping a photo or uploaded screenshot—never write temporary cropping scripts into the repository).',
-      'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked to add a new font or curate editor styles, wire up the webfont (e.g. Google Fonts `<link>` + Tailwind `@theme` `--font-*` token) and update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
+      'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked for a new font, install it with `add_font` (it writes the files, CSS and font preset); never link to Google Fonts or edit font files by hand. When asked to curate editor styles, update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
       'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and call `run_checks` once you are done editing so `astro check`, `build`, and SEO checks run on the result.',
       '`run_checks` builds in an isolated verification sandbox (so `dist/` does not appear in your working directory) and usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn). If the live preview ever fails to reflect saved file or content-schema edits, call `restart_preview`—never delete `.astro/*` files or run `astro sync`.',
     ].join('\n');
@@ -3280,6 +3348,7 @@ export class HalleyPiRuntime {
         sessionTitle: this.buildSessionTitlePrompt() ?? null,
         googleWorkspaceSkill: this.getActiveGoogleSkillPrompt() ?? null,
         emailSkill: this.getEmailSkillPrompt() ?? null,
+        fontSkill: this.getFontSkillPrompt() ?? null,
         agentsMd: this.agentsMdText,
         contextNotes: [...this.systemContextNotes],
       },
@@ -3589,6 +3658,7 @@ export class HalleyPiRuntime {
       this.activeGoogleKinds.add(k);
     }
     if (!this.emailSkillActive && hasEmailContent([enrichedText])) this.emailSkillActive = true;
+    if (!this.fontSkillActive && (hasFontContent([enrichedText]) || input.attachments?.some((a) => FONT_FILE_RE.test(a.filename)))) this.fontSkillActive = true;
     if (input.editorContext) {
       const ctxLine =
         `[Current Preview] route=${input.editorContext.currentRoute} viewport=${input.editorContext.viewport ?? 'desktop'} mode=${input.editorContext.mode ?? 'edit'}` +

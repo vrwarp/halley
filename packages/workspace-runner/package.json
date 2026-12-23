@@ -22,6 +22,7 @@
     "hono": "^4.7.0",
     "mammoth": "1.13.0",
     "sharp": "^0.34.1",
+    "wawoff2": "2.0.1",
     "ws": "^8.18.1"
   },
   "devDependencies": {

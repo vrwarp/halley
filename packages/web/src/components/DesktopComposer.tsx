@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ATTACH_ACCEPT } from '../hooks/useComposer.js';
 
 export interface DesktopComposerProps {
   composerRef: RefObject<HTMLDivElement | null>;
@@ -158,7 +159,7 @@ export function DesktopComposer({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        accept={ATTACH_ACCEPT}
         multiple
         className="hidden"
         onChange={(e) => onHandleFiles(e.target.files)}

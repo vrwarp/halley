@@ -1,3 +1,4 @@
+import { countChanges } from '@halley/shared';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -625,11 +626,11 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
             broadcast({
               type: 'checkpoint_created',
               checkpoint: ckpt,
-              changedFilesCount: changes.length,
+              changedFilesCount: countChanges(changes),
               origin: 'inline',
             });
             notifySessionDiverged(
-              changes.length,
+              countChanges(changes),
               changes.map((c) => c.path),
             );
             if (changes.length > 0) {
@@ -840,11 +841,11 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         broadcast({
           type: 'checkpoint_created',
           checkpoint: ckpt,
-          changedFilesCount: changes.length,
+          changedFilesCount: countChanges(changes),
           origin: 'ai',
         });
         notifySessionDiverged(
-          changes.length,
+          countChanges(changes),
           changes.map((c) => c.path),
         );
       }

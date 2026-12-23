@@ -69,10 +69,10 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 
 **Add**, bottom left of the message box, opens a menu. On a phone it shows as a plus sign, and it is the only plus on the screen: it attaches things to your message, and is neither "add block" (that is **Add block below** in the preview's **⋯** menu) nor "new page" (that is **New page…** in the **…** menu at the top right).
 
-**Photo or PDF**: images, PDFs and Word .docx files. You can also drag files onto the chat.
+**Photo or PDF**: images, PDFs, Word .docx files and font files (.woff2, .woff, .ttf, .otf). You can also drag files onto the chat.
 
 - Each attachment shows as a thumbnail or file name with an X to remove it. The button reads **Uploading…** meanwhile.
-- Other file types are skipped. Older formats such as .doc, .odt, .rtf and .pages cannot be read; save them as .docx or PDF.
+- Other file types are left out, and a red note names them: **This file type can't be attached**. Older formats such as .doc, .odt, .rtf and .pages cannot be read; save them as .docx or PDF.
 - The limit is 25 MB per file unless your administrator changed it. This is for files attached to a chat message. A photo swapped straight into the page with **Replace** in the preview has its own fixed 20 MB limit and is resized on upload; the `editing-in-preview` topic covers that.
 - An attached photo or file is for Halley to look at. It is added to the website only if you ask Halley to put it on a page; otherwise nothing is added to the site.
 - An attached file that was not put on a page is deleted from Halley after 14 days (unless your administrator changed the number). Until then it stays with that chat, and anyone who can open the chat can see it. A file put on a page is kept as part of the site.

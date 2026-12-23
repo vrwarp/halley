@@ -44,11 +44,14 @@ export interface UseComposerOptions {
   dispatch: (payload: Record<string, unknown>) => Promise<boolean>;
 }
 
-/** Photos, PDFs and Word .docx documents (Word files often arrive with an empty or generic type). */
+/** Photos, PDFs, Word .docx documents and fonts (Word and font files often arrive with an empty or generic type). */
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export function isAttachable(file: { name: string; type: string }): boolean {
-  return file.type.startsWith('image/') || file.type === 'application/pdf' || file.type === DOCX_TYPE || /\.(pdf|docx|docm|dotx)$/i.test(file.name);
+  return file.type.startsWith('image/') || file.type === 'application/pdf' || file.type === DOCX_TYPE || /\.(pdf|docx|docm|dotx|woff2|woff|ttf|otf)$/i.test(file.name);
 }
+
+/** What the file picker offers; the same kinds `isAttachable` accepts. */
+export const ATTACH_ACCEPT = `image/*,application/pdf,.docx,${DOCX_TYPE},.woff2,.woff,.ttf,.otf`;
 
 /** The chat composer draft: text, attached element chips, staged image uploads, Google resources and sending. */
 export function useComposer({ sessionId, canEdit, editorContext, dispatch }: UseComposerOptions) {
@@ -67,6 +70,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
   const [googleChips, setGoogleChips] = useState<GoogleChipState[]>([]);
   const [activeGoogleKey, setActiveGoogleKey] = useState<string | null>(null);
   const [folderNotice, setFolderNotice] = useState<string | null>(null);
+  /** Names of dropped or picked files that were left out because Halley can't read their type. */
+  const [skippedFiles, setSkippedFiles] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [sendingPrompt, setSendingPrompt] = useState(false);
@@ -311,9 +316,12 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || !canEdit) return;
+    const all = Array.from(files);
+    const skipped = all.filter((f) => !isAttachable(f)).map((f) => f.name);
+    setSkippedFiles(skipped.length > 0 ? skipped.join(', ') : null);
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
+      for (const file of all) {
         if (!isAttachable(file)) continue;
         const att = await api.uploadImage(sessionId, file);
         setAttachments((prev) => [...prev, att]);
@@ -335,6 +343,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     activeGoogleKey,
     setActiveGoogleKey,
     folderNotice,
+    skippedFiles,
+    setSkippedFiles,
     setFolderNotice,
     attachGoogleUrl,
     recheckGoogleChip,

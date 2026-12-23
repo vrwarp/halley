@@ -1,3 +1,4 @@
+import { countChanges } from '@halley/shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Hono } from 'hono';
@@ -71,16 +72,16 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
       broadcast({
         type: 'checkpoint_created',
         checkpoint: checkpoints[0],
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         origin: 'git',
       });
     }
     const changedFiles = changes.map((ch) => ch.path);
-    notifySessionDiverged(changes.length, changedFiles);
+    notifySessionDiverged(countChanges(changes), changedFiles);
     if (changes.length > 0) {
       scheduleIdleSpeculativeVerify();
     }
-    return c.json({ ok: true, changedFilesCount: changes.length, changedFiles });
+    return c.json({ ok: true, changedFilesCount: countChanges(changes), changedFiles });
   });
 
   /**
@@ -118,7 +119,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     return c.json({
       ok: true,
       preExcludeSha,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((ch) => ch.path),
     });
   });
@@ -138,7 +139,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     const changes = await changesOrEmpty();
     return c.json({
       ok: true,
-      changedFilesCount: changes.length,
+      changedFilesCount: countChanges(changes),
       changedFiles: changes.map((ch) => ch.path),
     });
   });
@@ -168,7 +169,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
           ok: true,
           checkpoint: null,
           nothingToUndo: true,
-          changedFilesCount: unchanged.length,
+          changedFilesCount: countChanges(unchanged),
           changedFiles: unchanged.map((ch) => ch.path),
         });
       }
@@ -184,16 +185,16 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
       broadcast({
         type: 'checkpoint_created',
         checkpoint: ckpt,
-        changedFilesCount: changes.length,
+        changedFilesCount: countChanges(changes),
         origin: 'git',
       });
     }
     const changedFiles = changes.map((ch) => ch.path);
-    notifySessionDiverged(changes.length, changedFiles);
+    notifySessionDiverged(countChanges(changes), changedFiles);
     if (changes.length > 0) {
       scheduleIdleSpeculativeVerify();
     }
-    return c.json({ ok: true, checkpoint: ckpt, changedFilesCount: changes.length, changedFiles });
+    return c.json({ ok: true, checkpoint: ckpt, changedFilesCount: countChanges(changes), changedFiles });
   });
 
   app.post('/internal/git/checkpoint', async (c) => {
