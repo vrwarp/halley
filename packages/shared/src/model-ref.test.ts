@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatModelRef,
+  AI_KEY_REJECTED_TEXT,
   formatRunFailureMessage,
+  isAiKeyRejected,
   parseModelRef,
 } from './model-ref.js';
 
@@ -66,5 +68,16 @@ describe('formatRunFailureMessage', () => {
       ),
     ).toContain('Daily AI editing budget ($10.00) reached for today.');
     expect(formatRunFailureMessage('500 {"error":{"message":"Upstream overloaded"}}')).toBe('Upstream overloaded');
+  });
+
+  it('says plainly that the AI service refused the key, and says it the same the second time', () => {
+    const raw = '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}';
+    expect(formatRunFailureMessage(raw)).toBe(AI_KEY_REJECTED_TEXT);
+    expect(formatRunFailureMessage('invalid x-api-key')).toBe(AI_KEY_REJECTED_TEXT);
+    expect(formatRunFailureMessage(AI_KEY_REJECTED_TEXT)).toBe(AI_KEY_REJECTED_TEXT);
+    expect(formatRunFailureMessage('401 {"error":{"message":"Invalid workspace token"}}')).toBe('Invalid workspace token');
+    expect(isAiKeyRejected('500 took 401 ms')).toBe(false);
+    // some services answer 401 for an empty account too: their own words say what to do
+    expect(formatRunFailureMessage('401 {"type":"error","error":{"type":"CreditsError","message":"Insufficient balance"}}')).toBe('Insufficient balance');
   });
 });

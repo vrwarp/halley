@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerFileMutex } from '@halley/astro-dev-edit';
 import { ManualClock } from '../src/clock.js';
 import {
@@ -15,6 +15,8 @@ import {
   resolveBashTimeoutSeconds,
   stripNoopCdPrefix,
 } from '../src/pi-runtime.js';
+import { AI_KEY_REJECTED_TEXT } from '@halley/shared';
+import { logger, runWithRequestContext } from '../src/log.js';
 import { UploadManager } from '../src/uploads.js';
 
 const exec = promisify(execFile);
@@ -515,6 +517,45 @@ describe('HalleyPiRuntime end-to-end resilience (watchdogs, partial checkpoints,
     expect(trace.flightRecorder?.some((e) => e.kind === 'tool_end' && e.toolName === 'screenshot_page')).toBe(
       true,
     );
+  });
+
+  it('says that the AI service refused the key, and logs it under the ids of the message that started the turn', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    cleanups.push(() => warn.mockRestore());
+    let refuse = true;
+    const h = await setupRuntimeHarness({
+      onLlmRequest: (_idx, _body, res) => {
+        if (!refuse) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.end(buildAnthropicSse({ text: 'Done!' }));
+          return;
+        }
+        res.writeHead(401, { 'Content-Type': 'application/json', 'x-should-retry': 'false' });
+        res.end('{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}');
+      },
+    });
+    const last = () => h.snapshots.at(-1);
+    const refused = () => warn.mock.calls.filter(([, f]) => (f as { code?: string })?.code === 'AI_KEY_REJECTED').map(([, f]) => f);
+    await runWithRequestContext({ requestId: 'm-key-1', runId: 'run-key-1' }, () =>
+      h.runtime.submitUserInput({ requestId: 'run-key-1', text: 'Hello' }),
+    );
+    await vi.waitFor(() => expect(refused()).toHaveLength(1), { timeout: 10_000 });
+    expect(refused()[0]).toMatchObject({ requestId: 'm-key-1', runId: 'run-key-1' });
+    h.clock.advance(500);
+    await vi.waitFor(() => expect(last()?.runFailure?.detail).toBe(AI_KEY_REJECTED_TEXT), { timeout: 5_000 });
+
+    await runWithRequestContext({ requestId: 'm-key-2' }, () => h.runtime.continueRun());
+    await vi.waitFor(() => expect(refused()).toHaveLength(2), { timeout: 10_000 });
+    expect(refused()[1]).toMatchObject({ requestId: 'm-key-2' });
+
+    // with a working key, Continue answers the message that is still there
+    refuse = false;
+    await h.runtime.continueRun();
+    await vi.waitFor(() => {
+      h.clock.advance(500);
+      expect(last()).toEqual({ busy: false, runFailure: undefined });
+    }, { timeout: 10_000 });
+    expect(refused()).toHaveLength(2);
   });
 
   it('checkpoints partial mutations and suppresses auto-repair on user abort() and on mid-turn runFailure', async () => {

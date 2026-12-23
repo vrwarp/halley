@@ -47,6 +47,7 @@ import {
   SESSION_TITLE_MAX_LENGTH,
   formatModelRef,
   formatRunFailureMessage,
+  isAiKeyRejected,
   isSessionTitleSource,
   parseModelRef,
   slugifyPagePath,
@@ -79,7 +80,7 @@ import { buildGoogleWorkspaceSkillPrompt, detectActiveGoogleSkillKinds } from '.
 import { EMAIL_SKILL_PROMPT, hasEmailContent } from './email-skill.js';
 import { APP_HELP_ROLE_LINE, APP_HELP_TOOL_NAME, buildAppHelpToolDescription, buildHelpToolOutput } from './app-help-skill.js';
 import { createUserFrustratedTool, helpOfferSummary, USER_FRUSTRATED_TOOL_NAME } from './user-frustrated-skill.js';
-import { ignore, ignoreExpected, logger, orDefault } from './log.js';
+import { getRequestContext, ignore, ignoreExpected, logger, orDefault, type RequestContext } from './log.js';
 import { computeDependencyHash, detachHardlinkedNodeModules, writeNodeModulesMeta } from './nm-cache.js';
 import type { PageCreationService } from './pages.js';
 import { formatCompactCheckSummary, runAllVerificationChecks } from './verify.js';
@@ -1463,6 +1464,26 @@ export class HalleyPiRuntime {
     }
   }
 
+  /** Trace ids of recent messages by submission, so that a failed turn is logged under its own. */
+  private submissionTraces = new Map<string, RequestContext>();
+
+  private rememberTrace(submissionId: unknown): void {
+    const trace = getRequestContext();
+    if (submissionId == null || !trace) return;
+    this.submissionTraces.set(String(submissionId), trace);
+    if (this.submissionTraces.size > 50) this.submissionTraces.delete(this.submissionTraces.keys().next().value!);
+  }
+
+  /** A turn that Halley started itself (a repair) or that failed before a restart has no trace. */
+  private traceOfFailure(inputs: unknown): RequestContext {
+    if (!Array.isArray(inputs)) return {};
+    for (const id of [...inputs].reverse()) {
+      const trace = this.submissionTraces.get(String(id));
+      if (trace) return trace;
+    }
+    return {};
+  }
+
   recordFlightEvent(evt: FlightRecorderEventDto): void {
     this.flightEvents.push(evt);
     if (this.flightEvents.length > MAX_FLIGHT_RECORDER_EVENTS) {
@@ -1680,7 +1701,7 @@ export class HalleyPiRuntime {
         const liveDoc = call.value.docs['pi.live'] as
           | {
               run?: unknown;
-              runFailure?: { taskId?: unknown; reason: string; detail?: unknown };
+              runFailure?: { taskId?: unknown; reason: string; detail?: unknown; inputs?: unknown };
             }
           | undefined;
         this.syncInteractiveIdleWatchdog(Boolean(liveDoc?.run));
@@ -1702,6 +1723,12 @@ export class HalleyPiRuntime {
               const detailText = `${liveDoc.runFailure.reason}${
                 liveDoc.runFailure.detail ? `: ${String(liveDoc.runFailure.detail)}` : ''
               }`.slice(0, 240);
+              const keyRejected = isAiKeyRejected(String(liveDoc.runFailure.detail ?? ''));
+              logger.warn('pi: the assistant run failed', {
+                code: keyRejected ? 'AI_KEY_REJECTED' : 'ASSISTANT_RUN_FAILED',
+                ...this.traceOfFailure(liveDoc.runFailure.inputs),
+                detail: detailText,
+              });
               this.recordFlightEvent({
                 ts: new Date(now).toISOString(),
                 kind: 'lifecycle',
@@ -3701,6 +3728,7 @@ export class HalleyPiRuntime {
       },
       BACKGROUND_CONTEXT,
     );
+    this.rememberTrace(submission?.id);
     if (submission?.id != null) {
       this.pendingSubmissions.set(String(submission.id), submission);
     }
@@ -4000,7 +4028,8 @@ export class HalleyPiRuntime {
     this.loopGuard.reset();
     this.escapeAbortPending = false;
     try {
-      await this.root.submit({ type: 'continue' }, BACKGROUND_CONTEXT);
+      const submission = await this.root.submit({ type: 'continue' }, BACKGROUND_CONTEXT);
+      this.rememberTrace(submission?.id);
       this.recordFlightEvent({
         ts: new Date((this.opts.clock ?? realClock).now()).toISOString(),
         kind: 'lifecycle',

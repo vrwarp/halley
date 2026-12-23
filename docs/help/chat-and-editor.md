@@ -115,6 +115,7 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 - Closing the browser tab, or losing your connection, does not stop Halley: it carries on and finishes the request, and the result is in the draft when you open it again. Only **Stop** halts it.
 - Ticks beside the steps in Halley's reply mean that step is done in the draft. They never mean the change is live; that takes a publish.
 - If a request fails: **Couldn't complete request:** with the reason and a **Continue** button.
+- If the reason is **The AI service didn't accept Halley's key, so the assistant can't answer.**, **Continue** and trying again don't help: an admin has to put in a working key on Halley's server. The draft and the message are kept, and **Continue** works again after that.
 
 ## Notices about other people's work
 

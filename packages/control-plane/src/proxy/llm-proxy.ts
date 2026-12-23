@@ -2,6 +2,7 @@ import { noteServiceOutcome } from '../help/outcomes.js';
 import {
   OPENCODE_GO_QUOTA_EXCEEDED_TEXT,
   RUN_CEILING_REACHED_MARKER,
+  isAiKeyRejected,
   parseModelRef,
   type LlmProvider,
   type RuntimeModelConfigDto,
@@ -535,6 +536,16 @@ export function createLlmProxyHandler(
     headersSignal?.removeEventListener('abort', onHeadersTimeout);
     // Halley Help's assistant light: the provider's last answer
     noteServiceOutcome('ai', upstream.status, clock.now());
+    const noteFailure = (body: string) => {
+      if (upstream.status < 400) return;
+      logger.warn('llm-proxy: the AI service answered with a failure', {
+        code: isAiKeyRejected(`${upstream.status} ${body}`) ? 'AI_KEY_REJECTED' : 'AI_REQUEST_FAILED',
+        sessionId: session.id,
+        provider: target,
+        purpose,
+        status: upstream.status,
+      });
+    };
 
     const recordRunCost = (cost: number) => {
       if (!effectiveRunKey || cost <= 0) return priorRunSpent;
@@ -565,6 +576,7 @@ export function createLlmProxyHandler(
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
       releaseReservation();
       const errTxt = await upstream.text();
+      noteFailure(errTxt);
       if (isOpenCodeGoQuotaError(errTxt)) {
         return c.json(
           {
@@ -595,6 +607,7 @@ export function createLlmProxyHandler(
         releaseReservation();
         throw err;
       }
+      noteFailure(txt);
       c.req.raw.signal?.removeEventListener('abort', onClientAbort);
       try {
         let parsedJson: unknown = null;
