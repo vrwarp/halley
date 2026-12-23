@@ -4,6 +4,8 @@ title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
 reviewed: 24dd397
 sources:
+  - packages/workspace-runner/src/fonts.ts
+  - packages/workspace-runner/src/font-skill.ts
   - packages/astro-dev-edit/src/client-bridge.ts
   - packages/astro-dev-edit/src/ast-classifier.ts
   - packages/astro-dev-edit/src/mutations.ts
@@ -85,6 +87,18 @@ Two small tags can appear next to the label:
 - **Reset** removes the font, size and colour choices you made.
 
 To style only a few words, highlight them while editing and use **Font, size & color**. With nothing highlighted you get **Highlight text to style specific words**.
+
+### Adding a font to the site
+
+The **Font** choices are the ones already on the site. To add another, ask Halley in the chat, in one of these ways:
+
+- *Say its name or send a link.* Halley can add any font on Google Fonts (fonts.google.com). Copy the link of the font's page into the chat, or just type "add the font Lora".
+- *Attach the font file*, for a font your organisation owns: in the chat, **Add**, then **Photo or PDF**, and pick the .woff2, .woff, .ttf or .otf file. Attach the regular, bold and italic files together if you have them. A font file over 4 MB is refused, because every visitor would have to download it; Halley can suggest a similar one from Google Fonts.
+- *Describe the look you want* ("something more elegant for headings"), and Halley suggests a few.
+
+Adding a font does not change any text by itself. Say where to use it (all headings, the whole site, or one piece of text), or pick it yourself afterwards under **Font**. Like every change, it is live only after you publish.
+
+*Chinese:* Simplified and Traditional Chinese use separate fonts, so tell Halley which one the page is in. Chinese fonts are large, so Halley loads them only on the pages that need them, and they do not appear under **Font**; ask Halley to use one.
 
 ## Adding, duplicating, moving, deleting
 
@@ -202,7 +216,10 @@ Items tagged **Repeated** come from one template, so text and style edits apply 
 It is the page's only main heading, marked **Required page title**. Change its wording instead, or ask Halley.
 
 **Can I pick any colour or font?**
-No. Only the choices set up for this site are offered. Ask Halley for anything else.
+Only the choices set up for this site are offered. Ask Halley to add another font or colour, and it is offered from then on.
+
+**How do I add a new font?**
+Tell Halley its name, send a link from fonts.google.com, or attach the font file in the chat. Then say where to use it.
 
 **Why is Duplicate greyed out?**
 The piece is a reusable building block, part of the page's main frame, or a few words inside a sentence. Ask Halley to copy it. (Items of a repeated list do not show **Duplicate** at all; they show **Ask Halley to add or reorder…**.)
