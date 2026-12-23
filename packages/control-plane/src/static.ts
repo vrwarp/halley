@@ -29,9 +29,6 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const ref = c.req.header('referer') || '';
     const refMatch = ref.match(/\/(?:p|__halley_p)\/([^/?#]+)/);
     const targetSessionId = refMatch?.[1] ? decodeURIComponent(refMatch[1]) : '';
-    if (targetSessionId) {
-      return previewProxy.handleHttpForSession(c, targetSessionId);
-    }
     const isEscapedDevModule =
       p.startsWith('/@vite/') ||
       p.startsWith('/@fs/') ||
@@ -40,6 +37,18 @@ export function register(app: App, ctx: ControlPlaneContext) {
       p.startsWith('/src/') ||
       p.startsWith('/node_modules/') ||
       p.startsWith('/_astro/');
+    if (targetSessionId) {
+      // Until the service worker controls the page (someone's first visit), a script finds its session
+      // only through its Referer, and the scripts it imports send *its* URL as theirs. Served at
+      // `/@vite/client` it would leave them without a session (404, and the whole chain fails), so
+      // answer from the session's own URL, as the service worker does.
+      if (isEscapedDevModule && c.req.method === 'GET') {
+        const url = new URL(c.req.url);
+        c.header('Cache-Control', 'no-store');
+        return c.redirect(`/__halley_p/${encodeURIComponent(targetSessionId)}${url.pathname}${url.search}`, 307);
+      }
+      return previewProxy.handleHttpForSession(c, targetSessionId);
+    }
     if (isEscapedDevModule || p.startsWith('/__editor/')) {
       // Never fall through to SPA index.html (text/html) for Vite/Astro dev module paths
       return c.notFound();

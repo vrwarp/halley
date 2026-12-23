@@ -44,6 +44,7 @@ function Harness(
       onNavigateRoute={props.onNavigateRoute ?? vi.fn()}
       onOpenNewPage={props.onOpenNewPage ?? vi.fn()}
       onReloadPreview={props.onReloadPreview ?? vi.fn()}
+      liveRefreshOff={props.liveRefreshOff}
       onChangeMode={props.onChangeMode ?? vi.fn()}
       onChangeViewport={props.onChangeViewport ?? vi.fn()}
       onVisibilityChanged={props.onVisibilityChanged ?? vi.fn().mockResolvedValue(undefined)}
@@ -189,5 +190,14 @@ describe('PreviewToolbar', () => {
     expect(screen.queryByRole('button', { name: 'Browse' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Page visibility/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename URL' })).toBeNull();
+  });
+
+  it('says when the preview no longer refreshes by itself, and offers to reload it', () => {
+    const onReloadPreview = vi.fn();
+    const { rerender } = render(<Harness onReloadPreview={onReloadPreview} />);
+    expect(screen.queryByText('Live refresh off')).toBeNull();
+    rerender(<Harness onReloadPreview={onReloadPreview} liveRefreshOff />);
+    fireEvent.click(screen.getByText('Live refresh off'));
+    expect(onReloadPreview).toHaveBeenCalledTimes(1);
   });
 });

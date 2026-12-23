@@ -65,6 +65,8 @@ export type PostMessageToPreview =
     }
   | { type: 'halley:lock'; locked: boolean; reason?: string }
   | { type: 'halley:reload'; force?: boolean }
+  /** Show the latest version: reloads unless the page can prove it is current (then `halley:refresh-current`). */
+  | { type: 'halley:refresh'; id: number }
   | { type: 'halley:undo' }
   | { type: 'halley:redo' }
   /** Numbered markers for elements currently attached to the chat composer. */
@@ -76,9 +78,19 @@ export type PostMessageToPreview =
   /** Update the live progress text inside a newly created page placeholder. */
   | { type: 'halley:page-progress'; route: string; status: PageRequestStatus; message?: string };
 
+/**
+ * `degraded`: live refresh is not working and the preview uses its slower fallback.
+ * `waiting`: the preview server is starting, asleep or unreachable (not a fault of live refresh).
+ */
+export type LiveRefreshState = 'connecting' | 'live' | 'waiting' | 'degraded';
+
 // Preview Iframe -> Parent
 export type PostMessageFromPreview =
   | { type: 'halley:ready'; route: string }
+  /** Answer to `halley:refresh` when nothing had to be reloaded. */
+  | { type: 'halley:refresh-current'; id: number }
+  /** Whether the preview refreshes by itself when files change; sent on load and on every change. */
+  | { type: 'halley:hot-status'; state: LiveRefreshState; reason?: string }
   /** Sent only when the user explicitly presses "Ask Halley…". `rect` is in iframe viewport coords. */
   | { type: 'halley:element-context'; context: ElementContext; rect?: PreviewRect }
   | { type: 'halley:patch-saved'; file: string; loc: string; summary: string }

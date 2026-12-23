@@ -279,3 +279,68 @@ describe('usePreviewBridge reloadPreview', () => {
     }
   });
 });
+
+describe('usePreviewBridge refreshPreview', () => {
+  function setup() {
+    let api: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      api = usePreviewBridge({
+        session: baseSession,
+        mode: 'browse',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+    render(<Harness />);
+    const doc = document.implementation.createHTMLDocument('Home');
+    const host = doc.createElement('div');
+    host.id = '__halley-bridge-host';
+    doc.documentElement.appendChild(host);
+    const posted: Array<{ type: string; id?: number }> = [];
+    const contentWindow = {
+      location: { href: `${window.location.origin}/p/${baseSession.id}/thecrossing.website/`, reload: vi.fn() },
+      postMessage: (m: { type: string; id?: number }) => posted.push(m),
+    };
+    (api!.iframeRef as { current: unknown }).current = { src: '', contentDocument: doc, contentWindow };
+    const answer = (data: unknown) =>
+      act(() => {
+        const e = new MessageEvent('message', { data, origin: window.location.origin });
+        Object.defineProperty(e, 'source', { value: contentWindow });
+        window.dispatchEvent(e);
+      });
+    return { api: () => api!, posted, answer };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('does not reload a page that answers that it is current', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    act(() => t.api().refreshPreview());
+    const ask = t.posted.find((m) => m.type === 'halley:refresh')!;
+    t.answer({ type: 'halley:refresh-current', id: ask.id });
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(t.posted.some((m) => m.type === 'halley:reload')).toBe(false);
+  });
+
+  it('reloads regardless when the page does not answer', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    act(() => t.api().refreshPreview());
+    act(() => void vi.advanceTimersByTime(10_500));
+    expect(t.posted.filter((m) => m.type === 'halley:reload')).toHaveLength(1);
+  });
+
+  it('exposes whether live refresh works', () => {
+    const t = setup();
+    expect(t.api().liveRefresh).toBeNull();
+    t.answer({ type: 'halley:hot-status', state: 'degraded', reason: 'socket' });
+    expect(t.api().liveRefresh).toBe('degraded');
+    t.answer({ type: 'halley:hot-status', state: 'live' });
+    expect(t.api().liveRefresh).toBe('live');
+  });
+});

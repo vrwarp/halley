@@ -4,8 +4,14 @@ import { Readable, type Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { Context } from 'hono';
 import type { AuthService } from '../auth/google.js';
-import { canSteerSession, canViewSession, isProposalLockedForUser, type ControlPlaneDb } from '../db.js';
-import { WorkspaceCrashLoopError, type WorkspaceDriver } from '../drivers/workspace-driver.js';
+import {
+  canSteerSession,
+  canViewSession,
+  isProposalLockedForUser,
+  type ControlPlaneDb,
+  type SessionRecord,
+} from '../db.js';
+import { WorkspaceCrashLoopError, type WorkspaceDriver, type WorkspaceEndpoint } from '../drivers/workspace-driver.js';
 import { ignore } from '../log.js';
 
 function escapeHtml(str: string): string {
@@ -400,6 +406,7 @@ function isEditorRunnerEndpoint(pathname: string): string | null {
     '/__editor/health',
     '/__editor/routes',
     '/__editor/images',
+    '/__editor/hot',
     '/__editor/styles',
     '/__editor/inspect',
     '/__editor/patch',
@@ -455,6 +462,10 @@ export function createPreviewProxy(
   opts: { coldBootResponseWaitMs?: number } = {},
 ) {
   const coldBootResponseWaitMs = opts.coldBootResponseWaitMs ?? COLD_BOOT_RESPONSE_WAIT_MS;
+  /** Without starting or waking the workspace (drivers without the notion of sleep are always on). */
+  const runningEndpoint = async (session: SessionRecord): Promise<WorkspaceEndpoint | null> =>
+    driver.getRunningEndpoint ? driver.getRunningEndpoint(session) : driver.ensureRunning(session);
+
   const proxyHttpRequest = async (
     c: Context,
     sessionId: string,
@@ -510,9 +521,15 @@ export function createPreviewProxy(
     const answerEarlyIfCold =
       isRead && (acceptHeader.includes('text/html') || editorAction === '/__editor/health');
 
-    let endpoint;
+    // Live refresh asks by itself, for as long as a tab is open: it must neither wake a workspace that
+    // went to sleep nor count as activity that keeps it awake.
+    const isBackgroundCheck = editorAction === '/__editor/hot';
+
+    let endpoint: WorkspaceEndpoint;
     try {
-      const boot = driver.ensureRunning(session);
+      const boot = isBackgroundCheck
+        ? runningEndpoint(session).then((ep) => ep ?? Promise.reject(new PreviewStillStartingError()))
+        : driver.ensureRunning(session);
       if (answerEarlyIfCold) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const outcome = await Promise.race([
@@ -551,8 +568,10 @@ export function createPreviewProxy(
     }
 
     // Only stamp activity once the session is confirmed running (throttled: ≤1 write/15s/session)
-    db.touchSessionActivity(session.id);
-    driver.touchSession?.(session.id);
+    if (!isBackgroundCheck) {
+      db.touchSessionActivity(session.id);
+      driver.touchSession?.(session.id);
+    }
 
     // Route `/__editor/*` directly to single-writer `workspace-runner` (never `astro dev`)
     const targetBase = new URL(editorAction ? endpoint.runnerUrl : endpoint.astroUrl);
@@ -686,6 +705,7 @@ export function createPreviewProxy(
     return proxyHttpRequest(c, sessionId);
   };
 
+  const openSockets = new Set<{ sessionId: string; userId: string; socket: Duplex }>();
   const handleUpgrade = async (
     req: http.IncomingMessage,
     socket: Duplex,
@@ -729,9 +749,16 @@ export function createPreviewProxy(
       return;
     }
 
-    let astroUrl = session.astro_url;
+    // The only sockets here are the previews' live refresh connections, which reconnect by themselves:
+    // see isBackgroundCheck above.
+    let astroUrl: string;
     try {
-      const ep = await driver.ensureRunning(session);
+      const ep = await runningEndpoint(session);
+      if (!ep) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       astroUrl = ep.astroUrl;
     } catch (err) {
       ignore(err, 'preview upgrade: workspace not running', { sessionId }, 'debug');
@@ -739,8 +766,6 @@ export function createPreviewProxy(
       return;
     }
     if (socket.destroyed) return;
-
-    driver.touchSession?.(sessionId);
 
     const target = new URL(astroUrl);
     const proxyReq = http.request({
@@ -764,6 +789,9 @@ export function createPreviewProxy(
           '\r\n\r\n',
       );
       if (proxyHead.length) socket.write(proxyHead);
+      const open = { sessionId, userId: user.id, socket };
+      openSockets.add(open);
+      socket.on('close', () => openSockets.delete(open));
       proxySocket.pipe(socket);
       socket.pipe(proxySocket);
       proxySocket.on('error', () => socket.destroy());
@@ -785,5 +813,15 @@ export function createPreviewProxy(
     proxyReq.end();
   };
 
-  return { handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleUpgrade };
+  /** Access is checked when a socket is opened; closes those a user may no longer have. */
+  const closeInaccessibleSockets = (userId: string) => {
+    const user = db.getUserById(userId);
+    for (const open of openSockets) {
+      if (open.userId !== userId) continue;
+      const session = db.getSession(open.sessionId);
+      if (!user || !session || !canViewSession(session, user)) open.socket.destroy();
+    }
+  };
+
+  return { closeInaccessibleSockets, handleHttp, handleHttpForSession, handleServiceWorkerRewrite, handleUpgrade };
 }

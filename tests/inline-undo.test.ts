@@ -1,6 +1,6 @@
 /**
  * Inline (in-preview) undo/redo, driven through the real client bridge in Chromium against a real
- * `astro dev` with the halleyDevEdit integration (HMR off, as in the workspace runner).
+ * `astro dev` with the halleyDevEdit integration (live refresh on, as in the workspace runner).
  *
  * Each case is a behaviour that used to feel "not quite right": undo reporting success while the
  * page kept showing the edit, Ctrl+Z doing nothing, or a quick burst of Ctrl+Z failing.
@@ -212,13 +212,13 @@ export default {
   server: { host: '127.0.0.1', port: ${port} },
   // The fixture's node_modules is a symlink into the repo: allow Vite to serve files from there too
   // (otherwise it refuses the dev toolbar's script, whose source annotations the editor relies on)
-  vite: { server: { strictPort: true, hmr: false, fs: { allow: [${JSON.stringify(siteDir)}, ${JSON.stringify(REPO_ROOT)}] } } },
+  vite: { server: { strictPort: true, fs: { allow: [${JSON.stringify(siteDir)}, ${JSON.stringify(REPO_ROOT)}] } } },
 };
 `,
     );
     astro = spawn(process.execPath, [path.join(DEV_EDIT_PKG, 'node_modules/astro/astro.js'), 'dev'], {
       cwd: siteDir,
-      env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+      env: { ...process.env, NODE_ENV: 'development', ASTRO_TELEMETRY_DISABLED: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     astro.stdout?.on('data', (d) => (astroLog += String(d)));

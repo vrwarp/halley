@@ -1,6 +1,7 @@
 import type {
   EditorSessionDto,
   ElementContext,
+  LiveRefreshState,
   PostMessageFromPreview,
   PostMessageToPreview,
   PreviewMode,
@@ -70,6 +71,9 @@ function measureSafeAreaBottom(): number {
   return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
 }
 
+/** Longer than the page's own request for the change list may take (8 s in hot-client.ts). */
+const REFRESH_ANSWER_TIMEOUT_MS = 10_000;
+
 const TRANSIENT_PREVIEW_ERROR_RE =
   /transport was disconnected|Preview upstream temporarily unavailable|502 Bad Gateway|503 Service Temporarily Unavailable|504 Gateway Time-out/i;
 
@@ -94,6 +98,10 @@ export function usePreviewBridge({
   const currentRouteRef = useRef(currentRoute);
   currentRouteRef.current = currentRoute;
   const [previewSelectionActive, setPreviewSelectionActive] = useState(false);
+  /** Whether the page in the preview refreshes by itself; null until it said so. */
+  const [liveRefresh, setLiveRefresh] = useState<LiveRefreshState | null>(null);
+  const refreshSeqRef = useRef(0);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPreviewReloadAtRef = useRef(0);
   const lastNavigationAtRef = useRef(0);
   const pendingRouteRef = useRef<string | null>(null);
@@ -124,9 +132,17 @@ export function usePreviewBridge({
     }
   };
 
+  const clearRefreshTimer = () => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
       clearRecoveryTimer();
+      clearRefreshTimer();
       if (pendingRouteTimerRef.current) clearTimeout(pendingRouteTimerRef.current);
     };
   }, []);
@@ -191,6 +207,31 @@ export function usePreviewBridge({
       }
     }
     postToPreview({ type: 'halley:reload', force });
+  };
+
+  /**
+   * Makes sure the preview shows the latest version, without reloading a page that live refresh
+   * already brought up to date. If the page does not answer in time it is reloaded regardless.
+   */
+  const refreshPreview = () => {
+    let bridged = false;
+    try {
+      bridged = Boolean(iframeRef.current?.contentDocument?.getElementById('__halley-bridge-host'));
+    } catch (err) {
+      reportIgnored(err, 'preview frame cross-origin during refresh');
+    }
+    if (!bridged || pendingRouteRef.current !== null) {
+      reloadPreview(true);
+      return;
+    }
+    clearRefreshTimer();
+    refreshSeqRef.current += 1;
+    postToPreview({ type: 'halley:refresh', id: refreshSeqRef.current });
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      // not forced: the page may be slow, and someone may be typing in it
+      reloadPreview();
+    }, REFRESH_ANSWER_TIMEOUT_MS);
   };
 
   /**
@@ -371,6 +412,7 @@ export function usePreviewBridge({
       if (data.type === 'halley:ready') {
         reportRoute(data.route, pendingRouteRef.current !== null);
         clearRecoveryTimer();
+        clearRefreshTimer();
         recoveryAttemptsRef.current = 0;
         pendingRouteRef.current = null;
         if (pendingRouteTimerRef.current) {
@@ -399,6 +441,10 @@ export function usePreviewBridge({
             postToPreview({ type: 'halley:highlight', key: null });
           }, 1400);
         }
+      } else if (data.type === 'halley:refresh-current') {
+        if (data.id === refreshSeqRef.current) clearRefreshTimer();
+      } else if (data.type === 'halley:hot-status') {
+        setLiveRefresh(data.state);
       } else if (data.type === 'halley:navigate-request') {
         const frame = iframeRef.current;
         let target: URL | null = null;
@@ -456,8 +502,10 @@ export function usePreviewBridge({
     currentRouteRef,
     lastNavigationAtRef,
     previewSelectionActive,
+    liveRefresh,
     postToPreview,
     reloadPreview,
+    refreshPreview,
     handlePreviewLoad,
     navigatePreview,
     highlightInPreview,

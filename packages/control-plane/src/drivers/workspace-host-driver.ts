@@ -802,6 +802,24 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
     return p;
   }
 
+  async getRunningEndpoint(session: SessionRecord): Promise<WorkspaceEndpoint | null> {
+    const latest = this.db.getSession(session.id) ?? session;
+    if (!latest.runner_url || !latest.astro_url || !this.resolvedHostUrl) return null;
+    try {
+      const health = await this.getCachedSupervisorHealth(this.resolvedHostUrl);
+      if (!health.activeSessionIds?.includes(latest.id)) return null;
+    } catch (err) {
+      ignore(err, 'getRunningEndpoint: supervisor health unavailable', { sessionId: latest.id }, 'debug');
+      return null;
+    }
+    return {
+      runnerUrl: latest.runner_url,
+      astroUrl: latest.astro_url,
+      astroBase: latest.astro_base || '/',
+      baseSha: latest.base_sha,
+    };
+  }
+
   private async ensureRunningOnce(session: SessionRecord): Promise<WorkspaceEndpoint> {
     const latest = this.db.getSession(session.id) ?? session;
 

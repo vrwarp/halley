@@ -8,13 +8,14 @@ import {
   patchStaticSpan,
   resolveEditorRelFile,
   resolveRepoStylePresets,
+  sha256,
   writeSiteImage,
   type ElementMutation,
 } from '@halley/astro-dev-edit';
 import type { Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import sharp from 'sharp';
-import { ignore } from '../log.js';
+import { ignore, ignoreExpected, logger } from '../log.js';
 import type { RunnerContext } from '../runner-context.js';
 
 /** Max accepted `/__editor/upload-image` body; enforced on the raw stream before buffering. */
@@ -116,6 +117,34 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
       originalBase: astroStatus.originalBase || ctx.originalBase,
     };
   };
+  // Previews report when live refresh stops working for them, and keep asking every few seconds while
+  // it does. Several people can have the same draft open: one log line per reason, and "works again"
+  // only once nobody reports a problem any more.
+  const LIVE_REFRESH_RELOG_MS = 10 * 60_000;
+  const LIVE_REFRESH_QUIET_MS = 30_000;
+  const liveRefreshLogged = new Map<string, number>();
+  let liveRefreshDegradedAt = 0;
+  let liveRefreshRecovery: NodeJS.Timeout | null = null;
+  const noteLiveRefreshState = (state: string | null, rawReason: string | null): void => {
+    const now = Date.now();
+    if (state === 'degraded') {
+      const reason = rawReason && ['socket', 'silent', 'watcher', 'loop', 'client'].includes(rawReason) ? rawReason : 'unknown';
+      liveRefreshDegradedAt = now;
+      if (liveRefreshRecovery) clearTimeout(liveRefreshRecovery);
+      liveRefreshRecovery = null;
+      if (now - (liveRefreshLogged.get(reason) ?? -Infinity) < LIVE_REFRESH_RELOG_MS) return;
+      liveRefreshLogged.set(reason, now);
+      logger.warn('preview live refresh is not working; previews use the fallback', { code: 'PREVIEW_LIVE_REFRESH_DEGRADED', reason });
+    } else if (state === 'live' && liveRefreshLogged.size > 0 && !liveRefreshRecovery) {
+      // a preview says so once; another one may still be reporting a problem
+      liveRefreshRecovery = setTimeout(() => {
+        liveRefreshRecovery = null;
+        liveRefreshLogged.clear();
+        logger.info('preview live refresh works again', { code: 'PREVIEW_LIVE_REFRESH_RECOVERED' });
+      }, Math.max(0, liveRefreshDegradedAt + LIVE_REFRESH_QUIET_MS - now));
+      liveRefreshRecovery.unref();
+    }
+  };
   const uploadImageLimit = bodyLimit({
     maxSize: EDITOR_IMAGE_MAX_BYTES,
     onError: (c) => c.json({ error: `Image exceeds ${EDITOR_IMAGE_MAX_BYTES / 1024 / 1024} MB limit` }, 413),
@@ -178,6 +207,27 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
     if (c.req.method === 'GET' && pathname.endsWith('/__editor/images')) {
       const images = await listSiteImages(REPO_ROOT);
       return c.json({ images });
+    }
+    if (c.req.method === 'GET' && pathname.endsWith('/__editor/hot')) {
+      const url = new URL(c.req.url);
+      noteLiveRefreshState(url.searchParams.get('state'), url.searchParams.get('reason'));
+      const astroStatus = astroManager.getStatus();
+      if (!astroStatus.ready || !astroStatus.port) {
+        return c.json({ ok: false, astroState: astroStatus.state }, 503);
+      }
+      try {
+        const cleanBase = bases().previewBase.replace(/\/$/, '');
+        const since = url.searchParams.get('since');
+        const upstream = await fetch(
+          `http://127.0.0.1:${astroStatus.port}${cleanBase}/__editor/hot${since ? `?since=${encodeURIComponent(since)}` : ''}`,
+          { signal: ctx.clock.timeoutSignal(6_000) },
+        );
+        if (!upstream.ok) return c.json({ ok: false }, 502);
+        return c.json((await upstream.json()) as Record<string, unknown>);
+      } catch (err) {
+        ignoreExpected(err, 'editor: forward /__editor/hot to astro dev');
+        return c.json({ ok: false }, 502);
+      }
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/styles')) {
       const astroStatus = astroManager.getStatus();
@@ -302,6 +352,8 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
           newOuterHash: result.newOuterHash,
           newLoc: result.newLoc,
           newFileHash: result.newFileHash,
+          previousFileHash: sha256(result.beforeSource),
+          relFile,
           newContentHash: result.newContentHash,
           relocated: result.relocated,
           subtreeLocs: result.subtreeLocs,
@@ -376,6 +428,8 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
           newHash: result.newHash,
           newOuterHash: result.newOuterHash,
           newFileHash: result.newFileHash,
+          previousFileHash: sha256(result.beforeSource),
+          relFile,
           relocated: result.relocated,
           topLineDelta: result.topLineDelta,
           afterLine: result.afterLine,

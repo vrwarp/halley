@@ -418,6 +418,8 @@ export function EditorPage({
     previewSelectionActive,
     postToPreview,
     reloadPreview,
+    refreshPreview,
+    liveRefresh,
     handlePreviewLoad,
     navigatePreview: navigateBridge,
     highlightInPreview,
@@ -1148,7 +1150,7 @@ export function EditorPage({
             .slice(reloadedEntryCountRef.current)
             .some((e) => e.role === 'tool' && e.toolName && MUTATING_TOOLS.has(e.toolName));
         if (mutatedSinceReload) {
-          reloadPreview(true);
+          refreshPreview();
           hadMutatingToolRef.current = false;
           reloadedEntryCountRef.current = entries.length;
           earlyReloadCleanRef.current = true;
@@ -1173,7 +1175,7 @@ export function EditorPage({
           }
         }
         if (shouldReload) {
-          reloadPreview(true);
+          refreshPreview();
         }
       });
 
@@ -3152,6 +3154,7 @@ export function EditorPage({
               onNavigateRoute={navigatePreview}
               onOpenNewPage={openNewPageWizard}
               onReloadPreview={() => reloadPreview(true)}
+              liveRefreshOff={liveRefresh === 'degraded'}
               onChangeMode={setMode}
               onChangeViewport={setViewport}
               onVisibilityChanged={async () => {
