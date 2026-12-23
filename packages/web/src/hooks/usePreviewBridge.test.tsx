@@ -360,6 +360,36 @@ describe('usePreviewBridge refreshPreview', () => {
     expect(t.api().pageError).toBeNull();
   });
 
+  it('goes to the new address once more when the page being left reloads and cancels that (a rename)', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const root = `/p/${baseSession.id}/thecrossing.website`;
+    const replace = vi.fn();
+    const frame = t.api().iframeRef.current as unknown as Record<string, unknown>;
+    const loaded = (path: string) => {
+      const doc = document.implementation.createHTMLDocument('');
+      doc.body.textContent = 'some page';
+      frame.contentDocument = doc;
+      frame.contentWindow = { location: { href: `${window.location.origin}${root}${path}`, pathname: `${root}${path}`, reload: vi.fn(), replace }, postMessage: vi.fn() };
+      act(() => t.api().handlePreviewLoad());
+    };
+    loaded('/old');
+    act(() => void t.api().navigatePreview('/new'));
+    replace.mockClear();
+    act(() => void vi.advanceTimersByTime(8_000)); // a slow server
+    loaded('/old'); // its 404
+    expect(replace.mock.calls.map(([to]) => String(to))).toEqual([expect.stringMatching(/\/new\/?$/)]);
+    loaded('/old'); // once only: never a loop
+    expect(replace).toHaveBeenCalledTimes(1);
+
+    // a page that was reached is left alone, wherever it goes next
+    act(() => void t.api().navigatePreview('/new'));
+    loaded('/new/');
+    replace.mockClear();
+    loaded('/elsewhere');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it('calls a page broken only once it knows why, or after loading it a second time', async () => {
     vi.useFakeTimers();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ astroReady: true, astroState: 'ready' }));
@@ -401,6 +431,12 @@ describe('usePreviewBridge refreshPreview', () => {
       error: { route: '/', message: 'x is not defined', checking: false },
       reloaded: false,
     });
+    act(() => void t.api().navigatePreview('/'));
+    // the same restart cuts the page off again, now without a reason: still nothing wrong with the page
+    expect(await load('The service is no longer running')).toMatchObject({ error: { checking: true }, reloaded: true });
+    for (let i = 0; i < 2; i++) expect(await load(null)).toMatchObject({ error: { checking: true }, reloaded: true });
+    // ... but not for ever
+    expect(await load(null)).toEqual({ error: { route: '/', message: '', checking: false }, reloaded: false });
   });
 
   it('exposes whether live refresh works', () => {
