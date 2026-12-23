@@ -467,6 +467,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           },
         });
         journal.start().catch((err) => warnUnexpected('hot-journal: baseline scan failed', err));
+        server.httpServer?.once('listening', () => journal.serving());
 
         const onFsEvent = (kind: HotChangeKind) => (changedFile: string) => {
           lastFsEventAt.set(path.resolve(changedFile), Date.now());

@@ -110,6 +110,18 @@ export class HotJournal {
     return this.baseline;
   }
 
+  /**
+   * Call when the server starts to accept requests. Astro has written its data store by then, often
+   * before the watcher could report it, and every page is rendered from it: nothing to refresh for.
+   */
+  serving(): void {
+    try {
+      this.known.set(DATA_STORE, fsSync.statSync(path.join(this.root, DATA_STORE)).mtimeMs);
+    } catch (err) {
+      if (!isMissingPathError(err)) warnUnexpected(`hot-journal: failed to stat ${DATA_STORE}`, err);
+    }
+  }
+
   private rel(absFile: string): string {
     return path.relative(this.root, path.resolve(absFile)).split(path.sep).join('/');
   }

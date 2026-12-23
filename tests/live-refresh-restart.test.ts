@@ -6,7 +6,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, execFileAsync, signIn, startStack, type Browser, type HalleyStack } from './e2e-harness.js';
+import { chromium, execFileAsync, previewFrame, signIn, startStack, type Browser, type HalleyStack } from './e2e-harness.js';
+import { inspect, mark, marked } from './live-refresh-helpers.js';
 
 const COVER = '[data-testid="preview-error-cover"]';
 const STEPS = 25;
@@ -127,8 +128,14 @@ for (const load of Object.values(files)) {
     const logs = stack.logs.join('');
     expect(seen.filter((t) => /error/i.test(t))).toEqual([]);
     expect(logs).toMatch(/service (is no longer running|was stopped)/i); // the page really failed
-    // the page asks for its first scan of the files a little after it loaded
-    await page.waitForTimeout(12_000);
+    // The first scan for changes the watcher missed, which coming back to the tab asks for: this server
+    // has just started and nothing changed since, so the page must not reload under the person's hands
+    const frame = await previewFrame(page);
+    await expect.poll(async () => (await inspect(frame)).status, { timeout: 15_000 }).toEqual({ state: 'live' });
+    await mark(frame);
+    await frame.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(8_000);
+    expect(await marked(await previewFrame(page))).toBe(true);
     expect(stack.logs.join('')).not.toContain('PREVIEW_LIVE_REFRESH_DEGRADED');
     await ctx.close();
   }, 180_000);
