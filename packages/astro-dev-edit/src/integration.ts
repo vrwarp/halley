@@ -23,6 +23,7 @@ import {
   HotJournal,
   isIgnoredForRefresh,
   type HotChangeKind,
+  DATA_STORE,
 } from './hot-journal.js';
 
 export interface HalleyDevEditOptions {
@@ -459,7 +460,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
             server.ws.send({ type: 'custom', event: HOT_CHANGE_EVENT, data: { bootId: journal.bootId, ...change } });
           },
           replay: (kind, absFile) => {
-            console.warn(`[halley-dev-edit] file watcher missed a change; replaying it: ${kind} ${absFile}`);
+            if (!absFile.endsWith(DATA_STORE)) console.warn(`[halley-dev-edit] file watcher missed a change; replaying it: ${kind} ${absFile}`);
             // chokidar emits both forms; Vite and Astro listen to one or the other
             server.watcher.emit(kind, absFile);
             server.watcher.emit('all', kind, absFile);

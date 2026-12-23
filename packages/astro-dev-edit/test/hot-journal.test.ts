@@ -69,6 +69,16 @@ describe('HotJournal', () => {
     expect(journal.snapshot(0)).toMatchObject({ revision: 3, missedByWatcher: 3 });
   });
 
+  it('replays the data store Astro writes while starting, without blaming the watcher', async () => {
+    const { journal, replayed } = newJournal();
+    await journal.start();
+    await fs.mkdir(file('.astro'), { recursive: true });
+    await fs.writeFile(file('.astro/data-store.json'), '[]');
+    expect(await journal.reconcile()).toBe(1);
+    expect(replayed).toEqual([['add', '.astro/data-store.json']]);
+    expect(journal.snapshot(0)).toMatchObject({ revision: 1, missedByWatcher: 0 });
+  });
+
   it('does not count a change the watcher did report', async () => {
     const { journal, replayed } = newJournal();
     await journal.start();
