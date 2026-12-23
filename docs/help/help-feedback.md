@@ -75,7 +75,9 @@ The office and admins see a strip of pictures with a red ring where a button was
 them **Watch it** opens the whole replay (**Hide** closes it):
 
 - a slider with **‹** and **›** to go step by step, and the list of steps with their times (Help's
-  own steps shown in grey, as *In Help: …*);
+  own steps shown in grey, as *In Help: …*). When the site's preview loaded again, the list says why,
+  for example *The preview reloaded: a file of the site changed.*; *Halley does not know why* means
+  nothing in Halley asked for it. The developer's list gets the reason only, never a file's name;
 - *What they saw (rebuilt from Halley's state)*: the screen as Halley knew it at that step, drawn
   with Halley's own labels (the toolbar and its buttons, the list of drafts with its box and
   **New edit**, the chat with its box and Send, the preview and what it was doing), which buttons
