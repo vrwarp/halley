@@ -80,4 +80,6 @@ export interface ControlPlaneDeps {
   mailDriver?: MailDriver;
   /** How often email intake polls the runner transcript while a turn runs (tests shorten it). */
   emailTurnPollMs?: number;
+  /** How long a watched list must be quiet before its replies run together (tests: 0). */
+  emailListQuietMs?: number;
 }

@@ -1,7 +1,8 @@
 /**
- * Email intake. One rule decides whether the agent runs: the FIRST email in a thread starts a
- * session and runs; every later email in that thread waits behind a Review chip until someone who
- * can edit the session adds it. Unknown mail outside any thread waits on the staff held list.
+ * Email intake: a conversation with Halley by email. Code decides who may take part, the agent decides
+ * what to answer. A verified editor's first email starts a draft; whoever may edit that draft carries on
+ * by replying to Halley. Anyone else's email in the thread waits behind a Review chip until someone who
+ * can edit the draft adds it. Unknown mail outside any thread waits on the staff held list.
  *
  * Triggers: Microsoft Graph change notifications (webhook) wake the poller immediately; polling is
  * the fallback (every 60 s, or every 5 minutes while the webhook subscription is healthy). The
@@ -11,11 +12,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
+import type { TimerHandle } from '../clock.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import { canPublishSession, canSteerSession, type SessionRecord } from '../db.js';
+import { canChatSession, canPublishSession, canSteerSession, type SessionRecord } from '../db.js';
 import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
-import { READY_SNAPSHOT_MAX_AGE_MS } from '../publish-snapshots.js';
+import { draftContentKey, READY_SNAPSHOT_MAX_AGE_MS } from '../publish-snapshots.js';
 import { createSessionForUser, duplicateSessionForUser, removeSession } from '../session-factory.js';
 import {
   prepareAttachments,
@@ -28,10 +30,10 @@ import {
 import { generateSelfSignedCertificate, inspectCertificate } from './cert.js';
 import { cameThroughList, classify, isAutomated, listSenderVerified, type Verdict } from './classify.js';
 import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
-import { COURTESY, Mailer, cleanSubject, nothingToDoEmail, quoteDate, statusEmail, type Recipient } from './mailer.js';
+import { COURTESY, Mailer, cleanSubject, quoteDate, replyEmail, replySubject, skippedLines, type DraftCard, type QuotedEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody, tidyEmailText } from './split.js';
-import { formatEmailThread, isValidTimeZone, type ThreadItem } from './thread-format.js';
+import { formatEmailThread, isValidTimeZone, type ReplyByEmail, type ThreadItem } from './thread-format.js';
 import { analyzeSetupReport, parseSetupReport, type SetupCheck, type SetupReport } from './setup-report.js';
 import { EmailStore, type EmailEventKind, type EmailEventLevel, type EmailEventRow, type InboundEmailRow } from './store.js';
 
@@ -95,6 +97,12 @@ const READY_PICTURES_WAIT_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 /** Posts to one watched list that Halley runs per day; the rest are held. */
 const MAX_LIST_RUNS_PER_DAY = 40;
+/** Answers in one conversation in a day; more than that is two machines talking to each other. */
+const MAX_ANSWERS_PER_DAY = 50;
+/** Replies on a watched list run together once the list has been quiet this long … */
+const LIST_QUIET_MS = 5 * 60_000;
+/** … but the first of them never waits longer than this. */
+const LIST_MAX_WAIT_MS = 30 * 60_000;
 
 export interface EmailStatus {
   configured: boolean;
@@ -124,6 +132,25 @@ export interface CertInfo {
   daysLeft: number;
 }
 
+/** One email of a turn, as `runTurn` takes it. */
+interface TurnItem {
+  mail: ParsedMail;
+  ref: string;
+  forwardedBy?: string | null;
+  unverified?: boolean;
+  inboundId?: string;
+  listPost?: boolean;
+}
+
+/** What a draft holds right now, for its card. */
+interface DraftState {
+  /** Names its exact content; null while edits are not in a checkpoint. */
+  key: string | null;
+  contentKey: string | null;
+  changes: number;
+  pages: string[];
+}
+
 type HeldClaimOpts = { forUserId?: string | null; suggestAlias?: boolean };
 
 export class EmailService {
@@ -142,8 +169,11 @@ export class EmailService {
   private lastHousekeepingAt = 0;
   private webhookError: string | null = null;
   private inFlight = new Set<Promise<unknown>>();
-  /** Posts to a watched list run one at a time, in the order they arrived (a correction must not overtake). */
-  private listQueues = new Map<string, Promise<void>>();
+  /** Emails of one conversation (or one watched list) run one at a time, in the order they arrived. */
+  private queues = new Map<string, Promise<void>>();
+  /** Threads on a watched list waiting for a quiet moment. */
+  private listTimers = new Map<string, TimerHandle>();
+  private readonly listQuietMs: number;
   private readonly turnPollMs: number;
   /** The last 300 Graph/Entra calls (successes too), for the diagnostics bundle. */
   private graphCalls: DriverCallEvent[] = [];
@@ -152,9 +182,10 @@ export class EmailService {
 
   constructor(
     private ctx: ControlPlaneContext,
-    opts: { driver?: MailDriver | null; turnPollMs?: number } = {},
+    opts: { driver?: MailDriver | null; turnPollMs?: number; listQuietMs?: number } = {},
   ) {
     this.turnPollMs = opts.turnPollMs ?? 3_000;
+    this.listQuietMs = opts.listQuietMs ?? LIST_QUIET_MS;
     this.store = new EmailStore(ctx.db, ctx.randomUUID);
     this.injectedDriver = opts.driver ?? null;
     this.mailer = new Mailer({
@@ -378,10 +409,16 @@ export class EmailService {
     if (!this.stopped) return;
     this.stopped = false;
     // Resume deliveries interrupted by a restart
-    for (const row of this.store.listInbound({ status: ['session_created'], limit: 200 }).reverse()) {
-      if (row.list_address) this.queueListPost(row.id, row.list_address);
-      else if (row.session_id) this.track(this.deliverFirstEmail(row.id));
+    const listThreads = new Map<string, string>();
+    const conversations = new Set<string>();
+    for (const row of this.store.listInbound({ status: ['session_created', 'queued'], limit: 200 }).reverse()) {
+      if (!row.root_session_id) continue;
+      if (row.list_address) listThreads.set(row.root_session_id, row.list_address);
+      else if (row.status === 'queued') conversations.add(row.root_session_id);
+      else this.enqueue(this.queueKey(row.root_session_id), () => this.deliverFirstEmail(row.id));
     }
+    for (const [root, address] of listThreads) this.enqueue(address, () => this.deliverListPosts(root, address));
+    for (const root of conversations) this.enqueue(this.queueKey(root), () => this.deliverReplies(root));
     this.schedule(2_000);
   }
 
@@ -389,6 +426,9 @@ export class EmailService {
     this.stopped = true;
     this.ctx.clock.clearTimeout(this.timer);
     this.timer = null;
+    // Posts still waiting for a quiet moment stay stored and run after the next start
+    for (const t of this.listTimers.values()) this.ctx.clock.clearTimeout(t);
+    this.listTimers.clear();
   }
 
   private schedule(ms: number): void {
@@ -704,8 +744,24 @@ export class EmailService {
           return;
         }
       }
-      // One email per session: every later email in the thread, even from the owner, waits on the
-      // session's Review chip. No email goes out about it; the conversation continues in the web app.
+      // Someone who may tell Halley what to do on this draft, writing to Halley: the conversation goes on
+      const speaker = verdict.kind === 'user' && addressed === 'to' ? this.ctx.db.getUserById(verdict.userId) : null;
+      const today = new Date(this.ctx.clock.now()).toISOString().slice(0, 10);
+      const runaway = this.store.listAnswers(root).filter((a) => a.sent_at.startsWith(today)).length >= MAX_ANSWERS_PER_DAY;
+      if (runaway) trace.push(`already ${MAX_ANSWERS_PER_DAY} answers in this conversation today`);
+      if (newest && !newest.archived_at && speaker && canChatSession(newest, speaker) && !runaway) {
+        trace.push(`the conversation continues on draft ${newest.id.slice(0, 8)}`);
+        if (dry) {
+          await finish({ ...base, status: 'dry_run', root_session_id: root }, { move: false });
+          return;
+        }
+        this.recordThreadIds(mail, root);
+        this.store.touchThread(root);
+        await finish({ ...base, status: 'queued', root_session_id: root });
+        this.enqueue(this.queueKey(root), () => this.deliverReplies(root));
+        return;
+      }
+      // Anyone else's email in the thread waits on the draft's Review chip; no email goes out about it
       trace.push(`pending review on thread ${root.slice(0, 8)}`);
       if (dry) {
         await finish({ ...base, status: 'dry_run', root_session_id: root }, { move: false });
@@ -821,81 +877,141 @@ export class EmailService {
     this.store.setThreadList(root, list.address);
     this.recordThreadIds(mail, root);
     await finish({ ...base, status: 'session_created', session_id: sessionId, root_session_id: root });
-    this.queueListPost(row.id, list.address);
+    const threadRoot = root;
+    // The first post starts at once. Replies often come close together: they run as one, after a quiet moment
+    if (!found) this.enqueue(list.address, () => this.deliverListPosts(threadRoot, list.address));
+    else this.scheduleListPosts(threadRoot, list.address);
   }
 
-  private queueListPost(inboundId: string, address: string): void {
-    const next = (this.listQueues.get(address) ?? Promise.resolve())
-      .then(() => this.deliverListPost(inboundId))
-      .catch((err) => {
-        ignore(err, 'email: running a list post failed', { inboundId });
-        if (this.store.getInbound(inboundId)?.status !== 'session_created') return;
-        this.store.updateInbound(inboundId, { status: 'held', held_reason: `Could not start on it: ${err instanceof Error ? err.message : String(err)}` });
-      });
-    this.listQueues.set(address, next);
-    this.track(next.finally(() => {
-      if (this.listQueues.get(address) === next) this.listQueues.delete(address);
-    }));
+  /** Emails of a watched list's conversations all share one queue, the owner's private ones included. */
+  private queueKey(root: string): string {
+    return this.store.getThread(root)?.list_address ?? root;
   }
 
-  /** Runs one post on its thread's newest draft, and tells the person in charge when it matters. */
-  private async deliverListPost(inboundId: string): Promise<void> {
-    const row = this.store.getInbound(inboundId);
-    if (!row?.list_address || row.status !== 'session_created') return;
-    const mail = await this.readRaw(row);
-    if (!mail) return;
-    const list = this.settings().watchedLists.find((l) => l.address === row.list_address);
-    let threadRoot = row.root_session_id;
-    if (!threadRoot || !this.store.newestSessionInThread(threadRoot)) {
-      // An earlier post in the queue may have started the conversation's draft anew
-      const again = this.findThread(mail, []);
-      threadRoot = again && again !== 'ambiguous' && this.store.getThread(again)?.list_address === row.list_address ? again : null;
-    }
-    const newestId = threadRoot ? this.store.newestSessionInThread(threadRoot) : null;
-    let session = newestId ? this.ctx.db.getSession(newestId) : null;
-    if (!session || !threadRoot) {
-      // The draft went away (nothing to do, or discarded) while this post waited for its turn
-      const owner = list ? this.ctx.db.getUserById(list.ownerUserId) : null;
-      if (!owner) {
-        this.store.updateInbound(inboundId, { status: 'held', held_reason: `${row.list_address} is no longer watched`, session_id: null, root_session_id: null });
-        return;
+  private enqueue(key: string, run: () => Promise<void>): void {
+    const next = (this.queues.get(key) ?? Promise.resolve()).then(run).catch((err) => ignore(err, 'email: running an email failed', { key }));
+    this.queues.set(key, next);
+    this.track(
+      next.finally(() => {
+        if (this.queues.get(key) === next) this.queues.delete(key);
+      }),
+    );
+  }
+
+  private scheduleListPosts(root: string, address: string): void {
+    const oldest = this.store.listWaitingForTurn(root, 'session_created')[0];
+    const waited = oldest ? this.ctx.clock.now() - Date.parse(oldest.created_at) : 0;
+    const wait = Math.min(this.listQuietMs, Math.max(0, LIST_MAX_WAIT_MS - waited));
+    const go = () => {
+      this.listTimers.delete(root);
+      this.enqueue(address, () => this.deliverListPosts(root, address));
+    };
+    this.ctx.clock.clearTimeout(this.listTimers.get(root) ?? null);
+    if (wait <= 0) go();
+    else this.listTimers.set(root, this.ctx.clock.setTimeout(go, wait));
+  }
+
+  /** Runs the waiting posts of one conversation on its newest draft, and tells the person in charge when it matters. */
+  private async deliverListPosts(waitingRoot: string, address: string): Promise<void> {
+    const rows = this.store.listWaitingForTurn(waitingRoot, 'session_created').filter((r) => r.list_address === address);
+    if (!rows.length) return;
+    const holdAll = (reason: string) => {
+      for (const r of rows) this.store.updateInbound(r.id, { status: 'held', held_reason: reason });
+    };
+    try {
+      const mails: ParsedMail[] = [];
+      for (const r of rows) {
+        const mail = await this.readRaw(r);
+        if (mail) mails.push(mail);
       }
-      session = await createSessionForUser(this.ctx, owner, cleanSubject(mail.subject));
-      this.ctx.db.updateSession(session.id, { requested_by_email: owner.email, inbound_email_id: inboundId, email_thread_root: session.id });
-      this.store.setThreadList(session.id, row.list_address);
-      this.recordThreadIds(mail, session.id);
-    } else if (session.status === 'published' || session.status === 'merged') {
-      const owner = this.ctx.db.getUserById(session.owner_user_id);
-      if (!owner) {
-        this.store.updateInbound(inboundId, { status: 'held', held_reason: 'The owner of the published draft has no account any more' });
-        return;
+      if (mails.length !== rows.length) return holdAll('The stored copy of the message is missing');
+      const last = mails.at(-1)!;
+      const list = this.settings().watchedLists.find((l) => l.address === address);
+      let session = this.newestDraft(waitingRoot);
+      if (!session) {
+        // The draft went away (nothing to do, or discarded): an earlier post may have started it anew
+        const again = this.findThread(last, []);
+        if (again && again !== 'ambiguous' && this.store.getThread(again)?.list_address === address) session = this.newestDraft(again);
       }
-      const published = session;
-      session = await duplicateSessionForUser(this.ctx, published, owner, { title: `Follow-up: ${cleanSubject(published.title).replace(/^(Follow-up: )+/, '')}`, waitForHandoff: true });
-      this.ctx.db.updateSession(session.id, { requested_by_email: owner.email, email_thread_root: threadRoot });
-      this.ctx.broadcastToSession(published.id, { type: 'session_meta_updated' });
+      if (!session) {
+        const owner = list ? this.ctx.db.getUserById(list.ownerUserId) : null;
+        if (!owner) return holdAll(`${address} is no longer watched`);
+        session = await this.startThread(owner, last, rows[0]!.id);
+        this.store.setThreadList(session.id, address);
+      } else if (session.status === 'published' || session.status === 'merged') {
+        const owner = this.ctx.db.getUserById(session.owner_user_id);
+        if (!owner) return holdAll('The owner of the published draft has no account any more');
+        session = await this.startFollowUp(session, owner);
+      }
+      const root = session.email_thread_root ?? session.id;
+      for (const m of mails) this.recordThreadIds(m, root);
+      const items = rows.map((r, i) => ({ mail: mails[i]!, ref: r.id.slice(-12), inboundId: r.id, unverified: !r.authenticated, listPost: true }));
+      await this.converse(session, items, { list: { address, instructions: list?.instructions } });
+    } catch (err) {
+      const reason = `Could not start on it: ${err instanceof Error ? err.message : String(err)}`;
+      for (const r of rows) if (this.store.getInbound(r.id)?.status === 'session_created') this.store.updateInbound(r.id, { status: 'held', held_reason: reason });
+      throw err;
     }
-    session = this.ctx.db.getSession(session.id)!;
-    const root = session.email_thread_root ?? session.id;
-    this.store.touchThread(root);
-    // A draft that has run a post before stays, even when this one changes nothing
-    const fresh = !this.ctx.db
-      .prepared("SELECT 1 FROM inbound_emails WHERE session_id = ? AND id != ? AND status IN ('delivered', 'added', 'nothing_to_do') LIMIT 1")
-      .get(session.id, inboundId);
-    this.store.updateInbound(inboundId, { status: 'delivered', session_id: session.id, root_session_id: root });
-    const ref = inboundId.slice(-12);
-    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref, inboundId, unverified: !row.authenticated }], ref, {
-      watchedList: row.list_address,
-      listInstructions: list?.instructions,
+  }
+
+  /** Runs the next emails of a conversation (one turn for all that are waiting) and answers them. */
+  private async deliverReplies(waitingRoot: string): Promise<void> {
+    const rows = this.store.listWaitingForTurn(waitingRoot, 'queued');
+    if (!rows.length) return;
+    const root = waitingRoot;
+    try {
+      const last = rows.at(-1)!;
+      const speaker = last.user_id ? this.ctx.db.getUserById(last.user_id) : null;
+      const lastMail = await this.readRaw(last);
+      if (!speaker || !lastMail) throw new Error('the message or its sender is gone');
+      let session = this.newestDraft(root);
+      if (!session) session = await this.startThread(speaker, lastMail, last.id);
+      else if (session.status === 'published' || session.status === 'merged') session = await this.startFollowUp(session, speaker);
+      // Emails that never reached the agent because the workspace did not start: "try again" runs them
+      const draftId = session.id;
+      const kept = this.store.listPendingForThread(session.email_thread_root ?? session.id).filter((r) => r.session_id === draftId);
+      const items: TurnItem[] = [];
+      for (const r of [...kept, ...rows]) {
+        const mail = r.id === last.id ? lastMail : await this.readRaw(r);
+        if (mail) items.push({ mail, ref: r.id.slice(-12), inboundId: r.id, unverified: !r.authenticated, listPost: r.verdict === 'list' });
+      }
+      await this.converse(session, items, { speaker });
+    } catch (err) {
+      // Nothing is lost: a person finds them on the draft, or in the held mail
+      const draft = this.newestDraft(root);
+      for (const r of rows) {
+        if (this.store.getInbound(r.id)?.status !== 'queued') continue;
+        this.store.updateInbound(r.id, draft ? { status: 'pending_review' } : { status: 'held', held_reason: 'Could not start on it' });
+        this.store.appendTrace(r.id, `could not run: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      throw err;
+    }
+  }
+
+  private newestDraft(root: string): SessionRecord | null {
+    const id = this.store.newestSessionInThread(root);
+    return id ? this.ctx.db.getSession(id) : null;
+  }
+
+  /** A new draft that starts its own conversation. */
+  private async startThread(owner: UserDto, mail: ParsedMail, inboundId: string): Promise<SessionRecord> {
+    const session = await createSessionForUser(this.ctx, owner, cleanSubject(mail.subject));
+    this.ctx.db.updateSession(session.id, { requested_by_email: owner.email, inbound_email_id: inboundId, email_thread_root: session.id });
+    this.store.touchThread(session.id);
+    this.recordThreadIds(mail, session.id);
+    return this.ctx.db.getSession(session.id)!;
+  }
+
+  /** A follow-up of a published draft in the same conversation, from the live site. */
+  private async startFollowUp(published: SessionRecord, owner: UserDto): Promise<SessionRecord> {
+    const root = published.email_thread_root ?? published.id;
+    const session = await duplicateSessionForUser(this.ctx, published, owner, {
+      title: `Follow-up: ${cleanSubject(published.title).replace(/^(Follow-up: )+/, '')}`,
+      waitForHandoff: true,
     });
-    if (outcome.status === 'no_change' && outcome.nothingToDo && !skipped.length) {
-      const removed = fresh && !this.draftInUse(session) && (await this.removeEmptyDraft(session));
-      this.store.updateInbound(inboundId, { status: 'nothing_to_do', ...(removed ? { session_id: null, ...(root === session.id ? { root_session_id: null } : {}) } : {}) });
-      this.store.appendTrace(inboundId, `nothing to change on the website; no email sent${removed ? ', empty draft removed' : ''}`);
-      return;
-    }
-    // Only the draft's owner: never the list or the person who posted
-    await this.sendStatus(session, outcome, skipped, [], mail, row.list_address);
+    this.ctx.db.updateSession(session.id, { requested_by_email: owner.email, email_thread_root: root });
+    this.ctx.broadcastToSession(published.id, { type: 'session_meta_updated' });
+    return this.ctx.db.getSession(session.id)!;
   }
 
   /**
@@ -920,7 +1036,7 @@ export class EmailService {
       await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: 'Over the daily limit' });
       if (!dry) {
         await this.mailer
-          .send('status', { address: mail.from!.address, userId: user.id, name: user.name }, `[Halley: Couldn't run] ${cleanSubject(mail.subject)}`,
+          .send('status', { address: mail.from!.address, userId: user.id, name: user.name }, replySubject(mail.subject),
             `Couldn't run this request: you've started ${s.maxSessionsPerUserPerDay} sessions by email today. A staff editor can start it from the held list.`,
             { rootSessionId: null, sessionId: null, inReplyTo: mail.messageId, references: mail.references })
           .catch((err) => ignore(err, 'email: over-limit reply failed'));
@@ -955,7 +1071,7 @@ export class EmailService {
     await finish({ ...base, status: 'session_created', session_id: session.id, root_session_id: threadRoot });
     // Emails still waiting on the published session now show on this one (the thread's newest)
     if (followUp) this.ctx.broadcastToSession(followUp.followUpOf.id, { type: 'session_meta_updated' });
-    this.track(this.deliverFirstEmail(id));
+    this.enqueue(this.queueKey(threadRoot), () => this.deliverFirstEmail(id));
   }
 
   /**
@@ -1037,44 +1153,75 @@ export class EmailService {
     const mail = await this.readRaw(row);
     const sender = row.user_id ? this.ctx.db.getUserById(row.user_id) : null;
     if (!session || !mail || !sender) return;
-    this.store.updateInbound(inboundId, { status: 'delivered' });
-    const recipients = this.firstEmailRecipients(mail, sender);
-    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref: inboundId.slice(-12), inboundId }], inboundId.slice(-12), { mayCloseWithoutChange: true });
-    if (outcome.status === 'no_change' && outcome.nothingToDo && !skipped.length) {
-      if (await this.closeNothingToDo(session, outcome.summary, recipients[0]!, mail, inboundId)) return;
-    }
-    await this.sendStatus(session, outcome, skipped, recipients, mail);
+    await this.converse(session, [{ mail, ref: inboundId.slice(-12), inboundId }], { speaker: sender });
   }
 
   /**
-   * Halley found nothing to change for a thread's first email: tells the sender why and removes the
-   * empty draft. False (nothing sent) when the draft has to stay: someone has it open, or more emails
-   * of the thread wait in it. The caller then sends the usual status email.
+   * One exchange: the agent reads these emails and its words go back as a normal reply, with a card
+   * when there is a draft to look at. To `speaker` in their own conversation; for posts to a watched
+   * list, to the draft's owner in a private one.
    */
-  private async closeNothingToDo(session: SessionRecord, summary: string, sender: Recipient, mail: ParsedMail, inboundId: string): Promise<boolean> {
+  private async converse(session: SessionRecord, items: TurnItem[], who: { speaker?: UserDto; list?: { address: string; instructions?: string } }): Promise<void> {
     const root = session.email_thread_root ?? session.id;
-    // A follow-up's thread belongs to the published draft before it, which stays
-    const ownsThread = root === session.id;
-    const inUse = () => this.draftInUse(session);
-    if (!this.ctx.db.getSession(session.id) || inUse()) return false;
-    const { subject, body, html, quotedText } = nothingToDoEmail({ summary, title: cleanSubject(mail.subject), ...this.answered(mail) });
-    try {
-      const sent = await this.mailer.send('status', sender, subject, { text: body, html, quotedText }, {
-        rootSessionId: ownsThread ? null : root,
-        sessionId: session.id,
-        inReplyTo: mail.messageId,
-        references: [...mail.references],
-      });
-      if (!sent) return false;
-    } catch (err) {
-      ignore(err, 'email: nothing-to-do reply failed', { sessionId: session.id, to: sender.address });
-      return false;
+    const ids = items.map((i) => i.inboundId!);
+    // A draft that has run an email before stays, even when this one changes nothing
+    const fresh = !(this.ctx.db
+      .prepared("SELECT id FROM inbound_emails WHERE session_id = ? AND status IN ('delivered', 'added', 'nothing_to_do', 'no_reply')")
+      .all(session.id) as Array<{ id: string }>).some((r) => !ids.includes(r.id));
+    const removable = fresh && !this.ctx.db.prepared("SELECT 1 FROM inbound_emails WHERE session_id = ? AND status = 'claimed' LIMIT 1").get(session.id);
+    for (const id of ids) this.store.updateInbound(id, { status: 'delivered', session_id: session.id, root_session_id: root });
+    this.store.touchThread(root);
+
+    const mail = items.at(-1)!.mail;
+    const owner = this.ctx.db.getUserById(session.owner_user_id);
+    const people = who.speaker
+      ? this.firstEmailRecipients(mail, who.speaker)
+      : owner
+        ? [{ address: owner.email, name: owner.name, userId: owner.id }]
+        : [];
+    if (owner && !people.some((p) => p.userId === owner.id)) people.push({ address: owner.email, name: owner.name, userId: owner.id });
+    const to = people[0];
+    if (!to) return;
+    const mailbox = this.settings().mailbox.toLowerCase();
+    const othersOnEmail = Boolean(who.speaker) && [...mail.to, ...mail.cc].some((a) => a.address !== mailbox && a.address !== mail.from?.address);
+
+    // The very first words to Halley, with nobody else on the email, always get an answer
+    const firstContact = Boolean(who.speaker) && !othersOnEmail && !this.store.listAnswers(root).length && !this.store.isOutboundMessageId([...mail.inReplyTo, ...mail.references]);
+
+    const turn = await this.runTurn(session, items, items[0]!.ref, {
+      watchedList: who.list?.address,
+      listInstructions: who.list?.instructions,
+      replyByEmail: who.speaker ? { to: to.name || to.address, othersOnEmail, canPublish: canPublishSession(session, who.speaker) } : null,
+    });
+    const { skipped } = turn;
+    let { outcome } = turn;
+    if (firstContact && outcome.status === 'no_change' && outcome.noReply) {
+      outcome = { status: 'no_change', summary: outcome.summary || 'Thanks for your email. There was nothing to change on the website.', nothingToDo: true };
     }
-    if (inUse()) return true;
-    if (!(await this.removeEmptyDraft(session))) return true;
-    this.store.updateInbound(inboundId, { status: 'nothing_to_do', session_id: null, ...(ownsThread ? { root_session_id: null } : {}) });
-    this.store.appendTrace(inboundId, 'nothing to change on the website; told the sender and removed the empty draft');
-    return true;
+    const silent = outcome.status === 'no_change' && !skipped.length && (who.list ? outcome.nothingToDo || outcome.noReply : outcome.noReply);
+    const nothing = silent || (outcome.status === 'no_change' && !skipped.length && Boolean(outcome.nothingToDo));
+
+    if (!silent) {
+      const sent = await this.answer(session, outcome, skipped, people, who.speaker ? mail : null, {
+        // The draft is about to go: its conversation must not hold on to this email
+        ownThread: !(nothing && removable && root === session.id),
+        quote: mail,
+        listAddress: who.list?.address,
+      });
+      if (!sent) return;
+    }
+    if (!nothing) return;
+    const removed = removable && !this.draftInUse(session) && (await this.removeEmptyDraft(session));
+    const status = silent && !who.list ? 'no_reply' : 'nothing_to_do';
+    const why = who.list
+      ? 'nothing to change on the website; no email sent'
+      : silent
+        ? 'nothing needed an answer (thanks, or not meant for Halley); no email sent'
+        : 'nothing to change on the website; told the sender';
+    for (const id of ids) {
+      this.store.updateInbound(id, { status, ...(removed ? { session_id: null, ...(root === session.id ? { root_session_id: null } : {}) } : {}) });
+      this.store.appendTrace(id, `${why}${removed ? ', and removed the empty draft' : ''}`);
+    }
   }
 
   /** Someone has the draft open, or more emails of the thread it started wait in it. */
@@ -1095,16 +1242,13 @@ export class EmailService {
     }
   }
 
-  /** The email a reply answers: the sender's own words, and the whole of it to quote. */
-  private answered(mail: ParsedMail) {
+  /** An email to quote under the answer to it, the way mail apps do. */
+  private quoteOf(mail: ParsedMail): QuotedEmail {
     return {
-      request: { from: mail.from?.name || mail.from?.address || '', text: splitEmailBody(mail.text, { subject: mail.subject }).request },
-      quote: {
-        sent: mail.date ? quoteDate(mail.date, this.timeZone()) : null,
-        fromName: mail.from?.name || null,
-        fromAddress: mail.from?.address ?? null,
-        text: mail.text,
-      },
+      sent: mail.date ? quoteDate(mail.date, this.timeZone()) : null,
+      fromName: mail.from?.name || null,
+      fromAddress: mail.from?.address ?? null,
+      text: mail.text,
     };
   }
 
@@ -1129,9 +1273,9 @@ export class EmailService {
 
   private async runTurn(
     session: SessionRecord,
-    items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean; inboundId?: string }>,
+    items: TurnItem[],
     marker: string,
-    opts: { approvedBy?: string | null; mayCloseWithoutChange?: boolean; watchedList?: string | null; listInstructions?: string } = {},
+    opts: { approvedBy?: string | null; watchedList?: string | null; listInstructions?: string; replyByEmail?: ReplyByEmail | null } = {},
   ): Promise<{ outcome: TurnOutcome; skipped: SkippedFile[] }> {
     const skipped: SkippedFile[] = [];
     let submitted = false;
@@ -1149,8 +1293,9 @@ export class EmailService {
         const approver = it.forwardedBy ? it.forwardedBy.replace(/\s*<[^>]*>\s*$/, '') : null;
         threadItems.push({
           mail: it.mail,
-          role: opts.watchedList ? 'posted to the mailing list' : approver ? `outside sender, approved by ${approver}` : this.roleOf(it.mail.from?.address),
+          role: it.listPost ? 'posted to the mailing list' : approver ? `outside sender, approved by ${approver}` : this.roleOf(it.mail.from?.address),
           unverified: it.unverified,
+          listPost: it.listPost,
           staged: res.linked,
           droppedInline: prep.droppedInline,
         });
@@ -1158,7 +1303,7 @@ export class EmailService {
       // Has this session run an email turn before this one? If not, Halley's earlier replies quoted in
       // these emails came from another session and are not in this conversation.
       const earlierTurns = (this.ctx.db
-        .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE session_id = ? AND status IN ('delivered', 'added')")
+        .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE session_id = ? AND status IN ('delivered', 'added', 'nothing_to_do', 'no_reply')")
         .get(session.id) as { n: number }).n - items.length;
       const text = formatEmailThread(threadItems, {
         ref: marker,
@@ -1168,17 +1313,30 @@ export class EmailService {
         standingInstructions: [s.standingInstructions, opts.listInstructions].map((t) => t?.trim()).filter(Boolean).join('\n\n'),
         watchedList: opts.watchedList,
         halleyRepliesInConversation: earlierTurns > 0,
-        mayCloseWithoutChange: opts.mayCloseWithoutChange,
+        replyByEmail: opts.replyByEmail,
       });
       this.ctx.db.touchSessionActivity(session.id);
       submitted = true;
-      const outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
+      let outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
         text,
         attachments: staged,
         marker,
         pollMs: this.turnPollMs,
       });
       if (outcome.status === 'failed' && outcome.notDelivered) return { outcome: this.keepForRetry(session, items, outcome), skipped };
+      if (outcome.status === 'no_change' && outcome.claimedChange) {
+        // "Done!" with nothing done must not reach anyone: one more try, then say so plainly
+        const again = `${marker}x`;
+        outcome = await submitAndWait({ runnerFetch: this.ctx.runnerFetch, clock: this.ctx.clock }, ep.runnerUrl, {
+          text: `[Email check ref=${again}] Your reply says you changed the website, but no file in this draft changed, so nothing was emailed yet. Make the change now, or say why it can't be made. Then write the whole reply to the email again, ending with its mark as before.`,
+          attachments: [],
+          marker: again,
+          pollMs: this.turnPollMs,
+        });
+        if (outcome.status === 'no_change' && outcome.claimedChange) {
+          outcome = { status: 'no_change', summary: 'I tried to make this change, but nothing on the website changed. Please tell me again what you would like, or look at the draft in Halley.', showDraft: true };
+        }
+      }
       this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
       return { outcome, skipped };
     } catch (err) {
@@ -1214,7 +1372,7 @@ export class EmailService {
     return {
       ...outcome,
       notDelivered: true,
-      summary: `${outcome.summary}\n\nYour email was not lost: it is waiting in the draft. Open it in Halley and add it from **Review new emails** to run it again.`,
+      summary: `${outcome.summary}\n\nYour email was not lost. Reply "try again" and I'll start on it, or open the draft in Halley and add it from **Review new emails**.`,
     };
   }
 
@@ -1243,45 +1401,126 @@ export class EmailService {
     return out;
   }
 
-  private async sendStatus(session: SessionRecord, outcome: TurnOutcome, skipped: SkippedFile[], recipients: Recipient[], replyTo: ParsedMail | null, watchedList: string | null = null): Promise<void> {
-    const fresh = this.ctx.db.getSession(session.id) ?? session;
-    // Always the owner too
-    const owner = this.ctx.db.getUserById(fresh.owner_user_id);
-    const all = new Map<string, Recipient>();
-    for (const r of recipients) all.set(r.userId ?? r.address, r);
-    if (owner && !all.has(owner.id)) all.set(owner.id, { address: owner.email, name: owner.name, userId: owner.id });
-    const alsoOpen = outcome.status === 'ready' ? await this.alsoOpen(fresh) : [];
-    if (outcome.status === 'ready') {
-      // The publish window's before/after pictures, so they are there when the link is opened. A slow
-      // or failed capture never holds the email back for long: that window can take them itself.
-      this.ctx.readySnapshots.start(fresh.id);
-      await this.ctx.readySnapshots.waitFor(fresh.id, READY_PICTURES_WAIT_MS);
-    }
-    for (const r of all.values()) {
-      const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
-      const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
-      // Whoever can publish goes straight to the publish window: what changed, and the button
-      const canPublish = outcome.status === 'ready' && u !== null && canPublishSession(fresh, u);
-      const { subject, body, html, quotedText } = statusEmail({
-        outcome,
-        watchedList,
-        title: fresh.title,
-        link: this.link(fresh.id, canPublish ? '&publish=1' : ''),
-        linkLabel: canPublish ? 'Review and publish' : undefined,
-        skipped,
-        takeOverLink: takeOver,
-        alsoOpen,
-        ...(replyTo ? this.answered(replyTo) : {}),
+  /** What the draft holds now, or null when the workspace can't say. */
+  private async draftState(session: SessionRecord): Promise<DraftState | null> {
+    try {
+      const ep = await this.ctx.driver.ensureRunning(session);
+      const res = await this.ctx.runnerFetch(`${ep.runnerUrl}/internal/review?${new URLSearchParams({ baseRef: `origin/${session.base_branch}` })}`, {
+        signal: this.ctx.clock.timeoutSignal(20_000),
       });
-      await this.mailer
-        .send('status', r, subject, { text: body, html, quotedText }, {
-          rootSessionId: fresh.email_thread_root ?? fresh.id,
-          sessionId: fresh.id,
-          inReplyTo: replyTo?.messageId ?? null,
-          references: replyTo ? [...replyTo.references] : [],
-        })
-        .catch((err) => ignore(err, 'email: status reply failed', { sessionId: fresh.id, to: r.address }));
+      const meta = (await res.json()) as { cards?: Array<{ title?: string }>; treeSha?: string | null; baseSha?: string | null };
+      if (!res.ok || !Array.isArray(meta.cards)) return null;
+      const contentKey = draftContentKey(meta);
+      return {
+        key: contentKey ? `${session.id}:${contentKey}` : null,
+        contentKey,
+        changes: meta.cards.length,
+        pages: [...new Set(meta.cards.map((c) => c.title ?? '').filter(Boolean))],
+      };
+    } catch (err) {
+      ignore(err, 'email: reading the draft for its card failed', { sessionId: session.id });
+      return null;
     }
+  }
+
+  /**
+   * The card for this answer, or null. Code decides from the draft itself: always after a change, and
+   * whenever the draft differs from what the last card showed. The agent can only ask for one more.
+   */
+  private async cardFor(session: SessionRecord, outcome: TurnOutcome, canPublish: boolean): Promise<{ card: DraftCard; shownKey: string | null } | null> {
+    if (outcome.status === 'failed') return null;
+    const root = session.email_thread_root ?? session.id;
+    const changed = outcome.status === 'ready';
+    let state = await this.draftState(session);
+    // Right after a turn the checkpoint may still be on its way
+    for (let i = 0; i < 5 && changed && state?.changes && !state.key; i++) {
+      await this.ctx.clock.sleep(this.turnPollMs);
+      state = await this.draftState(session);
+    }
+    const holdsChanges = state ? state.changes > 0 : changed || Boolean(outcome.showDraft);
+    if (!holdsChanges) {
+      if (!outcome.showDraft) return null;
+      // Nothing waiting here, but this conversation has something live to point at
+      const live = this.ctx.db
+        .prepared("SELECT id, title, merged_at FROM editor_sessions WHERE email_thread_root = ? AND status IN ('published', 'merged') ORDER BY created_at DESC LIMIT 1")
+        .get(root) as { id: string; title: string; merged_at: string | null } | undefined;
+      if (!live) return null;
+      const since = live.merged_at ? new Intl.DateTimeFormat('en-US', { timeZone: this.timeZone(), weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(live.merged_at)) : null;
+      return { card: { kind: 'live', title: live.title, detail: since ? `Published ${since}` : 'Published', link: this.link(live.id) }, shownKey: null };
+    }
+    const isNew = Boolean(state?.key) && state!.key !== this.store.getThread(root)?.shown_card;
+    if (!changed && !isNew && !outcome.showDraft) return null;
+
+    let picture: DraftCard['picture'] = null;
+    if (state?.contentKey) {
+      // Also the publish window's before/after pictures, so they are there when the link is opened. A
+      // slow or failed capture never holds the email back for long: that window can take them itself.
+      this.ctx.readySnapshots.start(session.id);
+      await this.ctx.readySnapshots.waitFor(session.id, READY_PICTURES_WAIT_MS);
+      try {
+        const data = await this.ctx.readySnapshots.changePicture(session.id, state.contentKey);
+        if (data) picture = { contentId: `change.${session.id.slice(0, 8)}@halley`, contentType: 'image/jpeg', data };
+      } catch (err) {
+        ignore(err, 'email: drawing the picture for the card failed', { sessionId: session.id });
+      }
+    }
+    const pages = state?.pages ?? [];
+    const more = pages.length - 2;
+    const detail = pages.length ? `Changes: ${pages.slice(0, 2).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'Changes ready to check';
+    return { card: { kind: 'draft', title: session.title, detail, link: this.link(session.id, canPublish ? '&publish=1' : ''), canPublish, picture }, shownKey: state?.key ?? null };
+  }
+
+  /**
+   * Halley's answer: one email to the first person, with a Cc for the others. As a reply to `replyTo`,
+   * or without it (a watched list, a scheduled follow-up) in Halley's own conversation with them.
+   */
+  private async answer(
+    session: SessionRecord,
+    outcome: TurnOutcome,
+    skipped: SkippedFile[],
+    people: Recipient[],
+    replyTo: ParsedMail | null,
+    opts: { ownThread?: boolean; quote?: ParsedMail | null; listAddress?: string | null } = {},
+  ): Promise<boolean> {
+    const fresh = this.ctx.db.getSession(session.id) ?? session;
+    const root = fresh.email_thread_root ?? fresh.id;
+    // The button opens the publish window (allowed or not is checked again there)
+    const canPublish = people.some((p) => {
+      const u = p.userId ? this.ctx.db.getUserById(p.userId) : null;
+      return u !== null && canPublishSession(fresh, u);
+    });
+    const shown = await this.cardFor(fresh, outcome, canPublish);
+    const notes = [
+      ...(opts.listAddress ? [`About a message to ${opts.listAddress}. Only you got this email, not the list.`] : []),
+      ...skippedLines(skipped),
+      ...(outcome.status === 'ready' ? await this.alsoOpen(fresh) : []).map((a) => `Also open: ${a}`),
+    ];
+    const words = outcome.status === 'failed' ? `${outcome.notDelivered ? "I couldn't start on this." : "I couldn't finish this."} ${outcome.summary}` : outcome.summary.trim() || (shown ? 'Here is the draft.' : 'Done.');
+    const body = replyEmail({
+      words,
+      card: shown?.card,
+      notes,
+      link: !shown && (outcome.status === 'failed' || skipped.length) ? { label: 'Open the draft in Halley', url: this.link(fresh.id) } : null,
+      quote: opts.quote ? this.quoteOf(opts.quote) : null,
+    });
+    // Never in the list's own conversation: a hasty "reply all" there would reach everyone
+    const earlier = replyTo ? [] : this.store.listAnswers(root);
+    const subject = replyTo ? replySubject(replyTo.subject) : earlier.length ? replySubject(earlier[0]!.subject) : `Website update: ${cleanSubject(fresh.title)}`;
+    const [to, ...cc] = people;
+    try {
+      const sent = await this.mailer.send('status', to!, subject, { ...body, cc }, {
+        rootSessionId: opts.ownThread === false ? null : root,
+        sessionId: fresh.id,
+        inReplyTo: replyTo ? replyTo.messageId : (earlier.at(-1)?.message_id ?? null),
+        references: replyTo ? [...replyTo.references] : earlier.map((e) => e.message_id),
+      });
+      if (!sent) return false;
+    } catch (err) {
+      ignore(err, 'email: answering failed', { sessionId: fresh.id, to: to!.address });
+      return false;
+    }
+    if (shown?.shownKey) this.store.setShownCard(root, shown.shownKey);
+    return true;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -1545,6 +1784,11 @@ export class EmailService {
           target = this.ctx.db.getSession(target.id)!;
         }
         this.ctx.db.prepared("UPDATE scheduled_followups SET result_session_id = ? WHERE id = ?").run(target.id, f.id);
+        // So a reply to Halley's email about it joins this draft
+        if (!target.email_thread_root) {
+          this.ctx.db.updateSession(target.id, { email_thread_root: target.id });
+          target = this.ctx.db.getSession(target.id)!;
+        }
         const marker = `f${f.id.slice(0, 8)}`;
         this.track(
           (async () => {
@@ -1562,7 +1806,10 @@ export class EmailService {
             }
             this.ctx.db.prepared('UPDATE scheduled_followups SET status = ? WHERE id = ?').run(outcome.status === 'failed' ? 'failed' : 'done', f.id);
             if (this.driver() && this.settings().mode === 'on') {
-              await this.sendStatus(target, outcome, [], [{ address: by.email, name: by.name, userId: by.id }], null);
+              const owner = this.ctx.db.getUserById(target.owner_user_id);
+              const people: Recipient[] = [{ address: by.email, name: by.name, userId: by.id }];
+              if (owner && owner.id !== by.id) people.push({ address: owner.email, name: owner.name, userId: owner.id });
+              await this.answer(target, outcome, [], people, null);
             }
             this.ctx.broadcastToSession(src.id, { type: 'session_meta_updated' });
           })(),

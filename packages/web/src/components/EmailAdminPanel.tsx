@@ -102,7 +102,7 @@ export function EmailAdminPanel({ users, onOpenSession, onUsersChanged }: { user
         <div>
           <h2 className="text-base font-semibold text-stone-900">Email requests</h2>
           <p className="mt-1 text-xs text-stone-500">
-            Staff email {status?.settings.mailbox || 'the Halley mailbox'}; the first email in a thread starts a draft, later emails wait for review. Email can never publish.
+            Staff email {status?.settings.mailbox || 'the Halley mailbox'}; Halley answers by email, and replying to it keeps the conversation going. Email can never publish.
           </p>
         </div>
         {status && status.mode !== 'on' && (

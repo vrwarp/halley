@@ -68,7 +68,7 @@ describe('a mailing list Halley watches', () => {
     expect(prompt).toContain('<list_post from="Kelvin (kelvin@gmail.com)" role="posted to the mailing list"');
     expect(prompt).toContain('Remove past events.');
     expect(prompt).toContain(`mailing list ${LIST}`);
-    expect(prompt).not.toMatch(/<request|<if_nothing_to_do>/);
+    expect(prompt).not.toMatch(/<request from|<reply_by_email>/);
 
     // A correction, then thanks: no Review chip, and no email when nothing changes
     await deliver('inbox', reply('w2', 'w1', 'Potluck moved to 6pm', {}, UNVERIFIED));
@@ -81,8 +81,13 @@ describe('a mailing list Halley watches', () => {
     expect(rows().map((r) => r.status)).toEqual(['delivered', 'delivered', 'nothing_to_do']);
     const sent = await mail.sent();
     expect(sent.flatMap((m) => [...m.to, ...m.cc].map((a) => a.address))).toEqual(['office@church.org', 'office@church.org']);
-    expect(sent[0]!.text).toContain(`About a post to ${LIST}`);
+    expect(sent[0]!.text).toContain(`About a message to ${LIST}. Only you got this email, not the list.`);
     expect(sent[0]!.text).toContain('&publish=1');
+    // Halley's own conversation with that person: a hasty reply-all can't reach the list
+    expect(sent.map((m) => m.subject)).toEqual(['Website update: [Church] Weekly Updates', 'Re: Website update: [Church] Weekly Updates']);
+    expect(sent[0]!.inReplyTo).toEqual([]);
+    expect(sent[1]!.inReplyTo).toEqual([sent[0]!.messageId]);
+    expect(sent.flatMap((m) => m.references).some((r) => r.includes('mail.gmail.com'))).toBe(false);
 
     // After publishing, a correction becomes a follow-up draft of the same owner
     cp.db.updateSession(draft!.id, { status: 'published' });
@@ -95,6 +100,31 @@ describe('a mailing list Halley watches', () => {
 
     const history = await cp.app.request(`/api/sessions/${draft!.id}/request-history`, { headers: { cookie: users.office.cookie } });
     expect(((await history.json()) as { provenance: string }).provenance).toContain(`From posts to ${LIST} by Kelvin, Kelvin (sender not verified)`);
+  });
+
+  it('takes instructions from the person in charge by reply, and runs replies that come close together as one', async () => {
+    const { cp, mail, runner, deliver, run, rows } = await watched();
+    await deliver('inbox', post('q1', 'Potluck on Sunday at 5pm'));
+    await run();
+    const [note] = await mail.sent();
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: `Re: ${note!.subject}`, 'Message-ID': '<own1@church.org>', 'In-Reply-To': note!.messageId!, References: note!.messageId!, ...internal }, 'Leave the potluck off'));
+    await run();
+    expect(runner.prompts[1]!.text).toContain('<request from="office@church.org"');
+    expect(runner.prompts[1]!.text).toContain('<reply_by_email>');
+    expect(cp.db.listSessions()).toHaveLength(1);
+    expect((await mail.sent()).at(-1)).toMatchObject({ subject: 'Re: Website update: [Church] Weekly Updates', inReplyTo: ['<own1@church.org>'] });
+
+    (cp.email as unknown as { listQuietMs: number }).listQuietMs = 150;
+    await deliver('inbox', reply('q2', 'q1', 'Now 6pm'));
+    await deliver('inbox', reply('q3', 'q2', 'Sorry, 7pm'));
+    await run();
+    expect(runner.prompts).toHaveLength(2); // still waiting for a quiet moment
+    await new Promise((r) => setTimeout(r, 250));
+    await cp.email.idle();
+    expect(runner.prompts).toHaveLength(3);
+    expect(runner.prompts[2]!.text).toMatch(/Now 6pm[\s\S]*Sorry, 7pm/);
+    expect(rows().map((r) => r.status)).toEqual(Array(4).fill('delivered'));
+    expect((await mail.sent()).length).toBe(3);
   });
 
   it('leaves nothing behind when a conversation is not about the website, and picks up a later reply', async () => {

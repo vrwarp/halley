@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEmailForDisplay, splitNothingToDo } from './email-text.js';
+import { cleanEmailForDisplay, splitReplyMarks } from './email-text.js';
 
 describe('cleanEmailForDisplay (emails stored before the clean-up)', () => {
   it('drops quote marks, rejoins wrapped lines and link brackets', () => {
@@ -21,11 +21,16 @@ describe('cleanEmailForDisplay (emails stored before the clean-up)', () => {
   });
 });
 
-describe('splitNothingToDo', () => {
-  it('takes the mark off only when it is the last line', () => {
-    expect(splitNothingToDo('Already done.\n\n[[nothing-to-do]]\n')).toEqual({ text: 'Already done.', nothingToDo: true });
-    expect(splitNothingToDo('Already done.\n`[[nothing-to-do]]`')).toEqual({ text: 'Already done.', nothingToDo: true });
-    expect(splitNothingToDo('I did not write [[nothing-to-do]]').nothingToDo).toBe(false);
-    expect(splitNothingToDo('[[nothing-to-do]]\nWhich page?').nothingToDo).toBe(false);
+describe('splitReplyMarks', () => {
+  const split = (t: string) => {
+    const r = splitReplyMarks(t);
+    return [r.text, [...r.marks].sort()];
+  };
+  it('takes known marks off the end only', () => {
+    expect(split('Already done.\n\n[[nothing-to-do]]\n')).toEqual(['Already done.', ['nothingToDo']]);
+    expect(split('Here it is.\n[[show-draft]]\n`[[nothing-to-do]]`')).toEqual(['Here it is.', ['nothingToDo', 'showDraft']]);
+    expect(split('Here it is.\n[[show-draft]] [[nothing-to-do]]')).toEqual(['Here it is.', ['nothingToDo', 'showDraft']]);
+    expect(split('[[no-reply]]')).toEqual(['', ['noReply']]);
+    for (const t of ['I did not write [[changed]]', '[[changed]]\nWhich page?', 'x\n[[other]]']) expect(split(t)).toEqual([t, []]);
   });
 });

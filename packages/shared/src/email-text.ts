@@ -92,14 +92,36 @@ export function cleanEmailForDisplay(text: string): string {
 }
 
 /**
- * The agent ends its reply with this line when an email needs no change to the website. The control
- * plane then closes the request (a short email to the sender, no draft); people never see the mark.
+ * The agent ends its reply to an email with one of these on a line of its own, so the control plane
+ * knows what the reply is without guessing from its words. People never see them.
  */
-export const NOTHING_TO_DO_MARK = '[[nothing-to-do]]';
-const NOTHING_TO_DO_LAST_LINE = /(?:^|\n)[ \t]*[`*]*\[\[nothing-to-do\]\][`*]*\s*$/i;
+export const REPLY_MARKS = {
+  /** It changed the website in this turn. */
+  changed: '[[changed]]',
+  /** It needs an answer before going on. */
+  question: '[[question]]',
+  /** No change was needed. A new email's empty draft is then removed. */
+  nothingToDo: '[[nothing-to-do]]',
+  /** The email was not meant for it, or needs no answer: nothing is sent. */
+  noReply: '[[no-reply]]',
+  /** Beside another mark: put the draft's card in the email although nothing changed. */
+  showDraft: '[[show-draft]]',
+} as const;
+export type ReplyMark = keyof typeof REPLY_MARKS;
 
-/** Splits the mark off a reply. Only a last line of its own counts. */
-export function splitNothingToDo(reply: string): { text: string; nothingToDo: boolean } {
-  const text = reply.replace(NOTHING_TO_DO_LAST_LINE, '');
-  return text === reply ? { text: reply, nothingToDo: false } : { text: text.trimEnd(), nothingToDo: true };
+const MARK_BY_TEXT = new Map(Object.entries(REPLY_MARKS).map(([k, v]) => [v as string, k as ReplyMark]));
+const LAST_LINE_MARKS = /(?:^|\n)[ \t]*((?:[`*]*\[\[[a-z-]+\]\][`*]*[ \t]*)+)\s*$/i;
+
+/** Splits the marks off the end of a reply. Only known marks, on last lines of their own, count. */
+export function splitReplyMarks(reply: string): { text: string; marks: Set<ReplyMark> } {
+  const marks = new Set<ReplyMark>();
+  let text = reply;
+  for (;;) {
+    const m = LAST_LINE_MARKS.exec(text);
+    const found = (m?.[1]!.toLowerCase().match(/\[\[[a-z-]+\]\]/g) ?? []).map((t) => MARK_BY_TEXT.get(t));
+    if (!m || found.some((k) => !k)) break;
+    for (const k of found) marks.add(k!);
+    text = text.slice(0, m.index).trimEnd();
+  }
+  return { text: marks.size ? text : reply, marks };
 }

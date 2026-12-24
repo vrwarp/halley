@@ -1,4 +1,4 @@
-import { cleanEmailForDisplay, friendlyElementKind, splitNothingToDo } from '@halley/shared';
+import { cleanEmailForDisplay, friendlyElementKind, splitReplyMarks } from '@halley/shared';
 import { ArrowUpRight, ExternalLink } from 'lucide-react';
 import React, { memo } from 'react';
 
@@ -200,7 +200,7 @@ export const ChatMessageContent = memo(function ChatMessageContent({
   knownRoutes?: Set<string>;
   astroBase?: string;
 }) {
-  const lines = splitNothingToDo(text).text.split('\n');
+  const lines = splitReplyMarks(text).text.split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
 
@@ -399,7 +399,7 @@ export function parseUserMessageDisplay(raw: string): {
 const SCHEDULED_RE = /^\[Scheduled ref=[^\]]*\] Scheduled by (.+?) for [^\n]*? UTC on "[^\n]*":\n/;
 
 const EMAIL_THREAD_RE =
-  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>(?:\s*<(if_nothing_to_do|watched_list)>[\s\S]*?<\/\2>)?/;
+  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>(?:\s*<(if_nothing_to_do|watched_list|reply_by_email)>[\s\S]*?<\/\2>)*/;
 const EMAIL_REQUEST_RE = /<(?:request|list_post)\b([^>]*)>\n?([\s\S]*?)\n?<\/(?:request|list_post)>/g;
 const NO_TEXT = '(no text of their own)';
 

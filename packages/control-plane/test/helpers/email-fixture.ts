@@ -30,7 +30,13 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
   /** Runner endpoints in the order they were called (to check what reached the agent before a prompt). */
   const calls: string[] = [];
   /** Set `noChange` to make the agent answer this and change nothing. */
-  const agent: { noChange: string | null } = { noChange: null };
+  const agent: {
+    noChange: string | null;
+    /** Answers for the next turns, in order: what it says, and whether it changes the website. */
+    script: Array<{ says: string; changes?: boolean }>;
+    /** The workspace can say what the draft holds (cards, and the content's hash). */
+    review: { cards: string[] } | null;
+  } = { noChange: null, script: [], review: null };
   const entries: Array<{ id: string; kind: string; role: string; text: string }> = [];
   let head = 1;
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -49,8 +55,9 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
       const body = JSON.parse(String(init?.body)) as { text: string; attachments: unknown[] };
       prompts.push(body);
       entries.push({ id: `u${entries.length}`, kind: 'user', role: 'user', text: body.text });
-      if (agent.noChange === null) head++;
-      entries.push({ id: `a${entries.length}`, kind: 'assistant', role: 'assistant', text: agent.noChange ?? 'Updated the Events page: brunch at 10:30.' });
+      const next = agent.script.shift() ?? (agent.noChange === null ? { says: 'Updated the Events page: brunch at 10:30.', changes: true } : { says: agent.noChange });
+      if (next.changes) head++;
+      entries.push({ id: `a${entries.length}`, kind: 'assistant', role: 'assistant', text: next.says });
       return Response.json({ ok: true });
     }
     if (p === '/internal/transcript') {
@@ -58,6 +65,9 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
     }
     if (p === '/internal/git/changes') {
       return Response.json({ changes: [{ path: 'src/pages/events.astro', diff: '+<a href="https://give.example.org/x">Give</a>' }], headSha: `h${head}` });
+    }
+    if (p === '/internal/review' && agent.review) {
+      return Response.json({ cards: agent.review.cards.map((title) => ({ title })), treeSha: `t${head}`, baseSha: 'b1', targetRoutes: [] });
     }
     return Response.json({ ok: true });
   };
@@ -110,7 +120,7 @@ export async function setup(extraFetch?: (url: string, init?: RequestInit) => Pr
     devLoginEnabled: true,
   };
   const driver = mockDriver();
-  const cp = createControlPlane(cfg, driver, undefined, { fetch: runner.fetchImpl as typeof fetch, mailDriver: mail, emailTurnPollMs: 5 });
+  const cp = createControlPlane(cfg, driver, undefined, { fetch: runner.fetchImpl as typeof fetch, mailDriver: mail, emailTurnPollMs: 5, emailListQuietMs: 0 });
   cleanups.push(async () => {
     cp.dispose();
     cp.db.close();

@@ -274,6 +274,23 @@ export class PublishSnapshotService {
     return manifest.pages[viewport].find((p) => p.route === route) ?? null;
   }
 
+  /** One small picture of the change, for an email: from the first page that looks different (max 3 tried). */
+  async changePicture(sessionId: string, contentKey: string): Promise<Buffer | null> {
+    const manifest = await this.load(sessionId);
+    if (!manifest || manifest.contentKey !== contentKey) return null;
+    const dataUrl = async (url: string | null | undefined): Promise<string | null> => {
+      const file = url ? await this.readFile(sessionId, url.split('/').pop()!.split('?')[0]!) : null;
+      return file ? `data:${file.contentType};base64,${file.bytes.toString('base64')}` : null;
+    };
+    for (const page of manifest.pages.desktop.slice(0, 3)) {
+      const draft = await dataUrl(page.shots?.desktop?.draftScreenshotDataUrl);
+      if (!draft) continue;
+      const picture = await this.deps.screenshotService.renderChangePicture(await dataUrl(page.shots?.desktop?.liveScreenshotDataUrl), draft);
+      if (picture) return picture;
+    }
+    return null;
+  }
+
   /** Deletes snapshots captured longer ago than `maxAgeMs`. */
   async sweep(maxAgeMs: number): Promise<void> {
     let names: string[];

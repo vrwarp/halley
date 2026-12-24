@@ -7,21 +7,21 @@ const first = (extra: Record<string, string> = {}, body = 'Here is the final run
   eml({ From: 'Linda Office <office@church.org>', To: 'halley@church.org', Cc: 'pastor@church.org', Subject: 'Sunday Worship', 'Message-ID': '<m1@church.org>', ...internal, ...extra }, body);
 
 describe('an email that needs no change to the website', () => {
-  it('tells only the sender why, removes the empty draft, and starts a new one on a reply', async () => {
+  it('says why, with no card, removes the empty draft, and starts a new one on a reply', async () => {
     const { cp, mail, runner, deliver, run } = await setup();
     runner.agent.noChange = MARKED;
     await deliver('inbox', first());
     await run();
 
-    expect(runner.prompts[0]!.text).toContain('<if_nothing_to_do>');
+    expect(runner.prompts[0]!.text).toContain('<reply_by_email>');
     expect(cp.db.listSessions()).toHaveLength(0);
     const sent = await mail.sent();
     expect(sent.map((m) => m.to[0]!.address)).toEqual(['office@church.org']);
     const note = sent[0]!;
-    expect(note.subject).toBe('[Halley: Nothing to do] Sunday Worship');
-    expect(note.text).toContain('There was nothing to change on the website.');
+    expect(note.subject).toBe('Re: Sunday Worship');
+    expect(note.text).toMatch(/^The 12\/27 message is already on the Sermons page\./);
     expect(note.text).toContain("If you send the Spotify playlist, I'll swap it in.");
-    expect(note.text + note.html).not.toMatch(/nothing-to-do\]|Open in Halley|\?session=|Take over/);
+    expect(note.text + note.html).not.toMatch(/nothing-to-do\]|\?session=|Not live yet/);
     const row = cp.email.store.listInbound({ limit: 5 })[0]!;
     expect(row).toMatchObject({ status: 'nothing_to_do', session_id: null, root_session_id: null });
 
@@ -51,17 +51,17 @@ describe('an email that needs no change to the website', () => {
   });
 
   it.each([
-    ['the agent did not say so', REPLY, []],
-    ['an attachment could not be used', MARKED, [{ name: 'songs.doc', type: 'application/msword', data: Buffer.from('x') }]],
-  ])('keeps the draft and the usual email when %s', async (_name, reply, attachments) => {
+    ['the agent did not say so', REPLY, false, []],
+    ['an attachment could not be used', MARKED, true, [{ name: 'songs.doc', type: 'application/msword', data: Buffer.from('x') }]],
+  ])('keeps the draft when %s', async (_name, reply, link, attachments) => {
     const { cp, mail, runner, deliver, run } = await setup();
     runner.agent.noChange = reply;
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Songs', 'Message-ID': '<k1@church.org>', ...internal }, 'See attached', attachments));
     await run();
     expect(cp.db.listSessions()).toHaveLength(1);
     const [note] = await mail.sent();
-    expect(note!.subject).toBe('[Halley: No change] Songs');
-    expect(note!.text).toContain('Open in Halley: ');
+    expect(note!.subject).toBe('Re: Songs');
+    expect(note!.text.includes('Open the draft in Halley: ')).toBe(link);
     expect(note!.text).not.toContain('publish=1');
     expect(note!.text).not.toContain('nothing-to-do');
   });
@@ -76,7 +76,7 @@ describe('an email that needs no change to the website', () => {
     await run();
     get.get = original;
     expect(cp.db.listSessions()).toHaveLength(1);
-    expect((await mail.sent())[0]!.subject).toBe('[Halley: No change] Sunday Worship');
+    expect((await mail.sent())[0]!.subject).toBe('Re: Sunday Worship');
   });
 
   it('keeps the draft when the email to the sender fails', async () => {

@@ -78,6 +78,26 @@ describe('mime', () => {
     expect(m.header('auto-submitted')).toBe('auto-replied');
   });
 
+  it('round-trips Cc and a picture shown inside the HTML', () => {
+    const m = parseMail(
+      buildMail({
+        from: { name: '', address: 'halley@church.org' },
+        to: [{ name: '', address: 'a@church.org' }],
+        cc: [{ name: 'Pastor Dan', address: 'pastor@church.org' }],
+        subject: 'Hi',
+        text: 'plain words',
+        html: '<p>rich</p><img src="cid:pic@halley">',
+        images: [{ contentId: 'pic@halley', contentType: 'image/jpeg', data: Buffer.from('JPEG') }],
+        messageId: '<m1@halley>',
+      }),
+    );
+    expect(m.cc.map((a) => a.address)).toEqual(['pastor@church.org']);
+    expect(m.text.trim()).toBe('plain words');
+    expect(m.html).toContain('cid:pic@halley');
+    expect(m.attachments).toMatchObject([{ contentId: 'pic@halley', contentType: 'image/jpeg' }]);
+    expect(m.attachments[0]!.data.toString()).toBe('JPEG');
+  });
+
   it('parses tricky address lists', () => {
     expect(parseAddressList('"Doe, Jane" <JANE@x.org>, bob@y.org (Bob)')).toEqual([
       { name: 'Doe, Jane', address: 'jane@x.org' },

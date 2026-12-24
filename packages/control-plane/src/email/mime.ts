@@ -395,10 +395,13 @@ export function formatAddress(a: MailAddress): string {
 export interface OutgoingMail {
   from: MailAddress;
   to: MailAddress[];
+  cc?: MailAddress[];
   subject: string;
   text: string;
   /** Optional HTML version; the message is then multipart/alternative with the text first. */
   html?: string | null;
+  /** Pictures the HTML shows as `cid:<contentId>`. */
+  images?: Array<{ contentId: string; contentType: string; data: Buffer }>;
   messageId: string;
   inReplyTo?: string | null;
   references?: string[];
@@ -412,6 +415,7 @@ export function buildMail(m: OutgoingMail): string {
   const lines: string[] = [];
   lines.push(`From: ${formatAddress(m.from)}`);
   lines.push(`To: ${m.to.map(formatAddress).join(', ')}`);
+  if (m.cc?.length) lines.push(`Cc: ${m.cc.map(formatAddress).join(', ')}`);
   lines.push(`Subject: ${encodeHeaderWord(m.subject)}`);
   lines.push(`Date: ${(m.date ?? new Date()).toUTCString()}`);
   lines.push(`Message-ID: ${m.messageId}`);
@@ -427,6 +431,26 @@ export function buildMail(m: OutgoingMail): string {
   }
   const boundary = `=_halley_${crypto.createHash('sha256').update(m.messageId).digest('hex').slice(0, 24)}`;
   lines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const html = ['Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', part(m.html)];
+  const related = `${boundary}_r`;
+  const htmlPart = m.images?.length
+    ? [
+        `Content-Type: multipart/related; boundary="${related}"`,
+        '',
+        `--${related}`,
+        ...html,
+        ...m.images.flatMap((img) => [
+          `--${related}`,
+          `Content-Type: ${img.contentType}`,
+          'Content-Transfer-Encoding: base64',
+          `Content-ID: <${img.contentId}>`,
+          'Content-Disposition: inline',
+          '',
+          (img.data.toString('base64').match(/.{1,76}/g) ?? []).join(CRLF),
+        ]),
+        `--${related}--`,
+      ]
+    : html;
   const out = [
     lines.join(CRLF),
     '',
@@ -436,10 +460,7 @@ export function buildMail(m: OutgoingMail): string {
     '',
     part(m.text),
     `--${boundary}`,
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    part(m.html),
+    ...htmlPart,
     `--${boundary}--`,
     '',
   ];
