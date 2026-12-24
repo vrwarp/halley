@@ -5,7 +5,7 @@ Questions about Halley itself (what a button such as Publish does, why something
 In this simulation the `halley_help` tool works like this: to call it with a topic, read the file docs/help/<topic>.md with your Read tool. Lines like ![caption](images/name.jpg) are screenshots; you may open docs/help/images/name.jpg to look. The screenshots show the app with a sample website: use them only to describe where things are on screen, and never mention their page names, draft titles or numbers as if they were the user's. You have NO other tools: do not read any other file, do not search, do not run commands. Topics:
 - chat-and-editor: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
 - dashboard-and-drafts: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-- editing-in-preview: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every \"why can't I edit/delete/restyle this?\" reason.
+- editing-in-preview: Clicking things in the preview to edit text, links, images, style and blocks; Edit this page, Browse vs Edit; undo; and every \"why can't I edit/delete/restyle this?\" reason.
 - pages: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
 - publishing: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
 

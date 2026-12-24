@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 8a2118b
+reviewed: 1a6f605
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/PreviewToolbar.tsx
@@ -29,7 +29,7 @@ sources:
 
 # The editor screen and chatting with Halley
 
-![The editor on a computer: chat on the left, live preview on the right, draft buttons along the top](images/editor-overview.jpg)
+![The editor on a computer before the first message: chat on the left with the two ways to change a page, live preview on the right with Edit this page above it, draft buttons along the top](images/editor-overview.jpg)
 
 ![The "More draft actions" menu (the three dots beside Publish) open](images/draft-actions-menu.jpg)
 
@@ -55,7 +55,9 @@ Right side, in a draft you can edit:
 
 Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows **What changed**, **Continue editing**, **Undo publication** and sometimes **Schedule follow-up**; someone else's draft shows **Duplicate into my edit** and, if you are allowed, **Take over**.
 
-The bar above the preview holds **Page** (new page), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Browse** / **Edit** switch and the **Desktop view** / **Tablet view** / **Mobile view** buttons.
+The bar above the preview holds **Page** (new page; a plus sign alone in a narrow window), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Edit this page** button (it reads **Done editing** while Edit is on; the `editing-in-preview` topic covers it) and, at the far right, the **Desktop view** / **Tablet view** / **Mobile view** buttons. In a window narrower than about 820 pixels those three are left out, because the preview is already about as narrow as a phone; it then fills its space, and a width chosen earlier comes back when the window is wider again.
+
+Before the first message in a draft you can edit, the chat shows **Two ways to change this page**: **Ask Halley** (**Describe the change in the box below.**) and the button **Edit it yourself** (**Click any text or picture on the page and change it.**), which turns Edit on in the preview. Under them are a few ready-made requests such as **Add a new page**. All of this makes way for the conversation once a message is sent. A Browse & Ask chat shows one line instead: *Ask Halley about this site. To change something, press Start editing.*
 
 The preview follows the draft by itself: when Halley (or anything else) changes the page you are looking at, the change appears within a second or two, without clicking **Reload preview**. It waits while you are typing in the page, and a change to a different page does not disturb the one on screen.
 
@@ -144,10 +146,10 @@ Shown on published edits (computer only) to people allowed to steer that edit. I
 
 A **Browse & Ask** chat is read-only: Halley can inspect the site, answer questions and plan, but cannot change anything.
 
-- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm. The preview stays in **Browse** afterwards; click **Edit** above the preview (or press E) to change things by hand.
+- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm. The preview stays in Browse afterwards; click **Edit this page** above the preview (or press E) to change things by hand.
 - When you ask for a change, Halley posts a card **Ready to make this edit**. **Start editing & apply** opens the same dialog with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Edit started — full conversation carried over**.
 - **Start editing** is disabled while Halley is answering (**Wait for Halley to finish**). Only the chat's owner can start the edit.
-- **Edit**, **Page**, visibility and **Rename URL** ask you to start an edit first.
+- **Edit this page**, **Page**, visibility and **Rename URL** ask you to start an edit first.
 - If the live site changes meanwhile: **Live site was updated**, with **Refresh preview**.
 
 ## Renaming
@@ -172,7 +174,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - **Loading the page…** over the preview: the preview was restarting, for example to add the latest changes from the live website. The page appears by itself in a moment.
 - **This page can’t be shown yet** over the preview: the page has an error while Halley is working. (**Halley is working at the moment. If the page is only half-finished, it will come back here by itself.**) Wait until Halley has finished.
 - **This page has an error right now** over the preview: the page cannot be shown because something in it is broken, and Halley is not working at the moment. In a draft it also says **Your live website is not affected.** Click **Ask Halley to fix it** to send Halley the error; what you have typed in the message box stays there. The button is missing if you cannot edit this draft or the daily AI budget is used up. **Show technical details** shows the error itself, for a developer; **Hide technical details** closes it. Other pages keep working, so you can switch to one with the page switcher. The message goes away by itself once the page works again.
-- **Live refresh off** above the preview (computer only; tooltip **Changes still appear in the preview, a little later than usual. Click to reload it now.**): the preview's instant updates are not getting through, so it checks for changes every few seconds instead. Your work is not affected. Click it to reload the preview. It disappears by itself once instant updates work again.
+- **Live refresh off** above the preview (computer only; an amber dot alone in a narrow window; tooltip **Changes still appear in the preview, a little later than usual. Click to reload it now.**): the preview's instant updates are not getting through, so it checks for changes every few seconds instead. Your work is not affected. Click it to reload the preview. It disappears by itself once instant updates work again.
 - Bottom-left **Reconnecting…** (with **Retry**): a short connection drop that mends itself. **Editor offline** (no **Retry**): the editor for this draft has stopped and will not come back by itself; copy any unsent text, then reload the page or reopen the draft from the dashboard. For both: **Your work is saved.** **Only your connection to the editor paused — your live site is unaffected.** Text you have typed in the message box but not sent stays in the box while it reconnects; unsent text is also remembered per chat in that browser if you leave and come back.
 - Other errors appear in a red banner at the top; dismiss with the X.
 - If you tell Halley in the chat that the app itself let you down (an error, something not loading or not saving), Halley may add a card under its reply: **Want to tell the developer? Help will collect what happened.** with **Open Help**. That opens Halley Help, already holding Halley's one-line summary of what went wrong; the topic `halley-help` covers Help. A calm question about how something works is simply answered in the chat.
@@ -221,7 +223,7 @@ Visitors can't open it. Follow the steps on the chip, change sharing in Google, 
 It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or PDF** instead.
 
 **Can I point at or circle something for Halley?**
-Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask AI**; the `editing-in-preview` topic covers that.
+Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, turn Edit on above the preview (**Edit this page** on a computer, **Edit** on a phone), select the thing and press **Ask AI**. Or simply click the thing while in Browse and press **Ask AI** on the small bar that appears. The `editing-in-preview` topic covers both.
 
 **Can I schedule a change for a later date?**
 Nothing publishes by itself on a date. The nearest thing is **Schedule follow-up** on an edit that is already published (see above): at the time you set, Halley prepares a draft and emails you, and someone still has to publish it.

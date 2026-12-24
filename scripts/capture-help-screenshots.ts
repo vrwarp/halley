@@ -85,6 +85,12 @@ async function main(): Promise<void> {
     await frame.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 90_000 });
     await shot(page, 'editor-overview');
 
+    // Browse: a click on plain text offers the two ways to change it
+    await frame.locator('p').first().click();
+    await frame.locator('button[data-offer="edit"]').waitFor({ state: 'visible', timeout: 10_000 });
+    await shot(page, 'browse-click-offer');
+    await frame.locator('button[data-offer="close"]').click();
+
     // Edit mode with a paragraph selected: the floating bar, then its More menu
     await page.click('button:has-text("Edit this page")');
     await waitForPreviewEditMode(page);
