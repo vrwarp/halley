@@ -15,6 +15,7 @@ import type { ControlPlaneContext } from '../control-plane-context.js';
 import { canPublishSession, canSteerSession, type SessionRecord } from '../db.js';
 import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
+import { READY_SNAPSHOT_MAX_AGE_MS } from '../publish-snapshots.js';
 import { createSessionForUser, duplicateSessionForUser, removeSession } from '../session-factory.js';
 import {
   prepareAttachments,
@@ -78,6 +79,8 @@ const OUTSIDER_RETENTION_MS = 30 * 86_400_000;
 const POLL_FAST_MS = 60_000;
 const POLL_SLOW_MS = 5 * 60_000;
 const COURTESY_HOURLY_CAP = 20;
+/** How long the "Ready" email waits for the draft's pictures. */
+const READY_PICTURES_WAIT_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 
 export interface EmailStatus {
@@ -1055,6 +1058,12 @@ export class EmailService {
     for (const r of recipients) all.set(r.userId ?? r.address, r);
     if (owner && !all.has(owner.id)) all.set(owner.id, { address: owner.email, name: owner.name, userId: owner.id });
     const alsoOpen = outcome.status === 'ready' ? await this.alsoOpen(fresh) : [];
+    if (outcome.status === 'ready') {
+      // The publish window's before/after pictures, so they are there when the link is opened. A slow
+      // or failed capture never holds the email back for long: that window can take them itself.
+      this.ctx.readySnapshots.start(fresh.id);
+      await this.ctx.readySnapshots.waitFor(fresh.id, READY_PICTURES_WAIT_MS);
+    }
     for (const r of all.values()) {
       const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
       const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
@@ -1373,6 +1382,7 @@ export class EmailService {
 
   async housekeeping(): Promise<void> {
     this.lastHousekeepingAt = this.ctx.clock.now();
+    await this.ctx.readySnapshots.sweep(READY_SNAPSHOT_MAX_AGE_MS).catch((err) => ignore(err, 'email: sweeping ready pictures failed'));
     await this.runDueFollowUps().catch((err) => ignore(err, 'email: scheduled follow-ups failed'));
     const driver = await orDefault(this.ensureDriver(), null, 'email: building driver failed');
     const s = this.settings();

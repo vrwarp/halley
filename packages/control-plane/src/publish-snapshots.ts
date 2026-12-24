@@ -20,7 +20,18 @@ import type { ScreenshotService, ScreenshotViewport } from './screenshot-service
  * screenshot. In the manifest every `*DataUrl` field holds `snapshot-file:<name>`; `load()`
  * rewrites those to the URL the image is served from.
  */
-export type PublishSnapshotManifest = PublishSnapshotDto;
+export type PublishSnapshotManifest = PublishSnapshotDto & {
+  /** Ready snapshots only: the draft content the pictures show (see `draftContentKey`). */
+  contentKey?: string;
+};
+
+/** Names a draft's exact content and the live version it is based on; null when it can't be pinned down. */
+export function draftContentKey(meta: { treeSha?: string | null; baseSha?: string | null }): string | null {
+  return meta.treeSha ? `${meta.treeSha}:${meta.baseSha ?? ''}` : null;
+}
+
+/** Saved "ready" pictures are not used after this long (the live site may have moved on). */
+export const READY_SNAPSHOT_MAX_AGE_MS = 7 * 86_400_000;
 
 const FILE_REF_PREFIX = 'snapshot-file:';
 const DATA_URL_RE = /^data:(image\/[a-z0-9.+-]+);base64,/i;
@@ -58,6 +69,24 @@ export interface PublishSnapshotDeps {
   screenshotService: ScreenshotService;
   runnerFetch: (url: string, init?: RequestInit) => Promise<Response>;
   clock?: Clock;
+  /**
+   * 'publish' (default): what a publication changed, for the archive. 'ready': the publish window's
+   * pictures, taken as soon as an emailed request is done, and shown for as long as the draft stays
+   * exactly the same.
+   */
+  purpose?: 'publish' | 'ready';
+}
+
+interface SnapshotMeta {
+  cards?: Array<{ route?: string; status?: string }>;
+  targetRoutes?: string[];
+  draftFiles?: string[];
+  mergedFromLiveFiles?: string[];
+  astroReady?: boolean;
+  previewBase?: string;
+  liveSiteUrl?: string | null;
+  baseSha?: string;
+  treeSha?: string | null;
 }
 
 export class PublishSnapshotService {
@@ -66,12 +95,18 @@ export class PublishSnapshotService {
   private readonly inflight = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: PublishSnapshotDeps) {
-    this.root = path.join(deps.config.dataDir, 'publish-snapshots');
+    this.root = path.join(deps.config.dataDir, `${this.purpose}-snapshots`);
     this.clock = deps.clock ?? realClock;
   }
 
-  static fileUrl(sessionId: string, name: string): string {
-    return `/api/sessions/${encodeURIComponent(sessionId)}/publish-snapshot/files/${name}`;
+  private get purpose(): 'publish' | 'ready' {
+    return this.deps.purpose ?? 'publish';
+  }
+
+  private fileUrl(sessionId: string, name: string, capturedAt: string): string {
+    // File names repeat between captures: the capture time keeps a cached older picture from showing
+    const version = this.purpose === 'ready' ? `?v=${Date.parse(capturedAt)}` : '';
+    return `/api/sessions/${encodeURIComponent(sessionId)}/${this.purpose}-snapshot/files/${name}${version}`;
   }
 
   private dirFor(sessionId: string): string | null {
@@ -113,21 +148,25 @@ export class PublishSnapshotService {
     if (!dir || !session) return;
     const ep = await this.deps.driver.ensureRunning(session);
 
-    const qs = new URLSearchParams({ baseRef: `origin/${session.base_branch}` });
-    const metaRes = await this.deps.runnerFetch(`${ep.runnerUrl}/internal/review?${qs.toString()}`, {
-      signal: this.clock.timeoutSignal(20_000),
-    });
-    if (!metaRes.ok) throw new Error(`runner review metadata failed (HTTP ${metaRes.status})`);
-    const meta = (await metaRes.json()) as {
-      cards?: Array<{ route?: string }>;
-      targetRoutes?: string[];
-      draftFiles?: string[];
-      mergedFromLiveFiles?: string[];
-      astroReady?: boolean;
-      previewBase?: string;
-      liveSiteUrl?: string | null;
-      baseSha?: string;
+    const readMeta = async (): Promise<SnapshotMeta> => {
+      const qs = new URLSearchParams({ baseRef: `origin/${session.base_branch}` });
+      const metaRes = await this.deps.runnerFetch(`${ep.runnerUrl}/internal/review?${qs.toString()}`, {
+        signal: this.clock.timeoutSignal(20_000),
+      });
+      if (!metaRes.ok) throw new Error(`runner review metadata failed (HTTP ${metaRes.status})`);
+      return (await metaRes.json()) as SnapshotMeta;
     };
+    let meta = await readMeta();
+    const ready = this.purpose === 'ready';
+    if (ready) {
+      if (meta.treeSha === undefined) return; // an older workspace, which can't name its content
+      // Right after the agent's turn: the checkpoint may still be on its way, or the preview starting
+      for (let i = 0; i < 15 && (meta.treeSha === null || meta.astroReady === false); i++) {
+        await this.clock.sleep(2_000);
+        meta = await readMeta();
+      }
+      if (!draftContentKey(meta)) throw new Error('the draft has edits that are not in a checkpoint');
+    }
     if (meta.astroReady === false || !ep.astroUrl) throw new Error('preview server is not ready');
 
     const cards = meta.cards ?? [];
@@ -158,6 +197,20 @@ export class PublishSnapshotService {
       });
     }
 
+    let contentKey: string | undefined;
+    if (ready) {
+      contentKey = draftContentKey(meta)!;
+      if (draftContentKey(await readMeta()) !== contentKey) throw new Error('the draft changed while its pictures were taken');
+      // Keep only complete pictures; the publish window takes the others itself. A new page has no live one.
+      const isNew = new Set(cards.filter((c) => c.status === 'added' || c.status === 'untracked').map((c) => c.route));
+      for (const viewport of VIEWPORTS) {
+        pages[viewport] = pages[viewport].filter((p) => {
+          const shot = p.shots?.[viewport];
+          return shot?.draftScreenshotDataUrl && (shot.liveScreenshotDataUrl || !liveBaseUrl || isNew.has(p.route));
+        });
+      }
+    }
+
     // Write images + manifest to a temp dir, then swap it in atomically
     await fs.mkdir(this.root, { recursive: true });
     const tmp = await fs.mkdtemp(path.join(this.root, `.tmp-${sessionId}-`));
@@ -179,11 +232,12 @@ export class PublishSnapshotService {
         routes,
         baseSha,
         pages,
+        contentKey,
       };
       await fs.writeFile(path.join(tmp, 'manifest.json'), JSON.stringify(manifest));
       await fs.rm(dir, { recursive: true, force: true });
       await fs.rename(tmp, dir);
-      logger.info('publish snapshot: captured', { sessionId, routes: routes.length, images: n });
+      logger.info(`${this.purpose} snapshot: captured`, { sessionId, routes: routes.length, images: n });
     } catch (err) {
       await fs.rm(tmp, { recursive: true, force: true }).catch((rmErr) =>
         ignore(rmErr, 'publish snapshot: removing temp dir failed', { sessionId }, 'debug'),
@@ -206,10 +260,34 @@ export class PublishSnapshotService {
     const manifest = JSON.parse(raw) as PublishSnapshotManifest;
     mapDataUrlFields(manifest.pages, (value) =>
       value.startsWith(FILE_REF_PREFIX)
-        ? PublishSnapshotService.fileUrl(sessionId, value.slice(FILE_REF_PREFIX.length))
+        ? this.fileUrl(sessionId, value.slice(FILE_REF_PREFIX.length), manifest.capturedAt)
         : value,
     );
     return manifest;
+  }
+
+  /** A route's saved pictures, if they show exactly this draft content. */
+  async loadPage(sessionId: string, contentKey: string, viewport: ScreenshotViewport, route: string): Promise<VisualDiffPageDto | null> {
+    const manifest = await this.load(sessionId);
+    if (!manifest || manifest.contentKey !== contentKey) return null;
+    if (this.clock.now() - Date.parse(manifest.capturedAt) > READY_SNAPSHOT_MAX_AGE_MS) return null;
+    return manifest.pages[viewport].find((p) => p.route === route) ?? null;
+  }
+
+  /** Deletes snapshots captured longer ago than `maxAgeMs`. */
+  async sweep(maxAgeMs: number): Promise<void> {
+    let names: string[];
+    try {
+      names = await fs.readdir(this.root);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
+    }
+    for (const name of names) {
+      if (this.inflight.size > 0 && name.startsWith('.tmp-')) continue;
+      const dir = path.join(this.root, name);
+      if (this.clock.now() - (await fs.stat(dir)).mtimeMs > maxAgeMs) await fs.rm(dir, { recursive: true, force: true });
+    }
   }
 
   async readFile(sessionId: string, name: string): Promise<{ bytes: Buffer; contentType: string } | null> {

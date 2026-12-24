@@ -213,6 +213,15 @@ export function createControlPlane(
     clock,
   });
   publishService.setPublishSnapshots(publishSnapshots);
+  const readySnapshots = new PublishSnapshotService({
+    config,
+    db,
+    driver,
+    screenshotService,
+    runnerFetch,
+    clock,
+    purpose: 'ready',
+  });
 
   const sessionSafety = new SessionSafetyService({ db, driver, clock });
 
@@ -405,6 +414,7 @@ export function createControlPlane(
     optimizeService,
     screenshotService,
     publishSnapshots,
+    readySnapshots,
     googleResources,
     modelCatalog,
     modelConfigStore,

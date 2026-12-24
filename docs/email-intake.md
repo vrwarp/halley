@@ -68,6 +68,12 @@ and the publish button), waking the draft first if it was asleep. Someone who ca
 gets **Open in Halley**. The link checks again when it is opened: a forwarded one, or one for a draft
 that is already live, just opens the draft. Nothing is published until the person clicks publish.
 
+Before that email goes out, Halley takes the window's **Live vs Draft** pictures (up to 4 pages, desktop
+and mobile) and keeps them on the NAS in `data/ready-snapshots/`, so they show at once, even while the
+preview is still starting. The email waits at most a minute for them. They are used only while the draft
+is exactly as it was; after any edit, or an update from the live site, the window takes new ones. A
+page whose picture failed is taken when the window opens. They are deleted with the draft, or after 7 days.
+
 ### Nothing to do
 
 When a thread's first email needs no change (it is already done, or only for information), Halley

@@ -170,7 +170,7 @@ export async function duplicateSessionForUser(
  * row, when the workspace can't be destroyed: deleting the row would orphan a volume nobody can find.
  */
 export async function removeSession(ctx: ControlPlaneContext, session: SessionRecord): Promise<void> {
-  const { db, driver, publishSnapshots, browserWsBySession } = ctx;
+  const { db, driver, publishSnapshots, readySnapshots, browserWsBySession } = ctx;
   await driver.destroy(session);
   db.deleteSession(session.id);
   ctx.sessionSafety.forget(session.id);
@@ -181,6 +181,9 @@ export async function removeSession(ctx: ControlPlaneContext, session: SessionRe
   void publishSnapshots
     .remove(session.id)
     .catch((err) => ignore(err, 'deleting session: removing publish snapshot failed', { sessionId: session.id }));
+  void readySnapshots
+    .remove(session.id)
+    .catch((err) => ignore(err, 'deleting session: removing ready snapshot failed', { sessionId: session.id }));
   for (const ws of browserWsBySession.get(session.id) ?? []) ws.close(1000, 'Session deleted');
   browserWsBySession.delete(session.id);
 }

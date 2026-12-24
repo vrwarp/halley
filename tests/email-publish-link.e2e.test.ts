@@ -1,10 +1,15 @@
 /**
- * The "Review and publish" button in Halley's emails (`/?session=ID&publish=1`), in a real browser
- * against a real stack: it opens the publish window on a draft that has gone to sleep, with the change
- * listed, its pictures loading once the preview is up, and Publish ready to click. People who can't
- * publish the draft just get the draft.
+ * An emailed request end to end, in a real browser against a real stack (mail comes from a folder):
+ * the email arrives, Halley makes the change and takes the before/after pictures, then sends its email.
+ * "Review and publish" in it opens the publish window on the draft, which has gone to sleep meanwhile,
+ * with those pictures already there. People who can't publish the draft just get the draft.
  */
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
+import { parseMail } from '../packages/control-plane/src/email/mime.js';
 import { chromium, signIn, startStack, type Browser, type FakeAnthropicRequest, type HalleyStack } from './e2e-harness.js';
 
 function agent(req: FakeAnthropicRequest): boolean {
@@ -20,41 +25,73 @@ function agent(req: FakeAnthropicRequest): boolean {
 describe('Publish link in emails (E2E)', () => {
   let browser: Browser;
   let stack: HalleyStack;
+  let live: http.Server;
+  let mail: string;
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: process.env.HALLEY_E2E_CHROMIUM_PATH || undefined });
-    stack = await startStack('publish-link', { anthropic: agent });
+    live = http.createServer((_req, res) => res.setHeader('Content-Type', 'text/html').end('<title>Home</title><h1>Welcome to our community</h1>'));
+    await new Promise<void>((resolve) => live.listen(0, '127.0.0.1', resolve));
+    mail = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-e2e-mail-'));
+    stack = await startStack('publish-link', {
+      anthropic: agent,
+      env: { HALLEY_MAIL_FIXTURES_DIR: mail, HALLEY_LIVE_SITE_URL: `http://127.0.0.1:${(live.address() as { port: number }).port}` },
+    });
   });
 
   afterAll(async () => {
     await browser?.close();
     await stack?.close();
+    live?.close();
+    if (mail) await fs.rm(mail, { recursive: true, force: true });
   });
 
-  it('opens the publish window for whoever can publish, even when the draft was asleep', async ({ expect }) => {
+  it('opens the publish window with its pictures ready for whoever can publish, even when the draft was asleep', async ({ expect }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
     const other = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     try {
       const page = await context.newPage();
       await signIn(page, stack.baseUrl, 'admin@thecrossing.website');
-      await page.fill('input[placeholder*="Easter service times"]', 'Welcome line');
-      await page.click('button:has-text("New edit")');
-      await page.frameLocator('iframe').locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 90_000 });
-      const box = page.locator('textarea').first();
-      await box.fill('Please change the welcome line');
-      await box.press('Enter');
-      await page.frameLocator('iframe').locator('h1:has-text("Welcome all to")').waitFor({ timeout: 60_000 });
-      await page.getByText('The welcome line is changed.').first().waitFor();
-      const id = new URL(page.url()).searchParams.get('session')!;
+      const api = `${stack.baseUrl}/api/admin`;
+      const tenantId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+      const set = await context.request.put(`${api}/email/settings`, {
+        data: { mode: 'on', mailbox: 'halley@thecrossing.website', internalDomains: ['thecrossing.website'], tenantId, webhookEnabled: false },
+      });
+      expect(set.ok(), await set.text()).toBe(true);
+      await fs.mkdir(path.join(mail, 'inbox'), { recursive: true });
+      await fs.writeFile(
+        path.join(mail, 'inbox', '1.eml'),
+        [
+          'From: admin@thecrossing.website',
+          'To: halley@thecrossing.website',
+          'Subject: Welcome line',
+          'Message-ID: <w1@thecrossing.website>',
+          'X-MS-Exchange-Organization-AuthAs: Internal',
+          `X-MS-Exchange-CrossTenant-Id: ${tenantId}`,
+          'Content-Type: text/plain; charset=utf-8',
+          '',
+          'Please change the welcome line',
+        ].join('\r\n'),
+      );
+      await context.request.post(`${api}/email/poll`);
+      const outbox = path.join(mail, 'outbox');
+      await expect.poll(async () => (await fs.readdir(outbox).catch(() => [])).length, { timeout: 150_000, interval: 500 }).toBe(1);
+      const sent = parseMail(await fs.readFile(path.join(outbox, (await fs.readdir(outbox))[0]!)));
+      expect(sent.subject).toBe('[Halley: Ready] Welcome line');
+      const id = /Review and publish: \S*\/\?session=([^&\s]+)&publish=1/.exec(sent.text)![1]!;
       await page.goto('about:blank');
-      expect((await context.request.post(`${stack.baseUrl}/api/admin/sessions/${id}/sleep`)).ok()).toBe(true);
+      expect((await context.request.post(`${api}/sessions/${id}/sleep`)).ok()).toBe(true);
 
       const shot = page.waitForResponse((r) => r.url().includes('/review/screenshot') && r.status() === 200, { timeout: 90_000 });
       await page.goto(`${stack.baseUrl}/?session=${id}&publish=1`);
       await page.getByRole('heading', { name: 'Review & Publish Changes' }).waitFor({ timeout: 30_000 });
       const publish = page.getByRole('button', { name: 'Publish to Live Site' });
       await expect.poll(() => publish.isEnabled(), { timeout: 90_000 }).toBe(true);
-      await shot;
+      // The pictures taken before the email went out, not new ones
+      const { page: pictures } = (await (await shot).json()) as { page: { shots: { desktop: Record<string, string> } } };
+      expect(pictures.shots.desktop.draftScreenshotDataUrl).toContain('/ready-snapshot/files/');
+      expect(pictures.shots.desktop.liveScreenshotDataUrl).toContain('/ready-snapshot/files/');
+      await page.locator('img[src^="blob:"]').first().waitFor();
       // The link opens it once: not again on a reload
       expect(page.url()).not.toContain('publish=1');
       await page.getByRole('button', { name: 'Close publish modal' }).click();
