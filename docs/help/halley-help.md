@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and the Help board.
-reviewed: 3372374
+reviewed: 49815fe
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -164,8 +164,8 @@ Contributors do not see it. It opens the **Help board**: one line
 about whether Halley is answering, and every report, newest first, with its GitHub issue (see the
 help topic "After you send").
 
-Admins also find **Halley Help** on the **Admin** screen, with **Open the Help board** and the
-settings: Help's own small daily AI allowance (separate from the editing allowance), the name
+Admins also find both on the **Admin** screen, under the **Help** tab: the **Help board** itself,
+and below it **Help settings**: Help's own small daily AI allowance (separate from the editing allowance), the name
 messages use for the developer, and where help issues go on GitHub. **Save Help settings** keeps
 them.
 

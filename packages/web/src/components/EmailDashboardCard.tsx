@@ -2,8 +2,8 @@ import type { UserDto } from "@halley/shared";
 import { ChevronDown, Mail, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
+import { HeldMailList } from "../email/HeldMail.js";
 import { errorMessage } from "../lib/retry.js";
-import { HeldMailList } from "./EmailAdminPanel.js";
 
 type Alias = {
   id: string;
@@ -303,7 +303,8 @@ export function EmailDashboardCard({
               {heldOpen && (
                 <div className="mt-2">
                   <HeldMailList
-                    users={people}
+                    people={people}
+                    meId={user.id}
                     onOpenSession={onOpenSession}
                     onChanged={load}
                   />

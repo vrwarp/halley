@@ -123,6 +123,13 @@ export function isValidTimeZone(tz: string): boolean {
   }
 }
 
+/** The date (YYYY-MM-DD) and hour (0-23) on a clock in `timeZone`. */
+export function zonedClock(ms: number, timeZone: string): { date: string; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { date: `${part('year')}-${part('month')}-${part('day')}`, hour: Number(part('hour')) };
+}
+
 const TAGS = 'email_thread|earlier_messages|message|halley_reply|request|list_post|note|standing_instructions|watched_list|reply_by_email';
 const TAG_RE = new RegExp(`<(/?)(${TAGS})\\b`, 'gi');
 

@@ -523,16 +523,16 @@ async function graphError(res: Response): Promise<MailDriverError> {
 export function describeAadError(code: string): string {
   switch (code) {
     case 'AADSTS700027':
-      return 'the certificate is not uploaded to the app, or was removed. Upload the .cer from the Email setup page.';
+      return 'the certificate is not on the app, or was removed. Download halley-mail.cer and run the setup script again (step 2 of the email setup).';
     case 'AADSTS7000222':
-      return 'the credential has expired. Rotate the certificate from the Email setup page.';
+      return 'the credential has expired. Renew the certificate in Admin → Email requests → Connection.';
     case 'AADSTS700016':
-      return 'the app (client) ID was not found in this tenant. Check the IDs on the Email setup page.';
+      return 'the app (client) ID was not found in this tenant. Check the IDs in Admin → Email requests → Connection → Change setup.';
     case 'AADSTS90002':
       return 'the tenant ID was not found.';
     case 'AADSTS7000215':
       return 'the credential is invalid.';
     default:
-      return 'see the Email setup page for the full error.';
+      return 'the full error is in Admin → Email requests → Connection, under Activity.';
   }
 }

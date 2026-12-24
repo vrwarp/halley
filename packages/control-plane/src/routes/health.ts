@@ -59,7 +59,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         appId: st.settings.clientId || null,
         mailbox: st.settings.mailbox || null,
         credential: st.cert.active ? `certificate ${st.cert.active.thumbprint} (expires ${st.cert.active.notAfter.slice(0, 10)})` : null,
-        renew: 'Admin → Email → Rotate certificate',
+        renew: 'Admin → Email requests → Connection → Renew',
         afterTenantChanges: 'Run setup-mail.ps1 again',
         alertRecipients: st.alertRecipients.map((a) => a.email),
         staffEditors: st.staffEditors.map((u) => u.email),

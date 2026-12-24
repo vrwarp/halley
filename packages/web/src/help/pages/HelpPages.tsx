@@ -237,8 +237,12 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
   );
 }
 
-/** Admin screen: Help's own daily AI allowance and how messages name the developer (decision 1). */
-export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
+/**
+ * Admin screen: Help's own daily AI allowance and how messages name the developer (decision 1).
+ * Without `onOpenCases` the Help board is right beside it (admin's Help tab), so no button to it.
+ * `onChangeModel` goes to the model picker when it is not on the page with this panel.
+ */
+export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: () => void; onChangeModel?: () => void }) {
   const [settings, setSettings] = useState<HelpSettings | null>(null);
   const [cap, setCap] = useState('');
   const [name, setName] = useState('');
@@ -276,12 +280,16 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
     <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6" data-testid="admin-help-panel">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-stone-900">Halley Help</h2>
-          <p className="mt-1 text-xs leading-relaxed text-stone-600">Every help report, and Help's own settings.</p>
+          <h2 className="text-base font-semibold text-stone-900">{onOpenCases ? 'Halley Help' : 'Help settings'}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-stone-600">
+            {onOpenCases ? "Every help report, and Help's own settings." : "Help's own AI allowance, where its reports go, and how much it keeps."}
+          </p>
         </div>
-        <button type="button" onClick={onOpenCases} className="min-h-[38px] shrink-0 rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800">
-          Open the Help board
-        </button>
+        {onOpenCases && (
+          <button type="button" onClick={onOpenCases} className="min-h-[38px] shrink-0 rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800">
+            Open the Help board
+          </button>
+        )}
       </div>
       {settings && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -304,6 +312,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases: () => void }) {
               type="button"
               className="underline underline-offset-2"
               onClick={() => {
+                if (onChangeModel) return onChangeModel();
                 const el = document.getElementById('admin-help-model');
                 el?.scrollIntoView?.({ block: 'center' });
                 el?.focus();

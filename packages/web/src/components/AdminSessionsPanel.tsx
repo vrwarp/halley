@@ -413,6 +413,13 @@ export function AdminSessionsPanel({
           <h2 className="text-base font-semibold text-stone-900">
             All Sessions <span className="font-medium text-stone-500">({sessions.length})</span>
           </h2>
+          <a
+            href="/api/admin/ledger.csv"
+            download
+            className="-my-2 inline-flex min-h-10 shrink-0 items-center text-sm font-medium text-stone-600 underline underline-offset-2 hover:text-stone-900"
+          >
+            What went live (CSV)
+          </a>
         </div>
 
         {sessions.length === 0 ? (

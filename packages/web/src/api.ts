@@ -712,7 +712,8 @@ export interface HeldEmailDto {
   fromName: string;
   subject: string;
   receivedAt: string;
-  reason: string | null;
+  /** Why it is held, as a sentence. */
+  why: string;
   spoof: boolean;
   authenticated: boolean;
   verdict: string | null;
@@ -745,11 +746,12 @@ export interface EmailSettingsDto {
   webhookEnabled: boolean;
   maxSessionsPerUserPerDay: number;
   orgMonthlyBudgetUsd: number;
-  digestHourUtc: number;
+  /** Hour of the daily summary, in the church's time zone. */
+  digestHour: number;
   standingInstructions: string;
   /** Mailing lists Halley reads; their drafts belong to `ownerUserId`. */
   watchedLists: Array<{ address: string; ownerUserId: string; instructions: string }>;
-  /** IANA time zone for times shown to the agent; empty uses the server's. */
+  /** The church's IANA time zone. */
   timeZone: string;
 }
 
@@ -777,9 +779,18 @@ export interface EmailStatusDto {
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
   staffEditors: Array<{ id: string; email: string; name: string; isAdmin: boolean }>;
-  /** The zone actually used (the setting, else the server's). */
-  effectiveTimeZone: string;
-  warnings: string[];
+  /** When the self-test that is still under way was sent. */
+  selfTestSentAt: string | null;
+  /** The newest post from each mailing list, by address. */
+  lastListPosts: Record<string, string>;
+  issues: EmailIssueDto[];
+}
+
+/** `problem`: email doesn't work, or soon won't. `advice`: it works. */
+export interface EmailIssueDto {
+  kind: 'not_connected' | 'certificate' | 'mailbox' | 'waiting' | 'other_mailboxes' | 'admins' | 'budget';
+  severity: 'problem' | 'advice';
+  text: string;
 }
 
 export interface EmailLogRowDto {
@@ -790,9 +801,13 @@ export interface EmailLogRowDto {
   receivedAt: string;
   folder: string;
   status: string;
-  verdict: string | null;
-  heldReason: string | null;
+  group: 'worked' | 'held' | 'ignored';
+  /** What Halley did, in a few words. */
+  did: string;
+  /** What happened, one sentence each. */
+  steps: string[];
   sessionId: string | null;
+  /** The decision trail as the server wrote it, for support. */
   trace: string;
   attempts: number;
   lastError: string | null;

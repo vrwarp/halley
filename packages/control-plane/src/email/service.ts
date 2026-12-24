@@ -27,13 +27,14 @@ import {
   type SkippedFile,
   type TurnOutcome,
 } from './agent-bridge.js';
+import { explainHeld } from './explain.js';
 import { generateSelfSignedCertificate, inspectCertificate } from './cert.js';
 import { cameThroughList, classify, isAutomated, listSenderVerified, type Verdict } from './classify.js';
 import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
 import { COURTESY, Mailer, cleanSubject, quoteDate, replyEmail, replySubject, skippedLines, type DraftCard, type QuotedEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody, tidyEmailText } from './split.js';
-import { formatEmailThread, isValidTimeZone, type ReplyByEmail, type ThreadItem } from './thread-format.js';
+import { formatEmailThread, isValidTimeZone, zonedClock, type ReplyByEmail, type ThreadItem } from './thread-format.js';
 import { analyzeSetupReport, parseSetupReport, type SetupCheck, type SetupReport } from './setup-report.js';
 import { EmailStore, type EmailEventKind, type EmailEventLevel, type EmailEventRow, type InboundEmailRow } from './store.js';
 
@@ -59,14 +60,16 @@ export interface EmailSettings {
   maxSessionsPerUserPerDay: number;
   /** Org-wide monthly AI budget (0 = off); admins are alerted at 80%. */
   orgMonthlyBudgetUsd: number;
-  /** UTC hour the daily digest goes out. */
-  digestHourUtc: number;
+  /** Hour the daily digest goes out, in the church's time zone. */
+  digestHour: number;
   /** Admin-written standing instructions added to every email request (empty = none). */
   standingInstructions: string;
   watchedLists: WatchedList[];
-  /** IANA time zone for times shown to the agent (empty: the server's zone). */
+  /** The church's IANA time zone: times shown to the agent, and the digest hour. */
   timeZone: string;
 }
+
+const DEFAULT_TIME_ZONE = 'America/Los_Angeles';
 
 export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   mode: 'off',
@@ -78,13 +81,14 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   webhookEnabled: true,
   maxSessionsPerUserPerDay: 15,
   orgMonthlyBudgetUsd: 0,
-  digestHourUtc: 13,
+  digestHour: 6,
   standingInstructions: '',
   watchedLists: [],
-  timeZone: '',
+  timeZone: DEFAULT_TIME_ZONE,
 };
 
 const SETTINGS_KEY = 'email_settings';
+const GUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SUB_KEY = 'email_subscription';
 const THREAD_EXPIRY_MS = 30 * 86_400_000;
 const STAFF_RETENTION_MS = 90 * 86_400_000;
@@ -122,8 +126,20 @@ export interface EmailStatus {
   selfTest: { ok: boolean; detail: string; at: string } | null;
   alertRecipients: Array<{ id: string; email: string; name: string }>;
   staffEditors: Array<{ id: string; email: string; name: string; isAdmin: boolean }>;
-  effectiveTimeZone: string;
+  /** When the self-test that is still under way was sent. */
+  selfTestSentAt: string | null;
+  /** The newest post Halley received from each mailing list. */
+  lastListPosts: Record<string, string>;
+  issues: EmailIssue[];
+  /** The text of every issue (server health, the daily digest). */
   warnings: string[];
+}
+
+/** Something about email an admin should know. `problem`: email doesn't work, or soon won't. `advice`: it works. */
+export interface EmailIssue {
+  kind: 'not_connected' | 'certificate' | 'mailbox' | 'waiting' | 'other_mailboxes' | 'admins' | 'budget';
+  severity: 'problem' | 'advice';
+  text: string;
 }
 
 export interface CertInfo {
@@ -202,7 +218,7 @@ export class EmailService {
   // Diagnostics
   // ------------------------------------------------------------------------------------------
 
-  /** Persists a diagnostics event (Admin → Email → Diagnostics) and mirrors it to the log. */
+  /** Persists a diagnostics event (Admin → Email requests → Connection → Activity) and mirrors it to the log. */
   recordEvent(kind: EmailEventKind, level: EmailEventLevel, summary: string, detail?: Record<string, unknown> | null): void {
     try {
       this.store.addEvent(kind, level, summary, detail ?? null);
@@ -225,6 +241,9 @@ export class EmailService {
       this.lastSigninFailed = Boolean(e.error);
       return;
     }
+    // Halley tries to open the canary mailbox to prove that it can't: a refusal is the good result
+    const canary = this.settings().canaryMailbox;
+    if (e.status === 403 && canary && decodeURIComponent(e.path).toLowerCase().startsWith(`/users/${canary.toLowerCase()}/`)) return;
     // 404 on move/delete is normal (a person moved the message); retried throttling is noted as a warning
     if (e.error && !(e.status === 404 && /\/(move|permanentDelete|\$value)$/.test(e.path))) {
       const level = e.status === 429 || e.status === 503 || e.status === 504 ? 'warn' : 'error';
@@ -264,12 +283,17 @@ export class EmailService {
     if (env.HALLEY_MAIL_TENANT_ID) fromEnv.tenantId = env.HALLEY_MAIL_TENANT_ID.trim();
     if (env.HALLEY_MAIL_CLIENT_ID) fromEnv.clientId = env.HALLEY_MAIL_CLIENT_ID.trim();
     if (env.HALLEY_MAIL_INTERNAL_DOMAINS) fromEnv.internalDomains = env.HALLEY_MAIL_INTERNAL_DOMAINS.split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
-    const stored = this.store.getJson<EmailSettings>(SETTINGS_KEY, DEFAULT_EMAIL_SETTINGS);
-    // Stored (wizard) values win over env seeds once set
+    const stored = this.store.getJson<Partial<EmailSettings> & { digestHourUtc?: unknown }>(SETTINGS_KEY, {});
+    // Stored values win over env seeds once set
     // Only known keys: settings of removed features (heartbeat, transcription, weekly email) are dropped
     const known = Object.fromEntries(Object.entries(stripEmpty(stored)).filter(([k]) => k in DEFAULT_EMAIL_SETTINGS)) as Partial<EmailSettings>;
     const merged = { ...DEFAULT_EMAIL_SETTINGS, ...fromEnv, ...known };
     merged.mailbox = merged.mailbox.toLowerCase();
+    if (!isValidTimeZone(merged.timeZone)) merged.timeZone = DEFAULT_TIME_ZONE;
+    // Saved before the digest hour was in church time: the same moment, on the church's clock
+    if (stored.digestHour === undefined && typeof stored.digestHourUtc === 'number') {
+      merged.digestHour = zonedClock(new Date(this.ctx.clock.now()).setUTCHours(stored.digestHourUtc, 0, 0, 0), merged.timeZone).hour;
+    }
     return merged;
   }
 
@@ -1252,11 +1276,9 @@ export class EmailService {
     };
   }
 
-  /** The church's time zone: the setting, else the server's. */
+  /** The church's time zone. */
   timeZone(): string {
-    const configured = this.settings().timeZone;
-    if (configured && isValidTimeZone(configured)) return configured;
-    return process.env.TZ && isValidTimeZone(process.env.TZ) ? process.env.TZ : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    return this.settings().timeZone;
   }
 
   /** "staff editor", "editor" or "outside sender" for an address. */
@@ -1664,7 +1686,7 @@ export class EmailService {
         fromName: r.from_name,
         subject: r.subject,
         receivedAt: r.received_at,
-        reason: r.held_reason,
+        why: explainHeld(r),
         spoof: r.spoof === 1,
         authenticated: r.authenticated === 1,
         verdict: r.verdict,
@@ -1890,8 +1912,8 @@ export class EmailService {
   private async dailyJobs(driver: MailDriver): Promise<void> {
     const s = this.settings();
     const now = new Date(this.ctx.clock.now());
-    const today = now.toISOString().slice(0, 10);
-    if (now.getUTCHours() < s.digestHourUtc || this.store.getSetting('email_digest_date') === today) return;
+    const { date: today, hour } = zonedClock(now.getTime(), s.timeZone);
+    if (hour < s.digestHour || this.store.getSetting('email_digest_date') === today) return;
     this.store.setSetting('email_digest_date', today);
 
     // Daily canary check (only when a canary mailbox is configured)
@@ -1924,7 +1946,8 @@ export class EmailService {
       if (staffish && held.some((h) => h.created_at > lastDigest)) {
         lines.push(`${held.length} email${held.length === 1 ? '' : 's'} waiting on the held list:`);
         for (const h of held.slice(0, 15)) lines.push(`- ${h.from_name || h.from_address}: "${h.subject}" (${h.held_reason ?? 'held'})`);
-        lines.push(`Review: ${this.ctx.config.publicUrl}/?view=admin&tab=email`, '');
+        // Only admins can open the email screen; staff editors have the held mail on their dashboard
+        lines.push(`Review: ${this.ctx.config.publicUrl}/${u.isAdmin ? '?view=admin&section=email' : ''}`, '');
       }
       const mineStale = stale.filter((st) => st.owner_user_id === u.id && !this.store.lastNotified(u.id, `stale:${st.id}`)).slice(0, 20);
       if (mineStale.length) {
@@ -1957,7 +1980,7 @@ export class EmailService {
         for (const a of status.alertRecipients) {
           await this.mailer
             .send('cert', { address: a.email, name: a.name, userId: a.id }, `[Halley: Action needed] Email certificate expires in ${cert.daysLeft} days`,
-              `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email intake stops (mail waits in the mailbox).\n\nRenew: Admin → Email → Rotate certificate. It takes about 10 minutes.\n${this.ctx.config.publicUrl}/?view=admin&tab=email`,
+              `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email intake stops (mail waits in the mailbox).\n\nRenew it here (about 10 minutes): ${this.ctx.config.publicUrl}/?view=admin&section=email&part=renew`,
               { rootSessionId: null, sessionId: null })
             .catch((err) => ignore(err, 'email: cert reminder failed'));
         }
@@ -1966,7 +1989,7 @@ export class EmailService {
 
     // Org monthly budget alert at 80% (once per month)
     if (s.orgMonthlyBudgetUsd > 0) {
-      const month = today.slice(0, 7);
+      const month = now.toISOString().slice(0, 7); // spend is kept by UTC day
       const spent = this.monthSpend(month);
       const flag = `email_budget_alert_${month}`;
       if (spent >= 0.8 * s.orgMonthlyBudgetUsd && !this.store.getSetting(flag)) {
@@ -2147,6 +2170,10 @@ export class EmailService {
   /** Stores an uploaded setup-mail.ps1 report and cross-checks it against Halley's settings. */
   async importSetupReport(input: unknown): Promise<{ report: SetupReport; checks: SetupCheck[] }> {
     const report = parseSetupReport(input);
+    // First-time setup: take the two IDs from the report. IDs already in use are never replaced here
+    const s = this.settings();
+    const { tenantId, appId } = report;
+    if (!s.tenantId && !s.clientId && tenantId && appId && GUID_RE.test(tenantId) && GUID_RE.test(appId)) this.updateSettings({ tenantId, clientId: appId });
     this.store.setJson('email_setup_report', { report, importedAt: new Date(this.ctx.clock.now()).toISOString() });
     const checks = await this.setupChecks(report);
     const fails = checks.filter((c) => c.level === 'fail');
@@ -2224,24 +2251,29 @@ export class EmailService {
     const oldest = this.store.oldestUnprocessed();
     const oldestMin = oldest ? Math.floor((this.ctx.clock.now() - Date.parse(oldest.received_at)) / 60_000) : null;
     const sub = this.store.getJson<{ id: string; expiresAt: string; clientState: string }>(SUB_KEY, { id: '', expiresAt: '', clientState: '' });
-    const warnings: string[] = [];
+    const issues: EmailIssue[] = [];
+    const problem = (kind: EmailIssue['kind'], text: string) => issues.push({ kind, severity: 'problem', text });
+    const advice = (kind: EmailIssue['kind'], text: string) => issues.push({ kind, severity: 'advice', text });
     if (s.mode !== 'off') {
-      if (!driver) warnings.push('Email intake is on but not connected: finish the setup wizard.');
-      if (cert.active && cert.active.daysLeft <= 30) warnings.push(`The Microsoft 365 certificate expires in ${cert.active.daysLeft} days: rotate it in Admin → Email.`);
-      if (this.lastPollOkAt && this.ctx.clock.now() - this.lastPollOkAt > 60 * 60_000) warnings.push('No successful mailbox check in over an hour.');
-      if (this.lastError) warnings.push(`Last mailbox error: ${this.lastError}`);
-      if (oldestMin !== null && oldestMin > 30) warnings.push(`An email has been waiting ${oldestMin} minutes to be processed.`);
+      if (!driver) problem('not_connected', 'Email requests are on but not connected: finish the setup in Admin → Email requests.');
+      if (cert.active && cert.active.daysLeft <= 30) {
+        problem('certificate', cert.active.daysLeft < 0 ? 'The Microsoft 365 certificate has expired. Mail waits in the mailbox until you renew it.' : `The Microsoft 365 certificate expires in ${cert.active.daysLeft} day${cert.active.daysLeft === 1 ? '' : 's'}. After that, mail waits in the mailbox until you renew it.`);
+      }
+      if (this.lastPollOkAt && this.ctx.clock.now() - this.lastPollOkAt > 60 * 60_000) problem('mailbox', 'No successful mailbox check in over an hour.');
+      if (this.lastError) problem('mailbox', `Last mailbox error: ${this.lastError}`);
+      if (oldestMin !== null && oldestMin > 30) problem('waiting', `An email has been waiting ${oldestMin} minutes to be processed.`);
+      const canary = this.store.getJson<{ ok: boolean; detail: string; checkedAt: string } | null>('email_canary', null);
+      if (canary && !canary.ok) problem('other_mailboxes', `Mailbox scope check failed: ${canary.detail}`);
       // Admins come from HALLEY_ADMIN_EMAILS (config.ts); a listed person becomes admin at their next sign-in
       const addAdmin = "Add another person's email address to HALLEY_ADMIN_EMAILS in Halley's server settings; they become an admin the next time they sign in.";
-      if (admins.length === 0) warnings.push(`No one is a Halley admin, so no one gets alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
-      else if (admins.length === 1) warnings.push(`${admins[0]!.name || admins[0]!.email} is the only Halley admin, so only they get alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
-      const canary = this.store.getJson<{ ok: boolean; detail: string; checkedAt: string } | null>('email_canary', null);
-      if (canary && !canary.ok) warnings.push(`Mailbox scope check failed: ${canary.detail}`);
+      if (admins.length === 0) advice('admins', `No one is a Halley admin, so no one gets alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
+      else if (admins.length === 1) advice('admins', `${admins[0]!.name || admins[0]!.email} is the only Halley admin, so only they get alerts about problems such as an expiring email certificate or mailbox errors. ${addAdmin}`);
       if (s.orgMonthlyBudgetUsd > 0) {
         const spent = this.monthSpend(new Date(this.ctx.clock.now()).toISOString().slice(0, 7));
-        if (spent >= 0.8 * s.orgMonthlyBudgetUsd) warnings.push(`${Math.round((100 * spent) / s.orgMonthlyBudgetUsd)}% of this month's AI budget is used.`);
+        if (spent >= 0.8 * s.orgMonthlyBudgetUsd) advice('budget', `${Math.round((100 * spent) / s.orgMonthlyBudgetUsd)}% of this month's AI budget is used.`);
       }
     }
+    const pendingTest = this.store.getJson<{ sentAt: number } | null>('email_selftest_pending', null);
     return {
       configured: Boolean(driver),
       mode: s.mode,
@@ -2268,8 +2300,10 @@ export class EmailService {
       selfTest: this.store.getJson<{ ok: boolean; detail: string; at: string } | null>('email_selftest_result', null),
       alertRecipients: admins.map((a) => ({ id: a.id, email: a.email, name: a.name })),
       staffEditors: staff.map((u) => ({ id: u.id, email: u.email, name: u.name, isAdmin: u.isAdmin })),
-      effectiveTimeZone: this.timeZone(),
-      warnings,
+      selfTestSentAt: pendingTest?.sentAt ? new Date(pendingTest.sentAt).toISOString() : null,
+      lastListPosts: this.store.lastListPosts(),
+      issues,
+      warnings: issues.map((i) => i.text),
     };
   }
 

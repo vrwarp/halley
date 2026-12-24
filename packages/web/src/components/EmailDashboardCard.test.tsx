@@ -19,7 +19,7 @@ const api = {
   addMyAlias: vi.fn(),
 };
 vi.mock("../api.js", () => ({ api }));
-vi.mock("./EmailAdminPanel.js", () => ({
+vi.mock("../email/HeldMail.js", () => ({
   HeldMailList: () => <div>held list</div>,
 }));
 

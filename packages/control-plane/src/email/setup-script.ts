@@ -32,7 +32,7 @@ export function renderSetupScript(p: SetupScriptParams = {}): string {
   What it does:
     1. Creates the shared mailbox (no license needed) if it does not exist.
     2. Creates the Entra app registration "${p.appName ?? 'Halley Mail'}" if it does not exist.
-    3. Uploads Halley's certificate (.cer downloaded from Admin -> Email) to that app. Existing
+    3. Uploads Halley's certificate (.cer downloaded from Admin -> Email requests) to that app. Existing
        certificates are kept, so the old one keeps working until Halley activates the new one.
     4. Grants Mail.ReadWrite and Mail.Send ONLY on that one mailbox, using Exchange RBAC for
        Applications scoped by the mailbox's directory object id (stable across renames).
@@ -51,7 +51,7 @@ export function renderSetupScript(p: SetupScriptParams = {}): string {
   Diagnostics: every run writes two files to -LogDirectory (default: the current folder):
     halley-mail-setup-<time>.log   full transcript, including every error with its stack
     halley-mail-setup-<time>.json  report of each step, the IDs found and the raw permission data
-  Upload the .json in Halley (Admin -> Email -> Setup -> "Check setup report"): Halley compares it
+  Give the .json to Halley (Admin -> Email requests, step 2, "Choose the file"): Halley compares it
   with its own settings and certificate. Send both files when asking for help; they contain no
   secrets (no keys, tokens or passwords).
 
@@ -320,7 +320,7 @@ try {
         Step 'Certificate' 'CHANGED' ($what -join ' ')
       }
     } else {
-      Step 'Certificate' 'WARN' "No certificate at $CertificatePath. Download it from Halley (Admin -> Email -> Setup) and rerun."
+      Step 'Certificate' 'WARN' "No certificate at $CertificatePath. Download it from Halley (Admin -> Email requests, step 2) and rerun."
     }
   } catch { Fail-Step 'Certificate' $_ }
   try {
@@ -485,7 +485,7 @@ try {
   $report.outcome = if ($report.steps.status -contains 'FAIL') { 'failed' } elseif ($report.steps.status -contains 'WARN') { 'warnings' } else { 'ok' }
 
   Write-Host ''
-  Write-Host 'Paste these into Halley (Admin -> Email -> Setup):' -ForegroundColor White
+  Write-Host 'For Halley (it also reads these from the report below):' -ForegroundColor White
   Write-Host "  Tenant ID:          $($report.tenantId)"
   Write-Host "  App (client) ID:    $($report.appId)"
   Write-Host "  Mailbox:            $Mailbox"
@@ -495,7 +495,7 @@ try {
   Write-Host '  [ ] DMARC for your domains moves toward p=reject (ask whoever runs your DNS).'
   Write-Host '  [ ] Automatic forwarding to outside addresses is blocked (Defender -> Policies -> Anti-spam -> Outbound).'
   Write-Host '  [ ] Quarantine notifications are on for admins (Defender -> Quarantine policies).'
-  Write-Host '  [ ] The NAS backup does NOT include data/email/cert-*.key (if the key is lost, rotate: about 10 minutes).'
+  Write-Host '  [ ] The NAS backup does NOT include data/email/cert-*.key (if the key is lost, renew the certificate: about 10 minutes).'
   Write-Host ''
   $report.steps | ForEach-Object { [pscustomobject]@{ Step = $_.step; Status = $_.status; Detail = $_.detail } } | Format-Table -AutoSize
 } catch {
@@ -512,7 +512,7 @@ try {
     $report | ConvertTo-Json -Depth 10 | Set-Content -Path $ReportPath -Encoding utf8
     Write-Host ''
     Write-Host "Report:     $ReportPath" -ForegroundColor White
-    Write-Host '            Upload it in Halley: Admin -> Email -> Setup -> Check setup report.'
+    Write-Host '            Give it to Halley: Admin -> Email requests, step 2, "Choose the file".'
   } catch { Write-Warning "Could not write the report to $($ReportPath): $($_.Exception.Message)" }
   if ($transcribing) {
     try { Stop-Transcript | Out-Null } catch { Write-Warning "Could not stop the transcript: $($_.Exception.Message)" }

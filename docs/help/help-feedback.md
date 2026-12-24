@@ -2,8 +2,9 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 3372374
+reviewed: 49815fe
 sources:
+  - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
   - packages/shared/src/help-replay.ts
@@ -128,8 +129,8 @@ them nothing by email and sends nothing back about it.
 
 ## For editors and admins: the Help board
 
-Open **My help** from the account menu and click **Help board** at the top (admins can also use
-**Open the Help board** on the **Admin** screen). It shows:
+Open **My help** from the account menu and click **Help board** at the top (admins also have it on
+the **Admin** screen, under the **Help** tab). It shows:
 
 - One line about Halley, checked by itself when the board opens (*Checking Halley…* while it runs):
   whether Halley's server, the assistant, email and the link to the developer all answered, for
@@ -173,11 +174,12 @@ Halley's server, there is nothing to fix in Halley's code), a case from a device
 this device)*), a case an email made (*no replay check (no device came with it)*), or a stuck case
 (*no replay check (nothing broke)*).
 
-On the **Admin** screen, **Halley Help** has Help's own small daily AI allowance (separate from the
-editing allowance), the name messages use for the developer, where help issues go on GitHub, names
-the model Help uses now with **Change Help's model** (it takes you to the AI models section's
-**Halley Help Model**), and *Help's disk cap (MB; the oldest goes first)*, saved with the other
-settings. The AI models section has **Halley Help Model**: the AI Help's own agent uses, from any
+On the **Admin** screen, the **Help** tab has **Help settings** below the board: Help's own small
+daily AI allowance (separate from the editing allowance), the name messages use for the developer,
+where help issues go on GitHub, the model Help uses now with **Change Help's model** (it takes you
+to the **AI & budget** tab, to **Halley Help Model** in the AI models section), and *Help's disk
+cap (MB; the oldest goes first)*, saved with the other settings. The AI models section has
+**Halley Help Model**: the AI Help's own agent uses, from any
 provider Halley is set up with (or follow the install). Help always uses its own small daily
 allowance.
 
