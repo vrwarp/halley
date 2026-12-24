@@ -2,7 +2,7 @@
 topic: pages
 title: Creating pages and page visibility
 summary: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
-reviewed: 4e3b02b
+reviewed: d551b26
 sources:
   - packages/web/src/components/NewPageModal.tsx
   - packages/web/src/components/NewPageCard.tsx

@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 3e12a05
+reviewed: d551b26
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
