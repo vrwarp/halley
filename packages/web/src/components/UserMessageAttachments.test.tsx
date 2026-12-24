@@ -9,10 +9,12 @@ import { ImageLightbox } from './ImageLightbox.js';
 import { UserMessageAttachments, sessionUploadUrl } from './UserMessageAttachments.js';
 
 const mockGetDebugTrace = vi.fn<() => Promise<DebugTraceDto>>();
+const mockDownloadDebugTrace = vi.fn<(id: string) => Promise<Blob>>();
 
 vi.mock('../api.js', () => ({
   api: {
     getDebugTrace: () => mockGetDebugTrace(),
+    downloadDebugTrace: (id: string) => mockDownloadDebugTrace(id),
   },
 }));
 
@@ -28,6 +30,8 @@ describe('image parsing & attachment display', () => {
     container?.remove();
     container = null;
     mockGetDebugTrace.mockReset();
+    mockDownloadDebugTrace.mockReset();
+    vi.restoreAllMocks();
   });
 
   it('extracts stagedId and filename from user messages and screenshot_page tool output', () => {
@@ -172,10 +176,29 @@ describe('image parsing & attachment display', () => {
     const text = container.textContent ?? '';
     expect(text).not.toContain('Copy MD');
     expect(text).not.toContain('.md');
-    expect(text).toContain('.json');
+    expect(text).toContain('.zip');
 
     const imgs = Array.from(container.querySelectorAll('img')).map((el) => el.getAttribute('src'));
     expect(imgs).toContain(sessionUploadUrl('sess-dbg', userImgId));
     expect(imgs).toContain(sessionUploadUrl('sess-dbg', toolImgId));
+
+    const button = container.querySelector<HTMLButtonElement>('button[title^="Download the full trace"]')!;
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+
+    mockDownloadDebugTrace.mockRejectedValueOnce(new Error('Workspace is asleep'));
+    await act(async () => button.click());
+    expect(container.textContent).toContain("Couldn't download debug trace");
+    expect(container.textContent).toContain('Workspace is asleep');
+    expect(saved).toEqual([]);
+
+    mockDownloadDebugTrace.mockResolvedValueOnce(new Blob(['zip']));
+    await act(async () => button.click());
+    expect(mockDownloadDebugTrace).toHaveBeenLastCalledWith('sess-dbg');
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatch(/^halley-trace-test-.*\.zip$/);
+    expect(container.textContent).not.toContain("Couldn't download debug trace");
   });
 });

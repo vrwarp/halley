@@ -9,6 +9,7 @@ sources:
   - packages/web/src/components/PreviewErrorCover.tsx
   - packages/web/src/hooks/usePreviewBridge.ts
   - packages/astro-dev-edit/src/hot-client.ts
+  - packages/web/src/components/DebugTraceDrawer.tsx
   - packages/web/src/components/DesktopComposer.tsx
   - packages/web/src/components/CapturePrimerModal.tsx
   - packages/web/src/components/MobileChatCard.tsx
@@ -64,7 +65,7 @@ Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift
 
 Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
-Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Formal", "Brief", "Plain" or other option; neither is a cheaper mode, and the daily limit is the same for both), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** already keeps Halley's replies to you short (a few sentences) and free of technical terms; **Developer** adds technical detail such as file names and code. Neither is a "brief" or "long" switch, and neither changes what Halley costs against your budget. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message. On a computer, this menu also includes **Diagnostics (for support)**.
+Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Formal", "Brief", "Plain" or other option; neither is a cheaper mode, and the daily limit is the same for both), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** already keeps Halley's replies to you short (a few sentences) and free of technical terms; **Developer** adds technical detail such as file names and code. Neither is a "brief" or "long" switch, and neither changes what Halley costs against your budget. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message. On a computer, this menu also includes **Diagnostics (for support)**. It opens **Agent Debug Trace**, the full record of the chat for whoever supports Halley. **.zip** there downloads that record together with the pictures Halley was shown (your attachments and its own screenshots), so check you are happy to share those before sending the file to someone.
 
 ## Attaching things: the Add button
 

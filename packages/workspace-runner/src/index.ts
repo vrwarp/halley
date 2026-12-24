@@ -190,7 +190,9 @@ export type PiRuntimeLike = Pick<
   | 'continueRun'
   | 'resolveModelAlias'
 > & {
-  getDebugTrace: () => Awaited<ReturnType<HalleyPiRuntime['getDebugTrace']>> | ReturnType<HalleyPiRuntime['getDebugTrace']>;
+  getDebugTrace: (
+    ...args: Parameters<HalleyPiRuntime['getDebugTrace']>
+  ) => Awaited<ReturnType<HalleyPiRuntime['getDebugTrace']>> | ReturnType<HalleyPiRuntime['getDebugTrace']>;
 } & Partial<
     Pick<
       HalleyPiRuntime,

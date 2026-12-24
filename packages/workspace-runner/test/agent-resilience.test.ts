@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerFileMutex } from '@halley/astro-dev-edit';
 import { ManualClock } from '../src/clock.js';
+import { TraceImageCollector } from '../src/trace-archive.js';
 import {
   HalleyPiRuntime,
   TurnLoopGuard,
@@ -517,6 +518,17 @@ describe('HalleyPiRuntime end-to-end resilience (watchdogs, partial checkpoints,
     expect(trace.flightRecorder?.some((e) => e.kind === 'tool_end' && e.toolName === 'screenshot_page')).toBe(
       true,
     );
+    expect(defOut).toContain('[image attachment omitted]');
+
+    // The downloadable trace names the image of each screenshot and carries the picture itself
+    const images = new TraceImageCollector();
+    const withImages = await h.runtime.getDebugTrace(images);
+    const shot = withImages.entries.find((e) => e.toolCallId === 'tc_shot_def')!;
+    expect(shot.images).toHaveLength(1);
+    expect(shot.images![0]!.path).toMatch(/^images\/00[12]-entry\d+-screenshot_page\./);
+    expect(shot.toolOutput).toContain(`[image attachment: ${shot.images![0]!.path}]`);
+    expect(images.files).toHaveLength(2);
+    expect(images.files[0]!.data.length).toBeGreaterThan(0);
   });
 
   it('says that the AI service refused the key, and logs it under the ids of the message that started the turn', async () => {

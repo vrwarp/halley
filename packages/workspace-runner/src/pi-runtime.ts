@@ -30,6 +30,7 @@ import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createFitImagesExtension, fitImage } from '@earendil-works/pi-durable/images/fit';
 import { MAX_PAGES_PER_CALL, pdfPreview, pdfToolsAvailable, viewPdfPages } from './pdf-pages.js';
 import { isDocx, prepareDocxForAgent } from './docx-html.js';
+import type { TraceImageCollector, TraceImageRef } from './trace-archive.js';
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import {
@@ -3209,7 +3210,11 @@ export class HalleyPiRuntime {
     ].join('\n');
   }
 
-  async getDebugTrace(): Promise<DebugTraceDto> {
+  /**
+   * The whole conversation for support. With `images`, the pictures the model saw (uploads,
+   * screenshots, PDF pages) are added to it, and each entry lists the paths of its own.
+   */
+  async getDebugTrace(images?: TraceImageCollector): Promise<DebugTraceDto> {
     const val = this.watchHandle?.value;
     const mapped = val
       ? this.mapWatchValue(val)
@@ -3231,17 +3236,22 @@ export class HalleyPiRuntime {
 
     const debugEntries: DebugTraceEntryDto[] = [];
     for (const entry of rawEntries) {
+      const position = debugEntries.length + 1;
       if (UserEntry.is(entry)) {
         const content = entry.model?.[0]?.content;
         let text = '';
         let imagesCount = 0;
+        const entryImages: TraceImageRef[] = [];
         if (typeof content === 'string') {
           text = content;
         } else if (Array.isArray(content)) {
           const texts: string[] = [];
           for (const b of content) {
             if (b.type === 'text') texts.push(b.text);
-            else if (b.type === 'image') imagesCount += 1;
+            else if (b.type === 'image') {
+              imagesCount += 1;
+              if (images) entryImages.push(images.add(b, position, 'user'));
+            }
           }
           text = texts.join('\n');
         }
@@ -3251,6 +3261,7 @@ export class HalleyPiRuntime {
           role: 'user',
           text,
           ...(imagesCount > 0 ? { imagesCount } : {}),
+          ...(entryImages.length > 0 ? { images: entryImages } : {}),
         });
       } else if (AssistantEntry.is(entry)) {
         const msg = entry.model?.[0] as
@@ -3292,13 +3303,16 @@ export class HalleyPiRuntime {
       } else if (ToolResultEntry.is(entry)) {
         const msg = entry.model?.[0];
         if (msg && msg.role === 'toolResult') {
+          const entryImages: TraceImageRef[] = [];
           const textOut = Array.isArray(msg.content)
             ? msg.content
-                .map((b) =>
-                  b.type === 'text'
-                    ? b.text
-                    : `[${b.type} attachment omitted]`,
-                )
+                .map((b) => {
+                  if (b.type === 'text') return b.text;
+                  if (!images || b.type !== 'image') return `[${b.type} attachment omitted]`;
+                  const ref = images.add(b, position, msg.toolName);
+                  entryImages.push(ref);
+                  return `[image attachment: ${ref.path}]`;
+                })
                 .join('\n')
             : '';
           debugEntries.push({
@@ -3309,6 +3323,7 @@ export class HalleyPiRuntime {
             toolName: msg.toolName,
             toolOutput: textOut,
             isError: Boolean(msg.isError),
+            ...(entryImages.length > 0 ? { imagesCount: entryImages.length, images: entryImages } : {}),
           });
         }
       } else if (CompactionEntry.is(entry)) {

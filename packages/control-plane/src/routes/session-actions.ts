@@ -170,6 +170,26 @@ export function register(app: App, ctx: ControlPlaneContext) {
       })) ?? [];
     try {
       const ep = await driver.ensureRunning(s);
+      if (c.req.query('format') === 'zip') {
+        const zip = await runnerFetch(`${ep.runnerUrl}/internal/debug/trace/archive`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ recentLogs }),
+        });
+        if (!zip.ok) {
+          await zip.body?.cancel();
+          return c.json({ error: `The workspace could not build the trace file (HTTP ${zip.status})` }, 502);
+        }
+        return new Response(zip.body, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment; filename="halley-trace.zip"',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
       const res = await runnerFetch(`${ep.runnerUrl}/internal/debug/trace`);
       const data = (await orDefault(res.json(), { error: 'Invalid debug trace response' }, 'debug-trace: runner response is not JSON', {
         sessionId: s.id,
