@@ -21,7 +21,7 @@ export interface UsePreviewBridgeOptions {
   mode: PreviewMode;
   persona: 'non-technical' | 'developer';
   isMobile: boolean;
-  /** "Ask Halley…" pressed in the preview; `from` is the element rect in page coords (clipped). */
+  /** "Ask AI" pressed in the preview; `from` is the element rect in page coords (clipped). */
   onElementContext: (ctx: ElementContext, from: PreviewRect | null) => void;
   /** The user tapped/clicked inside the preview. */
   onPreviewPointerDown: () => void;
@@ -650,7 +650,7 @@ export function usePreviewBridge({
       } else if (data.type === 'halley:preview-pointerdown') {
         onPreviewPointerDownStable();
       } else if (data.type === 'halley:element-context') {
-        // Only sent when the user explicitly presses "Ask Halley…" in the preview.
+        // Only sent when the user explicitly presses "Ask AI" in the preview.
         const frame = iframeRef.current?.getBoundingClientRect();
         let from: PreviewRect | null = null;
         if (data.rect && frame) {

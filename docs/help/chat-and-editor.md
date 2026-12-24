@@ -220,7 +220,7 @@ Visitors can't open it. Follow the steps on the chip, change sharing in Google, 
 It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or PDF** instead.
 
 **Can I point at or circle something for Halley?**
-Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask Halley**; the `editing-in-preview` topic covers that.
+Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, switch the preview to **Edit**, select the thing and press **Ask AI**; the `editing-in-preview` topic covers that.
 
 **Can I schedule a change for a later date?**
 Nothing publishes by itself on a date. The nearest thing is **Schedule follow-up** on an edit that is already published (see above): at the time you set, Halley prepares a draft and emails you, and someone still has to publish it.

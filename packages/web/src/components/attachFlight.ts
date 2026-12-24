@@ -1,7 +1,7 @@
 import type { PreviewRect } from '@halley/shared';
 
 /**
- * "Fly to chat" affordance for the preview's "Ask Halley…" button.
+ * "Fly to chat" affordance for the preview's "Ask AI" button.
  *
  * A ghost starts as an outline over the selected element (in parent-page
  * coordinates), then morphs into the chip's shape while gliding to the chip's
