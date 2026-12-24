@@ -25,6 +25,8 @@ export interface UsePreviewBridgeOptions {
   onElementContext: (ctx: ElementContext, from: PreviewRect | null) => void;
   /** The user tapped/clicked inside the preview. */
   onPreviewPointerDown: () => void;
+  /** The preview asks for a mode ("Edit it" on the offer shown at a click in Browse). */
+  onRequestMode?: (mode: PreviewMode) => void;
   /** An inline edit was saved to disk by the preview bridge. */
   onPatchSaved: () => void;
   /**
@@ -114,6 +116,7 @@ export function usePreviewBridge({
   isMobile,
   onElementContext,
   onPreviewPointerDown,
+  onRequestMode,
   onPatchSaved,
   onRouteReport,
   onNavigateRequest,
@@ -151,6 +154,7 @@ export function usePreviewBridge({
   const pendingHighlightKeyRef = useRef<string | null>(null);
   const onElementContextStable = useStableCallback(onElementContext);
   const onPreviewPointerDownStable = useStableCallback(onPreviewPointerDown);
+  const onRequestModeStable = useStableCallback((requested: PreviewMode) => onRequestMode?.(requested));
   const onPatchSavedStable = useStableCallback(onPatchSaved);
   const onNavigateRequestStable = useStableCallback((route: string) => onNavigateRequest?.(route));
   const onRouteReportStable = useStableCallback((route: string, shellInitiated: boolean) =>
@@ -649,6 +653,8 @@ export function usePreviewBridge({
         setPreviewSelectionActive(Boolean(data.active));
       } else if (data.type === 'halley:preview-pointerdown') {
         onPreviewPointerDownStable();
+      } else if (data.type === 'halley:request-mode') {
+        if (data.mode === 'edit' || data.mode === 'browse') onRequestModeStable(data.mode);
       } else if (data.type === 'halley:element-context') {
         // Only sent when the user explicitly presses "Ask AI" in the preview.
         const frame = iframeRef.current?.getBoundingClientRect();

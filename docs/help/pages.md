@@ -2,7 +2,7 @@
 topic: pages
 title: Creating pages and page visibility
 summary: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
-reviewed: 24dd397
+reviewed: d551b26
 sources:
   - packages/web/src/components/NewPageModal.tsx
   - packages/web/src/components/NewPageCard.tsx
@@ -125,9 +125,9 @@ Messages: **Enter a page address.**, **Enter a different path than the current U
 
 - **Desktop**: click the page name in the bar above the preview (it reads **Home Page** or the page address; tooltip ends **— click to switch pages**). Type in **Filter pages…** and click a page. Unlisted and Hidden pages carry a badge.
 - **Phone**: tap the page path in the top bar to open **Switch Page**.
-- In **Browse** mode (toggle on the right of the preview bar; tooltip **Browse site links (Esc)**) clicking links inside the preview follows them like a normal website. In **Edit** mode the website's own menu and links do not take you anywhere, because a click selects the thing instead; switch to **Browse** first.
+- In Browse (how the preview starts) clicking links inside the preview follows them like a normal website. In Edit mode the website's own menu and links do not take you anywhere, because a click selects the thing instead; go back to Browse first: on a computer click **Done editing** above the preview (tooltip **Stop editing so links work again (Esc)**), on a phone tap **Browse**.
 - Page links in Halley's replies and on new-page cards open that page in the preview.
-- **Reload preview** (circular arrow) refreshes the page; **Desktop view**, **Tablet view** and **Mobile view** at the far right change the preview width.
+- **Reload preview** (circular arrow) refreshes the page; **Desktop view**, **Tablet view** and **Mobile view** at the far right change the preview width. These three are left out when the window is narrower than about 820 pixels: the preview is then about as narrow as a phone already, and fills its space.
 
 ## Common questions
 

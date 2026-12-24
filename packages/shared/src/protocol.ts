@@ -102,8 +102,16 @@ export type PostMessageFromPreview =
   /** A same-origin link was clicked: the editor records the step in its own history, then navigates the frame. */
   | { type: 'halley:navigate-request'; href: string }
   | { type: 'halley:edit-error'; message: string }
-  /** Sent whenever an element selection opens or closes in the preview (used to hide mobile chat bubble). */
+  /**
+   * Sent whenever an element selection opens or closes in the preview (used to hide mobile chat bubble).
+   * The offer shown at a click in Browse ("Change this heading?") counts as a selection.
+   */
   | { type: 'halley:selection-changed'; active: boolean }
+  /**
+   * "Edit it" was pressed on the offer shown at a click in Browse. The editor owns the mode: it
+   * switches and answers with `halley:set-mode`, and the preview then selects what was clicked.
+   */
+  | { type: 'halley:request-mode'; mode: PreviewMode }
   /** Sent on pointerdown/touchstart inside the preview iframe so mobile floating chat card can dismiss cleanly. */
   | { type: 'halley:preview-pointerdown' };
 

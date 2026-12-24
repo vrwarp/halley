@@ -1,8 +1,8 @@
 ---
 topic: editing-in-preview
 title: Editing directly in the preview
-summary: Clicking things in the preview to edit text, links, images, style and blocks; Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: 24dd397
+summary: Clicking things in the preview to edit text, links, images, style and blocks; Edit this page, Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
+reviewed: d551b26
 sources:
   - packages/workspace-runner/src/fonts.ts
   - packages/workspace-runner/src/font-skill.ts
@@ -23,24 +23,35 @@ sources:
 
 # Editing directly in the preview
 
-![Edit mode with a paragraph selected: the orange frame around the preview and the dark floating bar](images/edit-selected-text.jpg)
+![Edit mode with a paragraph selected: the amber Done editing button above the preview, the orange frame around it and the dark floating bar](images/edit-selected-text.jpg)
 
 ![The three-dots menu on the floating bar, with add, duplicate, move and delete](images/edit-more-menu.jpg)
 
-The preview is a live copy of your draft. Icons on the floating bar: the chain icon is a link (**Link** among the formatting buttons, or **Edit link**), not a lock; the **Aa** icon is text formatting (**Format** on the bar; among the formatting buttons it opens **Font, size & color**); it is not spell check, and choosing something there changes the draft. The pencil icon is **Edit text** on a phone or tablet, and **Edit alt text** (a photo's description) in the **⋯** menu; a pencil never crops or replaces a photo. All of these are on the preview, not in the chat. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask AI**.
+The preview is a live copy of your draft. Icons on the floating bar: the chain icon is a link (**Link** among the formatting buttons, or **Edit link**), not a lock; the **Aa** icon is text formatting (**Format** on the bar; among the formatting buttons it opens **Font, size & color**); it is not spell check, and choosing something there changes the draft. The pencil icon is **Edit text** on a phone or tablet, and **Edit alt text** (a photo's description) in the **⋯** menu; a pencil never crops or replaces a photo. All of these are on the preview, not in the chat. While Edit is on, the button above the preview reads **Done editing** and is filled amber, and the preview has an orange frame (on a phone, the **Edit** button shows a small amber dot instead); these only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask AI**.
 
 ## Browse and Edit
 
-At the top right of the preview is a two-button switch: **Browse** and **Edit**.
+The preview works in one of two ways. In *Browse* it behaves like the real site: clicking a link goes to that page. In *Edit*, clicking selects things instead of following links.
 
-- **Browse** (tooltip **Browse site links (Esc)**): the preview behaves like the real site. Clicking a link goes to that page. Nothing can be selected.
-- **Edit** (tooltip **Edit page directly (E)**): clicking selects things instead of following links. The Edit button turns amber with a dot, and on desktop the preview gets an amber outline.
+On a computer the button **Edit this page** is above the preview, just after the page name and **Reload preview** (tooltip **Edit page directly (E)**). Click it to turn Edit on. The button then reads **Done editing** and is filled amber (tooltip **Stop editing so links work again (Esc)**), and the preview gets an amber outline. Click **Done editing** to go back to Browse. In a narrow window the same button reads only *Edit* or *Done*. There is no separate **Browse** button on a computer.
 
-The preview always starts in Browse. On desktop, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). In Edit mode on desktop, hold Ctrl or Cmd while clicking a link to follow it.
+The preview always starts in Browse. On a computer, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). If the page list, the visibility choices or the **Change page URL** panel is open, Esc closes that first and Edit stays on. In Edit mode on a computer, hold Ctrl or Cmd while clicking a link to follow it.
 
-- **Browse & Ask** conversations (desktop): clicking **Edit** (tooltip **Start an edit to switch to Edit mode**) opens the start-an-edit prompt with the note **Start an edit to edit text directly on the page.** Once the edit is started, the preview switches to Edit.
-- *View-only drafts*: the switch is not shown and the preview stays in Browse.
-- **Phone**: the switch appears in the top bar only on drafts you can edit.
+- **Phone**: the top bar has a two-button switch, **Browse** and **Edit**, only on drafts you can edit. **Edit** turns amber with a dot while it is on.
+- **Browse & Ask** conversations (computer): clicking **Edit this page** (tooltip **Start an edit to switch to Edit mode**) opens the start-an-edit prompt with the note **Start an edit to edit text directly on the page.** Once the edit is started, the preview switches to Edit.
+- *View-only drafts*: the button is not shown and the preview stays in Browse.
+
+### Clicking text or a picture while in Browse
+
+![Browse, just after clicking a paragraph: a dashed outline around it and the small dark bar with Edit it and Ask AI; the Edit this page button is above the preview](images/browse-click-offer.jpg)
+
+In a draft you can edit, clicking plain text or a picture in Browse does not change anything by itself. It puts a dashed outline around that piece and shows a small dark bar asking **Change this …?** (heading, text, picture, list item, quote or caption), with:
+
+- **Edit it** (tooltip **Switch to Edit and change this**): turns Edit on with that piece selected. On a computer, plain text gets the text cursor where you clicked, so you can type straight away; on a phone tap **Edit text** next.
+- **Ask AI** (tooltip **Ask AI about this**): attaches the piece to your chat message, the same as **Ask AI** in Edit mode. The preview stays in Browse.
+- An **X** (tooltip **Close (Esc)**). Esc, a click somewhere else, or scrolling the piece out of sight also close it, and so does double-clicking a word to select it.
+
+On a phone the bar sits at the bottom of the screen. Links, buttons and form fields work as on the real site and never show it. It is not shown in view-only drafts or in Browse & Ask conversations.
 
 ## Selecting something
 
@@ -73,7 +84,7 @@ Two small tags can appear next to the label:
 ## Images
 
 - **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**. An uploaded photo is not stored exactly as sent: it is turned the right way up, converted to a web-friendly format, and made smaller if it is wider than 2,400 pixels, so large camera photos are fine to upload.
-- If clicking a picture does nothing or **Replace** is missing (other buttons such as **Style** or **⋯** may still be there): check that **Edit** is switched on, that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
+- If clicking a picture does nothing or **Replace** is missing (other buttons such as **Style** or **⋯** may still be there): check that Edit is switched on (the button above the preview reads **Done editing**), that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
 - **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
 - Replacing or deleting a picture changes the page only. The old picture file stays in the site's photo library, and the old page stays live until you publish. If a picture must be gone entirely, ask Halley to delete the file as well, then publish.
 - **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped. Until you choose, the middle of the photo is kept. There is no freehand crop tool.
@@ -113,7 +124,7 @@ Greyed-out entries are not possible for this piece (see below). Choices under **
 
 ## Ask AI about a selection
 
-Press **Ask AI** (on a phone it may read **Ask AI to edit**). The selection only tells Halley which piece you are pointing at; Halley can still read the rest of the page and the site, so you can select one thing and ask about another. The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message (the chip reads the kind of piece, then its text, and has an X to remove it; if it names a section or something else than what you meant, remove it and pick again); on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. Nothing is attached by clicking in **Browse** mode. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
+Press **Ask AI** (on a phone it may read **Ask AI to edit**). The selection only tells Halley which piece you are pointing at; Halley can still read the rest of the page and the site, so you can select one thing and ask about another. The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message (the chip reads the kind of piece, then its text, and has an X to remove it; if it names a section or something else than what you meant, remove it and pick again); on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. In Browse, clicking text or a picture attaches nothing by itself; the bar that appears has its own **Ask AI** (see "Clicking text or a picture while in Browse"). (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
 
 ## Undo and redo
 
@@ -195,13 +206,16 @@ Colour swatches and font choices are never greyed out: a choice is either offere
 ## Common questions
 
 **Why does clicking a link not take me anywhere?**
-You are in **Edit** mode, where clicks select things. Switch to **Browse** (or press Esc), or Ctrl/Cmd-click the link on desktop.
+You are in Edit mode, where clicks select things. Click **Done editing** above the preview (or press Esc; on a phone tap **Browse**), or Ctrl/Cmd-click the link on a computer.
 
 **I clicked some text and nothing lets me type. Why?**
-First check the basics: **Edit** is switched on (amber), the draft is yours to edit (no **Read-only** badge in the top bar), and Halley is not busy (no amber working bar). If those are fine, that text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask AI** and describe the change.
+First check the basics: Edit is switched on (the button above the preview reads **Done editing**; on a phone **Edit** is amber), the draft is yours to edit (no **Read-only** badge in the top bar), and Halley is not busy (no amber working bar). If those are fine, that text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask AI** and describe the change.
 
-**Why is the Edit button missing?**
-The draft is view-only for you, or (on a phone) you are in a conversation that can't edit yet. In a Browse & Ask conversation on desktop, clicking **Edit** offers to start an edit first.
+**Why is the Edit this page button missing?**
+The draft is view-only for you, or (on a phone, where the switch reads **Browse** and **Edit**) you are in a conversation that can't edit yet. In a Browse & Ask conversation on a computer, clicking **Edit this page** offers to start an edit first.
+
+**I clicked some text and a small bar asked "Change this text?". What is that?**
+You were in Browse, where a click on text or a picture offers the two ways to change it: **Edit it** switches to Edit with that piece selected, and **Ask AI** attaches it to your chat message. Press the X or click elsewhere if you were only looking.
 
 **I changed the header on one page and it changed everywhere.**
 Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.

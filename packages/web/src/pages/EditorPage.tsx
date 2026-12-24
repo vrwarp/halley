@@ -16,6 +16,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Camera,
   Check,
   CheckCircle2,
@@ -32,9 +33,11 @@ import {
   Lock,
   MessageSquare,
   MoreHorizontal,
+  PenLine,
   RefreshCw,
   RotateCcw,
   Send,
+  Sparkles,
   Undo2,
   X,
   Zap,
@@ -247,6 +250,15 @@ export function EditorPage({
       ? 'mobile'
       : 'desktop',
   );
+  /**
+   * Under 820 px the preview beside the chat is about as wide as a phone, so another screen size
+   * would look the same (or not fit): the preview fills its space and the toolbar leaves the
+   * screen-size buttons out. The choice made in a wider window comes back when there is room.
+   */
+  const [tooNarrowForScreenSizes, setTooNarrowForScreenSizes] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 819px)').matches,
+  );
+  const shownViewport = tooNarrowForScreenSizes && !isMobile ? 'desktop' : viewport;
   const [showPageSwitcher, setShowPageSwitcher] = useState(false);
   const [routeQuery, setRouteQuery] = useState('');
   const [showNewPageModal, setShowNewPageModal] = useState(false);
@@ -359,7 +371,14 @@ export function EditorPage({
     };
     onChange();
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const narrowMq = window.matchMedia('(max-width: 819px)');
+    const onNarrowChange = () => setTooNarrowForScreenSizes(narrowMq.matches);
+    onNarrowChange();
+    narrowMq.addEventListener('change', onNarrowChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      narrowMq.removeEventListener('change', onNarrowChange);
+    };
   }, []);
 
   const {
@@ -453,6 +472,10 @@ export function EditorPage({
       if (isMobile) {
         setMobileChatOpen(false);
       }
+    },
+    onRequestMode: (requested) => {
+      // "Edit it" on the offer shown at a click in Browse; only drafts this person can edit have it.
+      if (requested === 'browse' || (session?.canEdit && session.kind !== 'browse')) setMode(requested);
     },
     onPatchSaved: () => {
       clearStaleFailedPublish();
@@ -709,7 +732,7 @@ export function EditorPage({
   } = useComposer({
     sessionId,
     canEdit: canChat,
-    editorContext: { currentRoute, viewport, mode },
+    editorContext: { currentRoute, viewport: shownViewport, mode },
     dispatch: dispatchClientMessage,
   });
 
@@ -729,7 +752,7 @@ export function EditorPage({
       contextChips: [],
       attachments: [],
       googleResources: [],
-      editorContext: { currentRoute: error.route, viewport, mode },
+      editorContext: { currentRoute: error.route, viewport: shownViewport, mode },
     });
     return ok !== false;
   };
@@ -1311,7 +1334,7 @@ export function EditorPage({
   }, [currentRoute, pageRequestsMap]);
 
   const handleRetryPageRequest = async (pageRequestId: string) => {
-    const res = await api.retryPageRequest(sessionId, pageRequestId, viewport);
+    const res = await api.retryPageRequest(sessionId, pageRequestId, shownViewport);
     if (res.pageRequest) {
       upsertPageRequest(res.pageRequest);
     }
@@ -2082,16 +2105,18 @@ export function EditorPage({
 
           {session.canEdit && (
             <>
+              {/* Under 768 px there is no room for its label, and the icon alone looks just like
+                  "Reload preview" below it, so there it moves into the … menu. */}
               <button
                 type="button"
                 disabled={syncing || live.busy}
                 data-help-id="chat.get-latest"
                 onClick={() => void handleManualSync()}
                 title="Bring in the latest live website updates"
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                className="hidden md:inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span className="hidden md:inline">{syncing ? 'Updating…' : 'Get latest'}</span>
+                <span>{syncing ? 'Updating…' : 'Get latest'}</span>
               </button>
 
               <div className="relative flex items-center">
@@ -2178,7 +2203,8 @@ export function EditorPage({
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 hover:text-stone-900'
               }`}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
+              {syncing && <RefreshCw className="h-3.5 w-3.5 animate-spin md:hidden" />}
+              <MoreHorizontal className={`h-3.5 w-3.5 ${syncing ? 'hidden md:block' : ''}`} />
             </button>
 
             {showMoreMenu && (
@@ -2187,6 +2213,32 @@ export function EditorPage({
                 aria-label="More draft actions"
                 className="absolute right-0 top-10 z-40 w-64 rounded-xl border border-stone-200 bg-white p-1.5 shadow-[0_14px_32px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.04)]"
               >
+                {session.canEdit && (
+                  <div className="md:hidden">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={syncing || live.busy}
+                      data-help-id="chat.get-latest"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        void handleManualSync();
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100 disabled:opacity-40"
+                    >
+                      <RefreshCw className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600 ${syncing ? 'animate-spin' : ''}`} />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-stone-900">
+                          {syncing ? 'Updating…' : 'Get latest'}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-stone-500">
+                          Bring in the latest live website updates
+                        </span>
+                      </span>
+                    </button>
+                    <div className="my-1.5 h-px bg-stone-100" />
+                  </div>
+                )}
                 {session.canEdit && !isContributorViewer && (
                   <>
                     <button
@@ -2672,9 +2724,46 @@ export function EditorPage({
                 </div>
               ) : (
                 <div className="space-y-3 py-1 text-sm text-stone-600">
-                  <p className="text-xs leading-relaxed text-stone-500">
-                    Ask Halley to edit this page, or switch the preview to <strong>Edit</strong> to change text directly.
-                  </p>
+                  {session.canEdit ? (
+                    <div>
+                      <p className="mb-2 text-[11px] font-semibold tracking-[0.04em] text-stone-400 uppercase">
+                        Two ways to change this page
+                      </p>
+                      <div className="grid gap-2">
+                        <div className="flex items-start gap-2.5 rounded-xl border border-stone-200 bg-white px-3 py-2.5">
+                          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                          <div>
+                            <p className="text-[13px] leading-tight font-semibold text-stone-900">Ask Halley</p>
+                            <p className="mt-0.5 text-xs leading-snug text-stone-500">Describe the change in the box below.</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          data-help-id="chat.edit-yourself"
+                          onClick={() => setMode('edit')}
+                          aria-pressed={mode === 'edit'}
+                          className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(180,83,9,0.08)] transition hover:bg-amber-100"
+                        >
+                          <PenLine className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13px] leading-tight font-semibold text-amber-900">Edit it yourself</span>
+                            <span className="mt-0.5 block text-xs leading-snug text-amber-800">
+                              Click any text or picture on the page and change it.
+                            </span>
+                          </span>
+                          {mode === 'edit' ? (
+                            <Check className="mt-2 h-4 w-4 shrink-0 text-amber-700" strokeWidth={2.6} />
+                          ) : (
+                            <ArrowRight className="mt-2 h-4 w-4 shrink-0 text-amber-700" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ) : isBrowseOnly ? (
+                    <p className="text-xs leading-relaxed text-stone-500">
+                      Ask Halley about this site. To change something, press <strong>Start editing</strong>.
+                    </p>
+                  ) : null}
                   {session.canEdit && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       <button
@@ -3126,7 +3215,8 @@ export function EditorPage({
                 openPromoteModal({ contextMessage: contextHint, afterPromote })
               }
               mode={mode}
-              viewport={viewport}
+              viewport={shownViewport}
+              showViewportSwitcher={!tooNarrowForScreenSizes}
               showPageSwitcher={showPageSwitcher}
               onShowPageSwitcherChange={setShowPageSwitcher}
               onRefreshRoutes={async () => {
@@ -3165,9 +3255,9 @@ export function EditorPage({
               style={{
                 width: isMobile
                   ? '100%'
-                  : viewport === 'mobile'
+                  : shownViewport === 'mobile'
                     ? '390px'
-                    : viewport === 'tablet'
+                    : shownViewport === 'tablet'
                       ? '768px'
                       : '100%',
               }}
@@ -3186,7 +3276,7 @@ export function EditorPage({
                 <PreviewMarkupOverlay
                   frame={markupFrame}
                   route={currentRoute}
-                  viewport={viewport}
+                  viewport={shownViewport}
                   onAttach={async (file) => {
                     await addImageFile(file);
                     setMarkupFrame(null);
@@ -3733,7 +3823,7 @@ export function EditorPage({
                   currentRoute={currentRoute}
                   currentRouteEntry={siteRoutes.find((r) => r.route === currentRoute)}
                   canEdit={session.canEdit}
-                  viewport={viewport}
+                  viewport={shownViewport}
                   inlineMobile
                   onVisibilityChanged={async () => {
                     await loadSessionMeta();
@@ -4076,7 +4166,7 @@ export function EditorPage({
           sessionId={session.id}
           initialTitle={newPageInitialTitle}
           currentRoute={currentRoute}
-          editorContext={{ currentRoute, viewport, mode }}
+          editorContext={{ currentRoute, viewport: shownViewport, mode }}
           isBusy={live.busy}
           spendCapped={spend.capped}
           onClose={() => setShowNewPageModal(false)}

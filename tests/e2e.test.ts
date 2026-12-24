@@ -48,7 +48,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await frameLocator.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
 
       // 3. Switch to Edit mode (Browse is default) and verify clicking a nested <span> inside <h1> promotes cleanly to the whole <h1>
-      await page.click('button:has-text("Edit")');
+      await page.click('button:has-text("Edit this page")');
       await waitForPreviewEditMode(page);
       const h1El = frameLocator.locator('h1').first();
       const h1Span = frameLocator.locator('h1 span.serif-accent');
@@ -215,7 +215,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
         await page.screenshot({ path: path.join(shotsDir, '01-mobile-editor-bubble.png') });
       }
 
-      // 2. Switch to Edit mode -> Tap 1 selects paragraph without opening contentEditable
+      // 2. Switch to Edit mode (the phone keeps its Browse | Edit pair) -> Tap 1 selects paragraph without opening contentEditable
       await page.click('button:has-text("Edit")');
       await waitForPreviewEditMode(page);
       const pEl = frameLocator.locator('p').first();
@@ -431,7 +431,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       expect(cookies.some((c) => c.name === 'halley_preview_session')).toBe(false);
 
       // Edit h1 inline on Tab A ONLY
-      await pageA.click('button:has-text("Edit")');
+      await pageA.click('button:has-text("Edit this page")');
       await waitForPreviewEditMode(pageA);
       const h1A = frameA.locator('h1').first();
       await h1A.click();
@@ -497,7 +497,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       const frame = page.frameLocator('iframe');
       await frame.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
 
-      await page.click('button:has-text("Edit")');
+      await page.click('button:has-text("Edit this page")');
       await waitForPreviewEditMode(page);
       const pEl = frame.locator('p').first();
       await pEl.click();

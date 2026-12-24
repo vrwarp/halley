@@ -203,6 +203,8 @@ const LABEL_WORDS: Record<string, string> = {
   'dashboard.new-edit': 'New edit',
   'dashboard.title': 'the box for what to change',
   'preview.edit-mode': 'Edit',
+  'preview.edit-done': 'Done editing',
+  'chat.edit-yourself': 'Edit it yourself',
   'page.switcher': 'the page list',
   'chat.open': 'the chat button',
   'editor.more': 'More actions',

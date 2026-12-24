@@ -6,7 +6,6 @@ import {
   EyeOff,
   FilePlus,
   Monitor,
-  MousePointer,
   Pencil,
   PenLine,
   Plus,
@@ -28,6 +27,8 @@ interface PreviewToolbarProps {
   onRequireEdit?: (contextHint: string, afterPromote?: 'edit-mode' | 'new-page') => void;
   mode: PreviewMode;
   viewport: PreviewViewport;
+  /** False when the window is too narrow for a second screen size to look any different. */
+  showViewportSwitcher?: boolean;
   showPageSwitcher: boolean;
   onShowPageSwitcherChange: (open: boolean) => void;
   onRefreshRoutes: () => Promise<void>;
@@ -51,6 +52,7 @@ export function PreviewToolbar({
   onRequireEdit,
   mode,
   viewport,
+  showViewportSwitcher = true,
   showPageSwitcher,
   onShowPageSwitcherChange,
   onRefreshRoutes,
@@ -73,6 +75,7 @@ export function PreviewToolbar({
   const isUnlisted = visibility !== 'public';
   const showWriteControls = canEdit || isBrowseOnly;
   const hasInlinePageActions = showWriteControls && !isHome;
+  const editing = mode === 'edit';
 
   // Close inline popovers when route changes
   useEffect(() => {
@@ -99,10 +102,12 @@ export function PreviewToolbar({
     };
 
     document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    // On the way down (capture), so this runs before the editor's own Esc shortcut whichever of the
+    // two was registered first: Esc on an open panel closes the panel and does not also leave Edit.
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [showPageSwitcher, activeToolPopover, onShowPageSwitcherChange]);
 
@@ -138,9 +143,18 @@ export function PreviewToolbar({
   });
 
   return (
-    <div className="hidden h-11 shrink-0 items-center justify-between gap-3 border-b border-[#E7E5E4] bg-[#FAF9F7] px-3.5 sm:flex">
-      {/* Left: Far-left locked + Page | Unified 3-zone URL bar + standalone Reload */}
-      <div className="flex min-w-0 items-center gap-1.5">
+    <div className="@container hidden h-11 shrink-0 border-b border-[#E7E5E4] bg-[#FAF9F7] sm:block">
+      {/*
+        One row: + Page | page picker, Reload | Edit this page ... screen sizes.
+        Only the page picker gives way when the row is tight, and only down to its own minimum
+        width (then the "Live refresh off" chip, which may shrink away); everything else keeps its
+        size. So no control can be drawn over another: the page picker used to cover the mode
+        switch between 640 and 900 px. Labels shorten by the toolbar's own width (@[..px]), which
+        depends on the chat panel beside it. The steps are set so that the minimum sizes fit from
+        the narrowest toolbar (340 px, a 640 px window) up; tests/toolbar-layout.e2e.test.ts
+        checks every width.
+      */}
+      <div className="flex h-full items-center gap-1.5 px-3.5">
         {showWriteControls && (
           <>
             <button
@@ -158,15 +172,15 @@ export function PreviewToolbar({
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-2 text-xs font-medium text-stone-700 transition hover:bg-stone-200/60 hover:text-stone-900"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Page</span>
+              <span className={showViewportSwitcher ? 'hidden @[500px]:inline' : 'hidden @[408px]:inline'}>Page</span>
             </button>
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-[#E2DFDA]" />
           </>
         )}
 
-        <div ref={urlClusterRef} className="relative flex min-w-0 items-center gap-1">
+        <div ref={urlClusterRef} className="relative flex min-w-[144px] items-center gap-1 @[568px]:min-w-[208px]">
           <div
-            className={`inline-flex h-[30px] min-w-[176px] max-w-full items-stretch overflow-hidden rounded-lg border bg-white shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition ${
+            className={`inline-flex h-[30px] min-w-[112px] max-w-full items-stretch overflow-hidden rounded-lg border bg-white shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition @[568px]:min-w-[176px] ${
               showPageSwitcher || activeToolPopover
                 ? 'border-[#C7C2BA] ring-2 ring-stone-900/[0.05]'
                 : 'border-[#E2DFDA] hover:border-stone-300'
@@ -236,24 +250,13 @@ export function PreviewToolbar({
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
-          {liveRefreshOff && (
-            <button
-              type="button"
-              onClick={onReloadPreview}
-              title="Changes still appear in the preview, a little later than usual. Click to reload it now."
-              className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[11px] font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-600/30 transition hover:bg-amber-100"
-            >
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              Live refresh off
-            </button>
-          )}
 
           {/* De-boxed Page Switcher Dropdown */}
           {showPageSwitcher && (
             <div
               role="dialog"
               aria-label="Switch page"
-              className="absolute left-0 top-9 z-40 w-[336px] overflow-hidden rounded-xl border border-stone-300 bg-white shadow-xl"
+              className="absolute left-0 top-9 z-40 w-[336px] max-w-[calc(100cqw-74px)] overflow-hidden rounded-xl border border-stone-300 bg-white shadow-xl @[408px]:max-w-[calc(100cqw-110px)]"
             >
               {hasInlinePageActions && (
                 <div className="border-b border-[#E7E5E4] bg-[#FAF9F7] px-3 py-2.5">
@@ -399,90 +402,95 @@ export function PreviewToolbar({
             />
           )}
         </div>
-      </div>
 
-      {/* Right: Quiet recessed [ Browse | Edit ] tray | Bare quiet viewport icon strip */}
-      <div className="flex shrink-0 items-center gap-2">
+        {liveRefreshOff && (
+          <button
+            type="button"
+            onClick={onReloadPreview}
+            title="Changes still appear in the preview, a little later than usual. Click to reload it now."
+            aria-label="Live refresh off"
+            className="inline-flex h-6 min-w-0 shrink items-center gap-1.5 overflow-hidden rounded-full bg-amber-50 px-2 text-[11px] font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-600/30 transition hover:bg-amber-100"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+            <span className="hidden @[700px]:inline">Live refresh off</span>
+          </button>
+        )}
+
+        {/*
+          The mode: one button that says what you can do next, beside the page it applies to.
+          Browse (the default) = links work; Edit = clicks select things.
+        */}
         {showWriteControls && (
           <>
-            <div
-              role="group"
-              aria-label="Preview interaction mode"
-              className="inline-flex h-[30px] items-center gap-0.5 rounded-lg bg-[#EFECE7] p-[2.5px]"
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-[#E2DFDA]" />
+            <button
+              data-help-id={editing ? 'preview.edit-done' : 'preview.edit-mode'}
+              type="button"
+              onClick={() => {
+                if (isBrowseOnly && onRequireEdit) {
+                  onRequireEdit('Start an edit to edit text directly on the page.', 'edit-mode');
+                } else {
+                  onChangeMode(editing ? 'browse' : 'edit');
+                }
+              }}
+              aria-label={editing ? 'Done editing' : 'Edit this page'}
+              title={
+                editing
+                  ? 'Stop editing so links work again (Esc)'
+                  : isBrowseOnly
+                    ? 'Start an edit to switch to Edit mode'
+                    : 'Edit page directly (E)'
+              }
+              className={`inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold whitespace-nowrap transition ${
+                editing
+                  ? 'border-amber-800 bg-amber-700 text-white shadow-[0_1px_2px_rgba(180,83,9,0.25)] hover:bg-amber-800'
+                  : 'border-amber-600/80 bg-amber-50 text-amber-800 shadow-[0_1px_2px_rgba(180,83,9,0.14)] hover:bg-amber-100'
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => onChangeMode('browse')}
-                aria-pressed={mode === 'browse'}
-                title="Browse site links (Esc)"
-                className={`inline-flex h-[25px] items-center justify-center gap-[5px] rounded-md px-2.5 text-[11.5px] whitespace-nowrap transition ${
-                  mode === 'browse'
-                    ? 'bg-white font-semibold text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-stone-900/[0.06]'
-                    : 'font-medium text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
-                  <MousePointer className="h-3 w-3" />
+              {editing ? <Check className="h-3.5 w-3.5" strokeWidth={2.6} /> : <PenLine className="h-3.5 w-3.5" strokeWidth={2.2} />}
+              <span>
+                {editing ? 'Done' : 'Edit'}
+                <span className="hidden @[372px]:inline">{editing ? ' editing' : ' this page'}</span>
+              </span>
+              {!isBrowseOnly && (
+                <span
+                  aria-hidden="true"
+                  className="hidden h-[17px] min-w-[17px] items-center justify-center rounded border border-current px-1 text-[10px] leading-none font-semibold opacity-60 @[608px]:inline-flex pointer-coarse:hidden!"
+                >
+                  {editing ? 'Esc' : 'E'}
                 </span>
-                <span>Browse</span>
-              </button>
-              <button
-                data-help-id="preview.edit-mode"
-                type="button"
-                onClick={() => {
-                  if (isBrowseOnly && onRequireEdit) {
-                    onRequireEdit('Start an edit to edit text directly on the page.', 'edit-mode');
-                  } else {
-                    onChangeMode('edit');
-                  }
-                }}
-                aria-pressed={mode === 'edit'}
-                title={isBrowseOnly ? 'Start an edit to switch to Edit mode' : 'Edit page directly (E)'}
-                className={`inline-flex h-[25px] items-center justify-center gap-[5px] rounded-md px-2.5 text-[11.5px] whitespace-nowrap transition ${
-                  mode === 'edit'
-                    ? 'bg-white font-semibold text-amber-800 shadow-[0_1px_2px_rgba(180,83,9,0.12)] ring-1 ring-amber-600/50'
-                    : 'font-medium text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
-                  {mode === 'edit' ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
-                  ) : (
-                    <PenLine className="h-3 w-3" />
-                  )}
-                </span>
-                <span>Edit</span>
-              </button>
-            </div>
-            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-[#E2DFDA]" />
+              )}
+            </button>
           </>
         )}
 
-        <div role="group" aria-label="Preview viewport" className="inline-flex items-center gap-0.5">
-          {(
-            [
-              { id: 'desktop', label: 'Desktop view', Icon: Monitor },
-              { id: 'tablet', label: 'Tablet view', Icon: Tablet },
-              { id: 'mobile', label: 'Mobile view', Icon: Smartphone },
-            ] as const
-          ).map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onChangeViewport(id)}
-              aria-pressed={viewport === id}
-              aria-label={label}
-              title={label}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition ${
-                viewport === id
-                  ? 'bg-[#E8E4DE] text-stone-900'
-                  : 'text-stone-400 hover:bg-stone-200/50 hover:text-stone-700'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-            </button>
-          ))}
-        </div>
+        {showViewportSwitcher && (
+          <div role="group" aria-label="Preview viewport" className="ml-auto inline-flex shrink-0 items-center gap-0.5">
+            {(
+              [
+                { id: 'desktop', label: 'Desktop view', Icon: Monitor },
+                { id: 'tablet', label: 'Tablet view', Icon: Tablet },
+                { id: 'mobile', label: 'Mobile view', Icon: Smartphone },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChangeViewport(id)}
+                aria-pressed={viewport === id}
+                aria-label={label}
+                title={label}
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition ${
+                  viewport === id
+                    ? 'bg-[#E8E4DE] text-stone-900'
+                    : 'text-stone-400 hover:bg-stone-200/50 hover:text-stone-700'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
