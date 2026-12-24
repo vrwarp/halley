@@ -35,7 +35,7 @@ sources:
 
 ## Layout
 
-On a computer the screen has a **top bar**, the **chat** on the left, and the **preview** of your draft website on the right with its own small bar. On a phone the preview fills the screen and the chat opens from a floating round button (see "On a phone"). Nothing here changes the live website until the draft is published.
+On a computer the screen has a **top bar**, the **chat** on the left, and the **preview** of your draft website on the right with its own small bar. On a phone the preview fills the screen and the chat is a card floating over it, open when you enter the draft (see "On a phone"). Nothing here changes the live website until the draft is published.
 
 ## Top bar (computer)
 
@@ -159,7 +159,7 @@ A draft has one name. The title in the top bar, the name on its dashboard card a
 The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
 
 - Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Help** (Halley Help).
-- The round button opens the chat card; **Show history** opens **Conversation History**.
+- The chat card is open when you enter a draft you can chat in. Tap the X at its top right, or anywhere on the preview, to close it and see the whole page; the round button opens it again. In a draft you cannot chat in, the card starts closed. **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Redirect**.
 - **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.
 

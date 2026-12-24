@@ -540,7 +540,6 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
     await journey(
       'CUJ 17 phone',
       async ({ page }) => {
-        await page.locator('button[aria-label="Open Halley chat"]').click();
         const chat = page.locator('[role="dialog"][aria-label="Halley chat"]');
         await chat.waitFor({ state: 'visible', timeout: 10_000 });
         await chat.locator('textarea').fill('Add a volunteer link to the I\'m New page');

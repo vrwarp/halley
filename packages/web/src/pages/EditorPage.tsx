@@ -259,7 +259,8 @@ export function EditorPage({
   const [showDebug, setShowDebug] = useState(false);
 
   // Mobile-specific UI state
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  /** 'initial': nobody has opened or closed the chat card yet; it starts open wherever there is a chat box. */
+  const [mobileChat, setMobileChatOpen] = useState<boolean | 'initial'>('initial');
   const [mobileBubblePos, setMobileBubblePos] = useState<BubblePos>(() => defaultBubblePos());
   const [mobileCompletionToast, setMobileCompletionToast] = useState<string | null>(null);
   const [mobileSheet, setMobileSheet] = useState<
@@ -524,8 +525,9 @@ export function EditorPage({
     [],
   );
 
-  // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app.
-  useBackDismiss(isMobile && mobileChatOpen && 'chat', () => setMobileChatOpen(false));
+  // Back closes the top overlay (sheet, modal, chat card) instead of leaving the app. A chat card that
+  // merely started open is not a step the person took, so Back leaves the draft as usual.
+  useBackDismiss(isMobile && mobileChat === true && 'chat', () => setMobileChatOpen(false));
   useBackDismiss(isMobile && mobileSheet, (prev) =>
     setMobileSheet(prev as typeof mobileSheet),
   );
@@ -656,6 +658,7 @@ export function EditorPage({
   // Halley Help (Get help from the draft's menus)
   const help = useHelp();
   const canChat = Boolean(session?.canChat ?? session?.canEdit);
+  const mobileChatOpen = mobileChat === 'initial' ? canChat && !showProposalThread : mobileChat;
   const [continuingRun, setContinuingRun] = useState(false);
   useEffect(() => {
     if (live.busy || !live.runFailure) setContinuingRun(false);
