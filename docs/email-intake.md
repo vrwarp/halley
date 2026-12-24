@@ -68,7 +68,8 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
   what the last card in the conversation showed. If it is different and there is something to publish, the
   card is there. If not, only when the AI asks for it (someone wants to see or publish the draft). When
   that has gone live, the card says so. If the picture can't be taken within a minute, the card comes
-  without it.
+  without it. The picture shows the page as on a phone, so its words can be read, cropped around the first
+  thing that changed; if only the computer version of the page looks different, it shows that.
 - **When Halley stays quiet.** Thanks, or people on the email talking to each other: no email goes out and
   the Email log says why (`no_reply`). A first email to Halley alone always gets an answer.
 - **A claimed change is checked.** If the AI says it changed the website but nothing in the draft changed, it

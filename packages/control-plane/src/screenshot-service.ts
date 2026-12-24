@@ -33,12 +33,12 @@ const DEFAULT_CAPTURE_DEADLINE_MS = 60_000;
 const DEFAULT_RECYCLE_AFTER_CAPTURES = 200;
 const BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 
-/** Too many captures already waiting: callers should answer 503 and let the client retry. */
-/** Runs in the page: see `renderChangePicture`. Twice the shown width, so it stays sharp on phones. */
+/** Runs in the page: see `renderChangePicture`. Phone pictures keep their size and give a square; computer ones a wide strip. */
 const CHANGE_PICTURE_JS = `async (live, draft) => {
-  const W = 956, H = 560, load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('picture unreadable')); i.src = src; });
+  const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('picture unreadable')); i.src = src; });
   const d = await load(draft), l = live ? await load(live) : null, w = 240;
   const pixels = (img, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, img.height * w / img.width); return x.getImageData(0, 0, w, h).data; };
+  const W = Math.min(d.width, 956), H = d.width < 600 ? W : W * 0.6;
   let top = 0;
   if (l) {
     const h = Math.max(1, Math.ceil(Math.max(d.height * w / d.width, l.height * w / l.width)));
@@ -59,6 +59,7 @@ const CHANGE_PICTURE_JS = `async (live, draft) => {
   return c.toDataURL('image/jpeg', 0.82);
 }`;
 
+/** Too many captures already waiting: callers should answer 503 and let the client retry. */
 export class ScreenshotBusyError extends Error {
   readonly status = 503;
   constructor(queued: number) {
