@@ -62,7 +62,6 @@ interface Props {
     },
   ) => void;
   onOpenAdmin: () => void;
-  onOpenOptimize?: () => void;
   onRefresh: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -148,7 +147,6 @@ export function DashboardPage({
   onTabChange,
   onOpenSession,
   onOpenAdmin,
-  onOpenOptimize,
   onRefresh,
   onLogout,
 }: Props) {
@@ -427,7 +425,6 @@ export function DashboardPage({
               user={user}
               spend={spend}
               onOpenAdmin={onOpenAdmin}
-              onOpenOptimize={onOpenOptimize}
               onLogout={onLogout}
             />
           </div>

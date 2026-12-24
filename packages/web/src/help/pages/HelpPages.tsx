@@ -87,7 +87,8 @@ function CaseRow({ c, onOpen }: { c: HelpCase; onOpen: () => void }) {
   );
 }
 
-export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenCase: (id: string) => void }) {
+/** `onOpenBoard` is given for editors and admins only: the way from here to everyone's reports. */
+export function MyHelpPage({ onBack, onOpenCase, onOpenBoard }: { onBack: () => void; onOpenCase: (id: string) => void; onOpenBoard?: () => void }) {
   const help = useHelp();
   const { data, error } = useLoad(() => helpApi.listCases());
   return (
@@ -96,9 +97,16 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         <p className="text-sm" style={{ color: C.soft }}>
           Everything you asked Help about, newest first. Each has a code you can read out to whoever helps you.
         </p>
-        <button type="button" onClick={() => help.open({ source: 'menu' })} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
-          Help
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenBoard && (
+            <button type="button" data-testid="my-help-open-board" onClick={onOpenBoard} className="min-h-11 rounded-2xl border bg-white px-4 text-sm font-semibold" style={{ borderColor: C.border, color: C.ink }}>
+              Help board
+            </button>
+          )}
+          <button type="button" onClick={() => help.open({ source: 'menu' })} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
+            Help
+          </button>
+        </div>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows here.</p>}

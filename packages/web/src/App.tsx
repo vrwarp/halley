@@ -7,7 +7,7 @@ import { getAppHistory, useAppHref } from './lib/app-history.js';
 import { useHelp, useHelpPlace } from './help/HelpProvider.js';
 import { openReplayNext } from './help/replay/ReplayView.js';
 import { HelpAdminPage, HelpCasePage, MyHelpPage } from './help/pages/HelpPages.js';
-import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
+import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, helpAdminUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
 import { getRecorder } from './help/instance.js';
 import { recordScreen } from './help/instrument.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
@@ -269,7 +269,6 @@ export function App() {
         onTabChange={(tab) => getAppHistory().navigate(dashboardUrl(tab))}
         onOpenSession={(id, opts) => openSession(id, opts)}
         onOpenAdmin={() => getAppHistory().navigate(adminUrl(false), { fromRoot: true })}
-        onOpenOptimize={() => getAppHistory().navigate(adminUrl(true), { fromRoot: true })}
         onRefresh={refresh}
         onLogout={async () => {
           try {
@@ -295,7 +294,15 @@ export function App() {
             onOpenSession={(id) => openSession(id)}
           />
         ) : (
-          <MyHelpPage onBack={() => upToDashboard()} onOpenCase={openCase} />
+          <MyHelpPage
+            onBack={() => upToDashboard()}
+            onOpenCase={openCase}
+            onOpenBoard={
+              auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor'
+                ? () => getAppHistory().navigate(helpAdminUrl(), { fromRoot: true })
+                : undefined
+            }
+          />
         )
       ) : route.screen === 'help-admin' && (auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor') ? (
         <HelpAdminPage onBack={() => upToDashboard()} onOpenCase={openCase} />

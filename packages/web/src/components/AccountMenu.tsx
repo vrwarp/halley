@@ -1,16 +1,15 @@
 import type { SpendStatusDto, UserDto } from '@halley/shared';
-import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share, Wrench, Zap } from 'lucide-react';
+import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useHelp } from '../help/HelpProvider.js';
 import { getAppHistory } from '../lib/app-history.js';
-import { helpAdminUrl, myHelpUrl } from '../lib/app-route.js';
+import { myHelpUrl } from '../lib/app-route.js';
 import { usePwaInstall } from '../pwa/usePwaInstall.js';
 
 interface AccountMenuProps {
   user: UserDto;
   spend: SpendStatusDto;
   onOpenAdmin: () => void;
-  onOpenOptimize?: () => void;
   onLogout: () => void;
 }
 
@@ -38,7 +37,6 @@ export function AccountMenu({
   user,
   spend,
   onOpenAdmin,
-  onOpenOptimize,
   onLogout,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -50,9 +48,8 @@ export function AccountMenu({
   const initials = getUserInitials(user.name, user.email);
   const totalBudget = spend.dailyCapUsd + spend.extraGrantedUsd;
 
-  // Halley Help: My help for everyone, everyone's cases for editors and admins
+  // Halley Help: the sheet, and My help (which leads editors and admins on to the Help board)
   const help = useHelp();
-  const editorOrAdmin = user.isAdmin || user.isStaffEditor || user.role !== 'contributor';
   const menuItemClass =
     'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80';
 
@@ -139,44 +136,22 @@ export function AccountMenu({
             </strong>
           </div>
 
-          {/* Admin group */}
-          {user.isAdmin && (
-            <>
-              <div className="p-2">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenAdmin();
-                  }}
-                  className="flex h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80"
-                >
-                  <Settings className="h-4 w-4 shrink-0 text-stone-500" />
-                  <span>Admin &amp; team</span>
-                </button>
-                {onOpenOptimize && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenOptimize();
-                    }}
-                    className="flex h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80"
-                  >
-                    <Zap className="h-4 w-4 shrink-0 text-amber-700" />
-                    <span>Optimize Astro</span>
-                  </button>
-                )}
-              </div>
-              <div className="h-px bg-[#F0EEEB]" />
-            </>
-          )}
-
-          {/* Halley Help */}
+          {/* One group: where you go (Admin for admins), then Help, then installing the app */}
           <div className="p-2">
-            <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">Halley Help</p>
+            {user.isAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenAdmin();
+                }}
+                className={menuItemClass}
+              >
+                <Settings className="h-4 w-4 shrink-0 text-stone-500" />
+                <span>Admin &amp; team</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -201,33 +176,9 @@ export function AccountMenu({
               <ListChecks className="h-4 w-4 shrink-0 text-stone-500" />
               <span>My help</span>
             </button>
-            {editorOrAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  getAppHistory().navigate(helpAdminUrl(), { fromRoot: true });
-                }}
-                className={menuItemClass}
-              >
-                <Wrench className="h-4 w-4 shrink-0 text-stone-500" />
-                <span>Help cases</span>
-              </button>
-            )}
-          </div>
-          <div className="h-px bg-[#F0EEEB]" />
-
-          {/* PWA install fallback */}
-          {showInstallItem && (
-            <>
-              <div className="p-2">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleInstallClick}
-                  className="flex h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80"
-                >
+            {showInstallItem && (
+              <>
+                <button type="button" role="menuitem" onClick={handleInstallClick} className={menuItemClass}>
                   <Download className="h-4 w-4 shrink-0 text-stone-500" />
                   <span>Install Halley app</span>
                 </button>
@@ -252,10 +203,10 @@ export function AccountMenu({
                     </li>
                   </ol>
                 )}
-              </div>
-              <div className="h-px bg-[#F0EEEB]" />
-            </>
-          )}
+              </>
+            )}
+          </div>
+          <div className="h-px bg-[#F0EEEB]" />
 
           {/* Sign out */}
           <div className="p-2">

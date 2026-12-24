@@ -48,6 +48,19 @@ describe('My help', () => {
   });
 });
 
+describe('My help leads editors and admins to the Help board', () => {
+  it('shows Help board only when the app gives a way there', async () => {
+    const onOpenBoard = vi.fn();
+    const first = render(<MyHelpPage onBack={() => {}} onOpenCase={() => {}} />);
+    await screen.findByText("Publishing didn't finish");
+    expect(screen.queryByTestId('my-help-open-board')).toBeNull();
+    first.unmount();
+    render(<MyHelpPage onBack={() => {}} onOpenCase={() => {}} onOpenBoard={onOpenBoard} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Help board' }));
+    expect(onOpenBoard).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
   it('the Help panel names the model in use and takes you to the model picker', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
