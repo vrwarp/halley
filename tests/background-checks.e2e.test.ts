@@ -415,7 +415,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
     await journey('CUJ 10 fixing a typo by hand', async ({ page }) => {
       await send(page, 'Add a volunteer link to the I\'m New page');
       await waitNotice(page, /Halley will fix it in \d+s/);
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit this page', exact: true }).click();
       await waitForPreviewEditMode(page);
       const pEl = page.frameLocator('iframe').locator('p').first();
       await pEl.click();

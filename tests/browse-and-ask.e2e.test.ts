@@ -375,7 +375,7 @@ describe('Browse & Ask E2E', () => {
       expect(calls.refreshed).toEqual(['b1']);
 
       // Clicking "Edit" mode in PreviewToolbar intercepts and opens PromoteToEditModal
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit this page', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();
       await dialog.getByText('Start a website edit').waitFor();

@@ -86,7 +86,7 @@ async function main(): Promise<void> {
     await shot(page, 'editor-overview');
 
     // Edit mode with a paragraph selected: the floating bar, then its More menu
-    await page.click('button:has-text("Edit")');
+    await page.click('button:has-text("Edit this page")');
     await waitForPreviewEditMode(page);
     const paragraph = frame.locator('p').first();
     await paragraph.click();

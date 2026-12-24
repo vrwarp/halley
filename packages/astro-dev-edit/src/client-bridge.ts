@@ -65,6 +65,12 @@ export function buildClientBridgeScript(previewBase: string): string {
   let selToolbarGraceTimer = null;
   let lastNotifiedSelectionActive = false;
 
+  // Browse: the offer shown where plain text or a picture was clicked ("Change this heading?")
+  let hostKnown = false; // an editor is driving this preview (it sent halley:set-mode)
+  let offer = null; // { rawTarget, el, meta, px, py, token } with px/py in page coordinates
+  let offerToken = 0;
+  let pendingEditRequest = null; // "Edit it" was pressed: select this once the editor switches to Edit
+
   // Per-file invalidated inspect cache + in-flight deduplication + hover/parent prefetch
   const INSPECT_CACHE_TTL_MS = 15000;
   const INSPECT_TIMEOUT_MS = 5000;
@@ -396,16 +402,25 @@ export function buildClientBridgeScript(previewBase: string): string {
     '.img-tile:hover { border-color: #F59E0B; }',
     '.img-tile img { width: 100%; height: 54px; object-fit: cover; display: block; background: #18181B; }',
     '.img-tile span { font-size: 10.5px; color: #D4D4D8; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }',
+    '.offer-box { position: fixed; pointer-events: none; display: none; border: 1.5px dashed #F59E0B; border-radius: 8px; box-shadow: 0 0 0 1px rgba(11,13,16,0.30); }',
+    '.offer { position: fixed; display: none; pointer-events: auto; align-items: center; gap: 4px; height: 38px; padding: 4px 4px 4px 12px; background-color: rgb(24,24,27); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; box-shadow: 0 0 0 1px rgba(11,13,16,0.78), 0 10px 24px -4px rgba(11,13,16,0.30), 0 3px 8px -2px rgba(11,13,16,0.16); color: #F4F4F5; font-size: 12.5px; font-weight: 500; white-space: nowrap; max-width: calc(100vw - 16px); user-select: none; }',
+    '.offer.open { display: inline-flex; }',
+    '.offer-q { margin-right: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }',
+    '.offer.touch { left: 12px; right: 12px; top: auto !important; height: auto; flex-wrap: wrap; gap: 8px 6px; padding: 6px 10px 10px; border-radius: 22px; border: 1px solid rgba(255,255,255,0.18); max-width: calc(100vw - 24px); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 36px rgba(0,0,0,0.48), 0 4px 12px rgba(0,0,0,0.28); }',
+    '.offer.touch .offer-q { order: 0; flex: 1 1 calc(100% - 60px); margin: 0 0 0 4px; font-size: 13.5px; font-weight: 600; }',
+    '.offer.touch .btn.close { order: 1; width: 44px; height: 44px; margin-right: -4px; border-radius: 10px; }',
+    '.offer.touch .btn[data-offer="edit"], .offer.touch .btn[data-offer="ask"] { order: 2; flex: 1 1 40%; min-width: 0; min-height: 44px; height: 44px; font-size: 13px; font-weight: 700; border-radius: 12px; gap: 6px; }',
     '.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background-color: rgb(24,24,27); border: 1px solid rgba(255,255,255,0.16); color: #FAFAF9; font-size: 12px; font-weight: 500; padding: 7px 14px; border-radius: 999px; box-shadow: 0 10px 24px rgba(0,0,0,0.32); opacity: 0; transition: opacity 150ms ease; pointer-events: none; display: inline-flex; align-items: center; gap: 10px; }',
     '.toast.visible { opacity: 1; pointer-events: auto; }',
     '.toast-undo { border: 1px solid rgba(245,158,11,0.40); background: rgba(245,158,11,0.16); color: #FCD34D; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; cursor: pointer; display: none; }',
     '.toast-undo:hover { background: rgba(245,158,11,0.26); }',
     '.toast.has-undo .toast-undo { display: inline-block; }',
-    ':host(.capture-hide) .sel-box, :host(.capture-hide) .flash-box, :host(.capture-hide) .toolbar, :host(.capture-hide) .popover, :host(.capture-hide) .toast { visibility: hidden !important; }',
+    ':host(.capture-hide) .sel-box, :host(.capture-hide) .flash-box, :host(.capture-hide) .toolbar, :host(.capture-hide) .popover, :host(.capture-hide) .toast, :host(.capture-hide) .offer-box, :host(.capture-hide) .offer { visibility: hidden !important; }',
     '</style>',
 
     '<div class="sel-box"></div>',
     '<div class="flash-box"></div>',
+    '<div class="offer-box"></div>',
     '<div class="pins"></div>',
 
     '<div class="toolbar" role="toolbar" aria-label="Selected element">',
@@ -572,6 +587,13 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  </div>',
     '</div>',
 
+    '<div class="offer" role="group" aria-label="Change this">',
+    '  <span class="offer-q"></span>',
+    '  <button type="button" class="btn light-primary" data-offer="edit" title="Switch to Edit and change this">' + SVG.pencil + '<span>Edit it</span></button>',
+    '  <button type="button" class="btn ask" data-offer="ask" title="Ask AI about this">' + SVG.sparkle + '<span>Ask AI</span></button>',
+    '  <button type="button" class="btn close" data-offer="close" title="Close (Esc)" aria-label="Close">' + SVG.close + '</button>',
+    '</div>',
+
     '<div class="toast"><span class="toast-msg"></span><button type="button" class="toast-undo" data-act="undo">Undo</button></div>',
   ].join('');
 
@@ -603,6 +625,10 @@ export function buildClientBridgeScript(previewBase: string): string {
   const toastEl = shadow.querySelector('.toast');
   const toastMsg = shadow.querySelector('.toast-msg');
   const toastUndoBtn = shadow.querySelector('.toast-undo');
+
+  const offerBox = shadow.querySelector('.offer-box');
+  const offerEl = shadow.querySelector('.offer');
+  const offerQ = shadow.querySelector('.offer-q');
 
   const linkPop = shadow.querySelector('.link-pop');
   const linkPopTitle = shadow.querySelector('.link-pop-title');
@@ -1240,7 +1266,8 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   function layout() {
-    if (mode === 'edit' && selEl && selEl.isConnected) {
+    const hasSel = Boolean(mode === 'edit' && selEl && selEl.isConnected);
+    if (hasSel) {
       const r = selEl.getBoundingClientRect();
       selBox.style.display = 'block';
       place(selBox, r);
@@ -1250,13 +1277,14 @@ export function buildClientBridgeScript(previewBase: string): string {
         toolbar.classList.add('open');
         placeToolbar(r);
       }
-      notifySelectionChanged(true);
     } else {
       selBox.style.display = 'none';
       toolbar.classList.remove('open');
       closePopovers();
-      notifySelectionChanged(false);
     }
+    layoutOffer();
+    // An open offer counts as a selection for the editor (on a phone it moves the chat bubble away).
+    notifySelectionChanged(hasSel || Boolean(offer));
     const flashEl = flashKey ? findByKey(flashKey) : null;
     if (flashEl) {
       flashBox.style.display = 'block';
@@ -1277,7 +1305,7 @@ export function buildClientBridgeScript(previewBase: string): string {
   }
 
   let looping = false;
-  function needsLoop() { return Boolean(flashKey) || (mode === 'edit' && (selEl || pins.length > 0)); }
+  function needsLoop() { return Boolean(flashKey) || Boolean(offer) || (mode === 'edit' && (selEl || pins.length > 0)); }
   function tick() {
     layout();
     if (needsLoop()) requestAnimationFrame(tick);
@@ -1756,6 +1784,11 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (rr.width > 0 && rr.height > 0) rect = rr;
     }
     await clearSelection(true);
+    postElementContext(el, meta, info, selectedText, rect);
+  }
+
+  /** Attaches a piece of the page to the chat ("Ask AI"). */
+  function postElementContext(el, meta, info, selectedText, rect) {
     knownEls.set(keyOf(meta), el);
     const imgAlt = el.tagName === 'IMG' ? (el.getAttribute('alt') || '') : '';
     window.parent.postMessage({
@@ -1772,6 +1805,157 @@ export function buildClientBridgeScript(previewBase: string): string {
       },
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
     }, '*');
+  }
+
+  // ---------- Browse: the offer at a click on plain text or a picture ----------
+  //
+  // In Browse a click on a heading, a paragraph or a picture does nothing of its own, which left
+  // people thinking the preview could not be edited. That click now answers: it outlines the piece
+  // and offers "Edit it" (the editor switches to Edit with the piece selected, the caret where the
+  // click was) and "Ask AI" (the piece is attached to the chat). Links, buttons, form fields and
+  // anything else the page reacts to are left alone, and so is a click that selects text.
+
+  const OFFER_SKIP_SELECTOR = 'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [onclick], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+  function hasOwnText(el) {
+    for (let n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) return true;
+    }
+    return false;
+  }
+
+  function hasTextSelection() {
+    const s = window.getSelection();
+    return Boolean(s && !s.isCollapsed && String(s).trim());
+  }
+
+  /** The piece a click in Browse is about, or null when the click is not an invitation to edit. */
+  function offerCandidate(target) {
+    if (!target || target.nodeType !== 1) return null;
+    if (target.closest && target.closest(OFFER_SKIP_SELECTOR)) return null;
+    const tag = target.tagName.toLowerCase();
+    const isPicture = tag === 'img' || tag === 'picture';
+    if (!isPicture && !hasOwnText(target)) return null;
+    // The page made this clickable by its own means (a card that opens, a menu that toggles).
+    if (getComputedStyle(target).cursor === 'pointer') return null;
+    const resolved = resolveClickTarget(target);
+    if (!resolved) return null;
+    const first = resolved.blockPromote || resolved.inner;
+    return { rawTarget: target, el: first.el, meta: first.meta };
+  }
+
+  /** What Edit would select for a click on rawTarget (the same choice as selectFromClick). */
+  async function resolveOfferElement(rawTarget) {
+    const resolved = resolveClickTarget(rawTarget);
+    if (!resolved) return null;
+    if (resolved.linkPromote) {
+      return { el: resolved.linkPromote.el, meta: resolved.linkPromote.meta, info: await inspect(resolved.linkPromote.meta) };
+    }
+    if (resolved.blockPromote) {
+      const blockInfo = await inspect(resolved.blockPromote.meta);
+      if (blockInfo && blockInfo.editability === 'editable-static') {
+        return { el: resolved.blockPromote.el, meta: resolved.blockPromote.meta, info: blockInfo };
+      }
+    }
+    return { el: resolved.inner.el, meta: resolved.inner.meta, info: await inspect(resolved.inner.meta) };
+  }
+
+  function offerWord(el) {
+    const kind = friendlyKind(el.tagName);
+    if (kind === 'Heading') return 'heading';
+    if (kind === 'Image') return 'picture';
+    if (kind === 'List item') return 'list item';
+    if (kind === 'Quote') return 'quote';
+    if (kind === 'Caption') return 'caption';
+    return 'text';
+  }
+
+  function openOffer(cand, clientX, clientY) {
+    const token = ++offerToken;
+    offer = {
+      rawTarget: cand.rawTarget,
+      el: cand.el,
+      meta: cand.meta,
+      px: clientX + window.scrollX,
+      py: clientY + window.scrollY,
+      token,
+    };
+    renderOffer();
+    // Settle on the piece Edit would select: the whole heading when it can be typed in, else the part clicked.
+    void resolveOfferElement(cand.rawTarget).then((res) => {
+      if (!offer || offer.token !== token || !res) return;
+      offer.el = res.el;
+      offer.meta = res.meta;
+      renderOffer();
+    });
+  }
+
+  function renderOffer() {
+    if (!offer) return;
+    const question = 'Change this ' + offerWord(offer.el) + '?';
+    offerQ.textContent = question;
+    offerEl.setAttribute('aria-label', question);
+    offerEl.classList.add('open');
+    // placed now, not on the next frame: it must never show for a moment where the last one was
+    layoutOffer();
+    startLoop();
+  }
+
+  function closeOffer() {
+    if (!offer) return;
+    offer = null;
+    offerToken++;
+    layout();
+  }
+
+  function layoutOffer() {
+    if (offer && (mode !== 'browse' || readOnly || !offer.el.isConnected)) offer = null;
+    if (offer) {
+      const r = offer.el.getBoundingClientRect();
+      // scrolled out of sight: the offer has nothing to point at any more
+      if (r.bottom < 0 || r.top > window.innerHeight || r.width <= 0) offer = null;
+    }
+    if (!offer) {
+      offerBox.style.display = 'none';
+      offerEl.classList.remove('open');
+      return;
+    }
+    const r = offer.el.getBoundingClientRect();
+    offerBox.style.display = 'block';
+    place(offerBox, { left: r.left - 4, top: r.top - 3, width: r.width + 8, height: r.height + 6 });
+
+    const narrow = isNarrowLayout();
+    offerEl.classList.toggle('touch', narrow);
+    if (narrow) {
+      // docked above the bottom edge, where the selection bar sits in Edit
+      offerEl.style.left = '';
+      offerEl.style.top = '';
+      offerEl.style.bottom = (touchLayout ? Math.max(26, safeAreaBottom + 10) : 12) + 'px';
+      return;
+    }
+    offerEl.style.bottom = '';
+    const pw = offerEl.offsetWidth || 300;
+    const ph = offerEl.offsetHeight || 38;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cx = offer.px - window.scrollX;
+    const cy = offer.py - window.scrollY;
+    // Just under the piece when it ends near the click, else just under the click; above when there is no room below.
+    let top = r.bottom - cy <= 120 ? r.bottom + 10 : cy + 18;
+    if (top + ph > vh - 8) top = (cy - r.top <= 120 ? r.top : cy) - ph - 10;
+    top = Math.max(8, Math.min(vh - ph - 8, top));
+    const left = Math.max(8, Math.min(vw - pw - 8, cx - 28));
+    offerEl.style.left = left + 'px';
+    offerEl.style.top = top + 'px';
+  }
+
+  async function askFromOffer(cur) {
+    const res = await resolveOfferElement(cur.rawTarget);
+    const el = (res && res.el) || cur.el;
+    const meta = (res && res.meta) || cur.meta;
+    if (offer && offer.token === cur.token) closeOffer();
+    if (!el || !meta || !el.isConnected) return;
+    postElementContext(el, meta, res ? res.info : null, '', el.getBoundingClientRect());
   }
 
   // ---------- Range/Selection Controller ----------
@@ -4053,6 +4237,24 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
   });
 
+  offerEl.addEventListener('pointerdown', (e) => { e.preventDefault(); });
+  offerEl.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('button[data-offer]');
+    if (!btn || !offer) return;
+    const cur = offer;
+    const which = btn.getAttribute('data-offer');
+    if (which === 'edit') {
+      // The editor owns the mode: ask it to switch, then select the piece when it has (halley:set-mode).
+      pendingEditRequest = { rawTarget: cur.rawTarget, px: cur.px, py: cur.py, at: Date.now() };
+      closeOffer();
+      window.parent.postMessage({ type: 'halley:request-mode', mode: 'edit' }, '*');
+    } else if (which === 'ask') {
+      void askFromOffer(cur);
+    } else {
+      closeOffer();
+    }
+  });
+
   shadow.addEventListener('click', (e) => {
     const closePop = e.target.closest && e.target.closest('button[data-pop-close]');
     if (closePop) {
@@ -4517,7 +4719,26 @@ export function buildClientBridgeScript(previewBase: string): string {
     void selectFromClick(e.target, { allowEdit: !touchLayout, point: { x: e.clientX, y: e.clientY } });
   }, true);
 
+  document.addEventListener('click', (e) => {
+    if (mode !== 'browse' || readOnly || !hostKnown) return;
+    if (e.target === host || (host.contains && host.contains(e.target))) return;
+    // Not a plain click, something on the page handled it, or the person is selecting text to copy
+    const plain = e.button === 0 && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+    const cand = plain && !hasTextSelection() ? offerCandidate(e.target) : null;
+    if (!cand) {
+      closeOffer();
+      return;
+    }
+    openOffer(cand, e.clientX, e.clientY);
+  });
+
   document.addEventListener('selectionchange', handleSelectionChange);
+  // A double-click selects a word: that is someone copying text, so the offer steps aside.
+  document.addEventListener('selectionchange', () => {
+    if (offer && hasTextSelection()) closeOffer();
+  });
+  // The person went on to something outside the preview (the chat, the toolbar).
+  window.addEventListener('blur', () => closeOffer());
 
   document.addEventListener('beforeinput', (e) => {
     if (!activeEl) return;
@@ -4531,6 +4752,11 @@ export function buildClientBridgeScript(previewBase: string): string {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (offer && e.key === 'Escape') {
+      e.preventDefault();
+      closeOffer();
+      return;
+    }
     if (mode !== 'edit') return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
@@ -4635,6 +4861,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const msg = e.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'halley:set-mode') {
+      hostKnown = true;
       readOnly = Boolean(msg.readOnly);
       if (msg.persona) persona = msg.persona;
       if (typeof msg.touchLayout === 'boolean') touchLayout = msg.touchLayout;
@@ -4644,6 +4871,8 @@ export function buildClientBridgeScript(previewBase: string): string {
       }
       const next = readOnly ? 'browse' : (msg.mode === 'select' ? 'edit' : (msg.mode || 'browse'));
       mode = next;
+      // which mode the editor last asked for (tests wait on it; handy when looking at the page)
+      host.setAttribute('data-mode', mode);
       syncCursorStyle();
       if (mode === 'browse') void clearSelection(true);
       else if (selEl) {
@@ -4651,6 +4880,17 @@ export function buildClientBridgeScript(previewBase: string): string {
         renderToolbar();
       }
       if (needsLoop()) startLoop(); else layout();
+      // "Edit it" on the offer: the editor has switched to Edit, so select what was clicked.
+      // (A set-mode for another reason may arrive first, still saying Browse: keep waiting for a moment.)
+      const req = pendingEditRequest;
+      const fresh = Boolean(req && Date.now() - req.at < 4000);
+      if (mode === 'edit' || !fresh) pendingEditRequest = null;
+      if (mode === 'edit' && req && fresh && req.rawTarget.isConnected) {
+        void selectFromClick(req.rawTarget, {
+          allowEdit: !touchLayout,
+          point: { x: req.px - window.scrollX, y: req.py - window.scrollY },
+        });
+      }
     } else if (msg.type === 'halley:viewport') {
       if (typeof msg.occludedBottom === 'number' && Number.isFinite(msg.occludedBottom)) {
         hostOccludedBottom = Math.max(0, Math.round(msg.occludedBottom));

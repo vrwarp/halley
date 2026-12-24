@@ -67,7 +67,7 @@ describe('Adding a font (E2E)', () => {
       await box.press('Enter');
       await page.getByText('Brand Sans is in your Font menu.').waitFor({ timeout: 60_000 });
 
-      await page.click('button:has-text("Edit")');
+      await page.click('button:has-text("Edit this page")');
       await waitForPreviewEditMode(page);
       // Installing the font refreshes the preview, which drops the selection: select again until it holds
       const style = frame.locator('button[data-act="style"]');

@@ -149,7 +149,7 @@ describe('live refresh through the preview proxy', () => {
   it('never reloads for the user’s own inline edit or its undo, and waits while they type', async () => {
     const page = await openEditor();
     await waitLive(page);
-    await page.click('button:has-text("Edit")');
+    await page.click('button:has-text("Edit this page")');
     await waitForPreviewEditMode(page);
     const frame = await previewFrame(page);
     await mark(frame);

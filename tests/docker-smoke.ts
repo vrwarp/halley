@@ -498,7 +498,7 @@ async function main() {
       await f2.locator('h1:has-text("Docker Workspace Alive")').waitFor({ timeout: 45_000 });
 
       // Perform real inline edit inside Tab 1 (routes /__editor/patch to workspace-runner!)
-      await page1.click('button:has-text("Edit")');
+      await page1.click('button:has-text("Edit this page")');
       const p1 = f1.locator('p').first();
       await p1.click();
       // Wait for the actual save round-trip instead of a fixed delay.

@@ -36,8 +36,11 @@ function Harness(
       currentRoute={props.currentRoute ?? '/'}
       siteRoutes={props.siteRoutes ?? ROUTES}
       canEdit={props.canEdit ?? true}
+      isBrowseOnly={props.isBrowseOnly}
+      onRequireEdit={props.onRequireEdit}
       mode={props.mode ?? 'browse'}
       viewport={props.viewport ?? 'desktop'}
+      showViewportSwitcher={props.showViewportSwitcher}
       showPageSwitcher={open}
       onShowPageSwitcherChange={setOpen}
       onRefreshRoutes={props.onRefreshRoutes ?? vi.fn().mockResolvedValue(undefined)}
@@ -160,36 +163,67 @@ describe('PreviewToolbar', () => {
     expect(screen.queryByPlaceholderText('Filter pages…')).toBeNull();
   });
 
-  it('switches Browse/Edit mode and viewport, and hides edit-only controls in read-only sessions', () => {
+  it('offers Edit this page beside the page picker, and Done editing once Edit is on', () => {
     const onChangeMode = vi.fn();
-    const onChangeViewport = vi.fn();
-    const { rerender } = render(
-      <Harness
-        currentRoute="/get-connected/discipleship"
-        mode="browse"
-        viewport="desktop"
-        onChangeMode={onChangeMode}
-        onChangeViewport={onChangeViewport}
-      />,
-    );
+    const { rerender } = render(<Harness currentRoute="/get-connected/discipleship" mode="browse" onChangeMode={onChangeMode} />);
 
-    const browseBtn = screen.getByRole('button', { name: 'Browse' });
-    const editBtn = screen.getByRole('button', { name: 'Edit' });
-    expect(browseBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(editBtn.getAttribute('aria-pressed')).toBe('false');
+    // One button that says what can be done next: no Browse | Edit pair any more
+    const editBtn = screen.getByRole('button', { name: 'Edit this page' });
+    expect(editBtn.getAttribute('title')).toBe('Edit page directly (E)');
+    expect(editBtn.getAttribute('data-help-id')).toBe('preview.edit-mode');
+    expect(editBtn.textContent).toContain('Edit this page');
+    expect(screen.queryByRole('button', { name: 'Browse' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Done editing' })).toBeNull();
+    // it sits in the page's own cluster: after the picker and Reload, before the screen sizes
+    const order = (el: Element, other: Element) => Boolean(el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(order(screen.getByRole('button', { name: 'Reload preview' }), editBtn)).toBe(true);
+    expect(order(editBtn, screen.getByRole('button', { name: 'Desktop view' }))).toBe(true);
 
     fireEvent.click(editBtn);
-    expect(onChangeMode).toHaveBeenCalledWith('edit');
+    expect(onChangeMode).toHaveBeenLastCalledWith('edit');
+
+    rerender(<Harness currentRoute="/get-connected/discipleship" mode="edit" onChangeMode={onChangeMode} />);
+    const doneBtn = screen.getByRole('button', { name: 'Done editing' });
+    expect(doneBtn.getAttribute('title')).toBe('Stop editing so links work again (Esc)');
+    expect(doneBtn.getAttribute('data-help-id')).toBe('preview.edit-done');
+    expect(screen.queryByRole('button', { name: 'Edit this page' })).toBeNull();
+    fireEvent.click(doneBtn);
+    expect(onChangeMode).toHaveBeenLastCalledWith('browse');
+  });
+
+  it('asks to start an edit first in a Browse & Ask conversation', () => {
+    const onChangeMode = vi.fn();
+    const onRequireEdit = vi.fn();
+    render(<Harness canEdit={false} isBrowseOnly onChangeMode={onChangeMode} onRequireEdit={onRequireEdit} />);
+
+    const editBtn = screen.getByRole('button', { name: 'Edit this page' });
+    expect(editBtn.getAttribute('title')).toBe('Start an edit to switch to Edit mode');
+    fireEvent.click(editBtn);
+    expect(onRequireEdit).toHaveBeenCalledWith('Start an edit to edit text directly on the page.', 'edit-mode');
+    expect(onChangeMode).not.toHaveBeenCalled();
+  });
+
+  it('switches screen size, leaves the screen sizes out when told to, and hides edit-only controls in read-only sessions', () => {
+    const onChangeViewport = vi.fn();
+    const { rerender } = render(<Harness currentRoute="/get-connected/discipleship" onChangeViewport={onChangeViewport} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Mobile view' }));
     expect(onChangeViewport).toHaveBeenCalledWith('mobile');
 
-    // Read-only hides + Page, inline eye/pencil, and Browse/Edit
+    // A window too narrow for another screen size: the group is not there (the mode button still is)
+    rerender(<Harness currentRoute="/get-connected/discipleship" showViewportSwitcher={false} />);
+    expect(screen.queryByRole('group', { name: 'Preview viewport' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mobile view' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit this page' })).toBeTruthy();
+
+    // Read-only hides + Page, inline eye/pencil, and the mode button
     rerender(<Harness currentRoute="/get-connected/discipleship" canEdit={false} />);
     expect(screen.queryByRole('button', { name: 'Page' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Browse' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit this page' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Done editing' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Page visibility/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename URL' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Desktop view' })).toBeTruthy();
   });
 
   it('says when the preview no longer refreshes by itself, and offers to reload it', () => {
@@ -199,5 +233,7 @@ describe('PreviewToolbar', () => {
     rerender(<Harness onReloadPreview={onReloadPreview} liveRefreshOff />);
     fireEvent.click(screen.getByText('Live refresh off'));
     expect(onReloadPreview).toHaveBeenCalledTimes(1);
+    // on a narrow toolbar only its dot shows, so the button also carries its name
+    expect(screen.getByRole('button', { name: 'Live refresh off' })).toBeTruthy();
   });
 });

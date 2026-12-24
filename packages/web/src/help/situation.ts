@@ -53,7 +53,7 @@ export function whereWords(screen: string | null, route: string | null): string 
       return `On the dashboard: the list of drafts, Browse & Ask, and the Start a new website edit box${tab && DASHBOARD_TABS[tab] ? `, showing ${DASHBOARD_TABS[tab]}` : ''}. No draft is open.`;
     }
     case 'editor':
-      return 'In a draft (the editor): the chat with Halley and the preview of the site, with Browse and Edit, + Page, and Publish.';
+      return 'In a draft (the editor): the chat with Halley and the preview of the site, with Edit this page (on a phone: Browse and Edit), + Page, and Publish.';
     case 'help':
       return 'On My help (their Help reports). No draft is open.';
     case 'help-admin':

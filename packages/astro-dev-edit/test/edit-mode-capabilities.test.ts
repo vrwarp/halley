@@ -483,5 +483,17 @@ const item = { cover: '/images/dynamic.webp' };
     expect(bridge).not.toContain('auto-WebP');
     expect(bridge).toContain('data-pop-close="1"');
   });
+
+  it('client bridge offers Edit it / Ask AI at a click in Browse and leaves the mode to the editor', async () => {
+    const { buildClientBridgeScript } = await import('../src/client-bridge.js');
+    const bridge = buildClientBridgeScript('/thecrossing.website');
+    expect(bridge).toContain('data-offer="edit"');
+    expect(bridge).toContain('data-offer="ask"');
+    expect(bridge).toContain('data-offer="close"');
+    expect(bridge).toContain("'Change this '");
+    // "Edit it" asks the editor to switch (the editor owns the mode); it never flips it by itself
+    expect(bridge).toContain("{ type: 'halley:request-mode', mode: 'edit' }");
+    // (what the offer does on a page is covered in tests/click-offer.e2e.test.ts)
+  });
 });
 
