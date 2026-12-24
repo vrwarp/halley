@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 9c2d8ee
+reviewed: 49815fe
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/error-card/words.ts
@@ -13,8 +13,8 @@ sources:
   - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/components/EmailDashboardCard.tsx
   - packages/web/src/email/HeldMail.tsx
-  - packages/web/src/email/EmailAdminPage.tsx
-  - packages/web/src/email/EmailAdminCards.tsx
+  - packages/web/src/email/EmailAdminTab.tsx
+  - packages/web/src/email/EmailSummary.tsx
   - packages/web/src/email/MailSection.tsx
   - packages/web/src/email/SettingsSection.tsx
   - packages/web/src/email/ConnectionSection.tsx
@@ -66,7 +66,7 @@ Who can see what:
 
 ## Top of the dashboard
 
-- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials). **Admin** opens on **Overview**, with a card for each area that leads to its tab: **People & access** (who can sign in and what each person may do), **AI & budget** (the daily allowance, today's spend and the AI models), **Sessions** (everyone's drafts and chats), **Email requests**, **Help** (the Help board and Help's settings) and **Site & server** (the readiness check and the server logs).
+- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials). **Admin** opens on **Overview**, with a card for each area that leads to its tab: **People & access** (who can sign in and what each person may do), **AI & budget** (the daily allowance, today's spend, an email to admins when the month's AI cost gets high, and the AI models), **Sessions** (everyone's drafts and chats), **Email requests**, **Help** (the Help board and Help's settings) and **Site & server** (the readiness check and the server logs).
 - **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
 - **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title. If Halley can't start the draft, a card under the box says **That didn't work.** **You didn't break anything.** **Everything Halley had already saved is safe.**, with **Try again**, **Get help**, **Keep working** (hides the card) and **Your code**.
 
@@ -164,14 +164,14 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. Halley answe
 
 ### The email screen (admins only)
 
-**Admin** has one **Email requests** card that says whether email is working and how many emails need someone; its button opens the email screen. The menu at the top right of that screen switches email **On**, to a **Dry run** (Halley reads mail and notes what it would do; nothing is sent) or **Off** (mail waits in the mailbox). There are three tabs.
+On the **Admin** page, the **Email requests** card on **Overview** says whether email is on, how many emails need someone, and whether something needs attention. Click it, or the **Email requests** tab, for the email screen. The menu at its top right switches email **On**, to a **Dry run** (Halley reads mail and notes what it would do; nothing is sent) or **Off** (mail waits in the mailbox). It has three parts.
 
 - **Mail**. **Needs you** lists held mail and drafts with emails waiting to be added; it is not there when nothing waits. **All mail** lists every email with what Halley did about it; filter with **All**, **Worked on**, **Held** and **Ignored**, or search. Click an email for **What happened**, **Open draft** and **Delete this email**.
 - **Settings**. Each part saves by itself; there is no button that saves the whole page.
   - **Instructions**: what Halley should follow for every email. **Save instructions** appears once you change the text.
   - **Mailing lists**: **Add a mailing list** opens a form; fill in **Mailing list address** and **Who looks after it**, then click **Save mailing list**. The mailing list is not added until you do. Halley's address must also be made a member in Google Groups. To change or remove one, click **Edit**; **Stop reading it** removes it, and its drafts stay.
   - **Other addresses**: another address a person writes from, such as a personal Gmail. The person has to confirm it before Halley accepts mail from it.
-  - **Held mail**: who can handle held mail. It is changed in **Team Access Levels** on the Admin page.
+  - **Held mail**: who can handle held mail. It is changed in **Team Access Levels**, on the **People & access** tab; **Change this in Team Access Levels** takes you there.
   - **Time and limits**: **Church time zone** (Los Angeles unless you choose another one; **Use this device's time zone** picks the one your phone or computer is set to), **Send the daily summary at**, and **New drafts per person per day**. These save as soon as you change them.
 - **Connection**. Whether each part works, with **Check now** and **Send a self-test** (Halley emails itself, and the result appears here). **Renew** replaces the certificate that lets Halley open the mailbox; admins get an email 30 days before it runs out. **Change setup** goes through the Microsoft 365 steps again. **Activity** lists problems, and **Download for support** saves a file to send to whoever helps you.
 
