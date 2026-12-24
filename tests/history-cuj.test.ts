@@ -231,15 +231,18 @@ describe.each([
   { label: 'desktop', mobile: false },
   { label: 'mobile', mobile: true },
 ])('history CUJs ($label)', ({ mobile }) => {
+  // On a phone the chat card starts open, until the person closes it or taps the preview.
+  const chat = mobile ? ' [Halley chat]' : '';
+
   it('CUJ 1: dashboard → draft → Back returns to the dashboard, then leaves the app', async () => {
     const { page, close } = await open({ mobile });
     try {
       await openDraftFromDashboard(page);
-      expect(await where(page)).toBe('editor:s1 preview=/');
+      expect(await where(page)).toBe(`editor:s1 preview=/${chat}`);
       expect(await back(page)).toBe('dashboard');
       expect(await back(page)).toBe('outside');
       expect(await forward(page)).toBe('dashboard');
-      expect(await forward(page)).toBe('editor:s1 preview=/');
+      expect(await forward(page)).toBe(`editor:s1 preview=/${chat}`);
     } finally {
       await close();
     }
@@ -350,7 +353,7 @@ describe.each([
       expect(await where(page)).toBe('dashboard');
       await page.locator('a', { hasText: 'Second draft' }).filter({ visible: true }).first().click();
       await preview(page).locator('#h').waitFor();
-      expect(await where(page)).toBe('editor:s2 preview=/');
+      expect(await where(page)).toBe(`editor:s2 preview=/${chat}`);
       expect(await back(page)).toBe('dashboard');
       expect(await back(page)).toBe('outside');
     } finally {
@@ -366,9 +369,9 @@ describe.each([
       expect(await where(page)).toBe('editor:s1 preview=/about');
       await page.reload();
       await preview(page).getByRole('heading', { name: 'Preview /about' }).waitFor();
-      expect(await where(page)).toBe('editor:s1 preview=/about');
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await forward(page)).toBe('editor:s1 preview=/about');
+      expect(await where(page)).toBe(`editor:s1 preview=/about${chat}`);
+      expect(await back(page)).toBe(`editor:s1 preview=/${chat}`);
+      expect(await forward(page)).toBe(`editor:s1 preview=/about${chat}`);
     } finally {
       await close();
     }
@@ -379,7 +382,6 @@ describe.each([
     try {
       await openDraftFromDashboard(page);
       const openComposer = async () => {
-        if (mobile) await button(page, 'Open Halley chat').click();
         const box = page.locator('textarea').filter({ visible: true }).first();
         await box.waitFor();
         return box;
@@ -428,10 +430,24 @@ describe('history CUJs (mobile only)', () => {
     const { page, close } = await open({ mobile: true });
     try {
       await openDraftFromDashboard(page);
+      expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
+      await button(page, 'Close chat card').click();
       await button(page, 'Open Halley chat').click();
       expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
       expect(await back(page)).toBe('editor:s1 preview=/');
       expect(await back(page)).toBe('dashboard');
+    } finally {
+      await close();
+    }
+  });
+
+  it('the chat card that starts open is not a Back step', async () => {
+    const { page, close } = await open({ mobile: true });
+    try {
+      await openDraftFromDashboard(page);
+      expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
+      expect(await back(page)).toBe('dashboard');
+      expect(await back(page)).toBe('outside');
     } finally {
       await close();
     }

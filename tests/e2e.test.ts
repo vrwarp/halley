@@ -199,8 +199,15 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       const frameLocator = page.frameLocator('iframe');
       await frameLocator.locator('h1:has-text("Welcome to our community")').waitFor({ timeout: 60_000 });
 
-      // Verify phone layout: full-bleed preview, floating chat bubble visible, no desktop sidebar
+      // Verify phone layout: the chat card starts open; closing it leaves the full-bleed preview with
+      // the floating chat bubble, and no desktop sidebar
       const bubbleBtn = page.locator('button[aria-label="Open Halley chat"]');
+      const chatDialog = page.locator('[role="dialog"][aria-label="Halley chat"]');
+      await chatDialog.locator('textarea').waitFor({ state: 'visible', timeout: 10_000 });
+      if (shotsDir) {
+        await page.screenshot({ path: path.join(shotsDir, '00-mobile-editor-chat-open.png') });
+      }
+      await chatDialog.locator('button[aria-label="Close chat card"]').click();
       await bubbleBtn.waitFor({ state: 'visible', timeout: 10_000 });
       const asideVisible = await page.locator('aside').isVisible();
       expect(asideVisible).toBe(false);
@@ -273,7 +280,6 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await frameLocator.locator('h1').first().click();
       await frameLocator.locator('button[data-act="ask"]').click();
 
-      const chatDialog = page.locator('[role="dialog"][aria-label="Halley chat"]');
       await chatDialog.waitFor({ state: 'visible', timeout: 10_000 });
       await chatDialog.locator('[data-chip-key]').first().waitFor({ state: 'visible', timeout: 5_000 });
       if (shotsDir) {
