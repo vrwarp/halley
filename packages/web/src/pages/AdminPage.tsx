@@ -1,22 +1,90 @@
 import type { AllowlistEntryDto, EditorSessionDto, UserDto } from '@halley/shared';
-import { ArrowLeft, Download, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api.js';
 import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
 import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
+import { helpApi } from '../help/api.js';
+import { HelpBoard } from '../help/pages/HelpBoard.js';
 import { AdminHelpPanel } from '../help/pages/HelpPages.js';
-import { getAppHistory } from '../lib/app-history.js';
-import { helpAdminUrl } from '../lib/app-route.js';
+import type { AdminSection } from '../lib/app-route.js';
 
 interface Props {
   onBack: () => void;
   onOpenSession: (id: string) => void;
   focusOptimize?: boolean;
+  /** The open tab, from the address. Without `onSection` the page keeps the open tab itself. */
+  section?: AdminSection;
+  onSection?: (section: AdminSection) => void;
+  onOpenHelpCase?: (id: string) => void;
 }
 
-export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
+export const ADMIN_TABS: Array<{ id: AdminSection; label: string; about: string }> = [
+  { id: 'overview', label: 'Overview', about: '' },
+  {
+    id: 'people',
+    label: 'People & access',
+    about: 'Who can sign in, and whether each person can publish or only propose changes.',
+  },
+  {
+    id: 'budget',
+    label: 'AI & budget',
+    about: "The daily AI allowance, today's spend, and which AI models Halley uses.",
+  },
+  { id: 'sessions', label: 'Sessions', about: "Everyone's drafts and chats: open them, put them to sleep or delete them." },
+  { id: 'email', label: 'Email requests', about: 'Let people start drafts by email: setup, held mail and the mail log.' },
+  { id: 'help', label: 'Help', about: "The Help board with every help report, and Help's own settings." },
+  {
+    id: 'site',
+    label: 'Site & server',
+    about: 'Checks the site for free inline text editing and fast publishing, and has the server logs.',
+  },
+];
+
+function OverviewCard({ id, stats, onOpen }: { id: AdminSection; stats: ReactNode[]; onOpen: (id: AdminSection) => void }) {
+  const tab = ADMIN_TABS.find((t) => t.id === id)!;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(id)}
+      data-testid={`admin-overview-${id}`}
+      className="group flex flex-col rounded-2xl border border-[#E7E5E4] bg-white p-5 text-left transition hover:border-stone-400"
+    >
+      <span className="flex w-full items-center justify-between gap-2">
+        <span className="text-base font-semibold text-stone-900">{tab.label}</span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-stone-400 group-hover:text-stone-900" />
+      </span>
+      <span className="mt-1 text-xs leading-relaxed text-stone-600">{tab.about}</span>
+      <span className="mt-3 flex flex-wrap gap-2">
+        {stats.filter(Boolean).map((stat, i) => (
+          <span key={i} className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs text-stone-700">
+            {stat}
+          </span>
+        ))}
+      </span>
+    </button>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSection, onOpenHelpCase }: Props) {
+  const [ownSection, setOwnSection] = useState<AdminSection>(section ?? (focusOptimize ? 'site' : 'overview'));
+  const active = onSection ? (section ?? 'overview') : ownSection;
+  const openSection = onSection ?? setOwnSection;
+  // A panel is created the first time its tab is opened and then kept (hidden), so work in
+  // progress there (a running site check, a half-typed form) survives a look at another tab.
+  const [visited, setVisited] = useState<Set<AdminSection>>(() => new Set([active]));
+  useEffect(() => {
+    setVisited((prev) => (prev.has(active) ? prev : new Set(prev).add(active)));
+  }, [active]);
+  // Figures only the overview shows
+  const [emailMode, setEmailMode] = useState<'off' | 'dry_run' | 'on' | null>(null);
+  const [emailWarnings, setEmailWarnings] = useState(0);
+  const [readinessScore, setReadinessScore] = useState<number | null | undefined>(undefined);
+  const [helpCounts, setHelpCounts] = useState<{ reports: number; waiting: number } | null>(null);
   const [allowlist, setAllowlist] = useState<AllowlistEntryDto[]>([]);
   const [capInput, setCapInput] = useState('10');
   const [todaySpend, setTodaySpend] = useState<
@@ -56,6 +124,59 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
     void load();
   }, []);
 
+  useEffect(() => {
+    if (active !== 'overview') return;
+    // Read again on each return to the overview (a panel may have changed them). A card simply
+    // shows less when its figure cannot be read.
+    api.emailStatus().then(
+      (st) => {
+        setEmailMode(st.mode);
+        setEmailWarnings(st.warnings.length);
+      },
+      () => {},
+    );
+    api.adminOptimizeLatest().then(
+      (r) => setReadinessScore(r.report ? r.report.score : null),
+      () => {},
+    );
+    helpApi.board().then(
+      (b) => setHelpCounts({ reports: b.cases.length, waiting: b.outbox.length }),
+      () => {},
+    );
+  }, [active]);
+
+  /** Help's model is picked with the other models, on another tab: go there and put the cursor in it. */
+  const changeHelpModel = () => {
+    openSection('budget');
+    let tries = 0;
+    const tick = () => {
+      const el = document.getElementById('admin-help-model');
+      if (el && !el.closest('[hidden]')) {
+        el.scrollIntoView?.({ block: 'center' });
+        el.focus();
+      } else if (tries++ < 40) {
+        window.setTimeout(tick, 75);
+      }
+    };
+    tick();
+  };
+
+  const panel = (id: AdminSection, children: ReactNode) =>
+    visited.has(id) || active === id ? (
+      <div
+        id={`admin-panel-${id}`}
+        role="tabpanel"
+        aria-labelledby={`admin-tab-${id}`}
+        hidden={active !== id}
+        className="space-y-8"
+      >
+        {children}
+      </div>
+    ) : null;
+
+  const spentToday = todaySpend.reduce((sum, u) => sum + u.costUsd, 0);
+  const awake = sessions.filter((s) => s.status === 'running' || s.status === 'starting').length;
+
   const handleChangeAccessLevel = async (u: UserDto, next: 'contributor' | 'editor' | 'staff_editor') => {
     setRoleBusyId(u.id);
     setRoleError(null);
@@ -94,24 +215,102 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          <h1 className="text-sm font-semibold text-stone-900">
-            Admin, Readiness &amp; Access Control
-          </h1>
+          <h1 className="text-sm font-semibold text-stone-900">Admin</h1>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-8 space-y-8">
-        <OptimizeAstroPanel
-          onOpenSession={onOpenSession}
-          onSpendChanged={() => void load()}
-          autoFocus={focusOptimize}
-        />
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div role="tablist" aria-label="Admin" className="inline-flex min-w-max gap-1 rounded-xl border border-stone-200 bg-white p-1">
+            {ADMIN_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`admin-tab-${t.id}`}
+                aria-selected={active === t.id}
+                aria-controls={`admin-panel-${t.id}`}
+                onClick={() => openSection(t.id)}
+                className={`min-h-[36px] whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition ${
+                  active === t.id ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <AdminModelsPanel />
+        <div className="mt-5">
+        {panel(
+          'overview',
+          <div className="grid gap-4 sm:grid-cols-2">
+            <OverviewCard
+              id="people"
+              onOpen={openSection}
+              stats={[
+                plural(users.length, 'person', 'people'),
+                plural(allowlist.length, 'allowed email or domain', 'allowed emails and domains'),
+              ]}
+            />
+            <OverviewCard
+              id="budget"
+              onOpen={openSection}
+              stats={[`$${spentToday.toFixed(2)} spent today`, `$${capInput} a day per person`]}
+            />
+            <OverviewCard
+              id="sessions"
+              onOpen={openSection}
+              stats={[plural(sessions.length, 'session'), awake > 0 && `${awake} awake now`]}
+            />
+            <OverviewCard
+              id="email"
+              onOpen={openSection}
+              stats={[
+                emailMode && (emailMode === 'on' ? 'On' : emailMode === 'dry_run' ? 'Dry run' : 'Off'),
+                emailWarnings > 0 && plural(emailWarnings, 'warning'),
+              ]}
+            />
+            <OverviewCard
+              id="help"
+              onOpen={openSection}
+              stats={
+                helpCounts
+                  ? [
+                      plural(helpCounts.reports, 'report'),
+                      helpCounts.waiting > 0 && `${helpCounts.waiting} waiting to reach GitHub`,
+                    ]
+                  : []
+              }
+            />
+            <OverviewCard
+              id="site"
+              onOpen={openSection}
+              stats={[
+                readinessScore === undefined
+                  ? null
+                  : readinessScore === null
+                    ? 'Not checked yet'
+                    : `Readiness score ${readinessScore} / 100`,
+              ]}
+            />
+          </div>,
+        )}
 
-        {/* Halley Help: everyone's cases, and Help's own settings */}
-        <AdminHelpPanel onOpenCases={() => getAppHistory().navigate(helpAdminUrl(), { fromRoot: true })} />
+        {panel(
+          'help',
+          <>
+            <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
+              <h2 className="mb-3 text-base font-semibold text-stone-900">Help board</h2>
+              <HelpBoard onOpenCase={(id) => onOpenHelpCase?.(id)} />
+            </section>
+            <AdminHelpPanel onChangeModel={changeHelpModel} />
+          </>,
+        )}
 
+        {panel(
+          'people',
+          <>
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
           <h2 className="text-base font-semibold text-stone-900">Allowed People &amp; Domains</h2>
@@ -263,7 +462,12 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             })}
           </div>
         </section>
+          </>,
+        )}
 
+        {panel(
+          'budget',
+          <>
         {/* Daily AI Budget */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -336,6 +540,19 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
           )}
         </section>
 
+        <AdminModelsPanel />
+          </>,
+        )}
+
+        {panel(
+          'site',
+          <>
+        <OptimizeAstroPanel
+          onOpenSession={onOpenSession}
+          onSpendChanged={() => void load()}
+          autoFocus={focusOptimize}
+        />
+
         {/* Server logs: for an admin who cannot reach the server itself */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6" data-testid="admin-logs">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -354,23 +571,30 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize }: Props) {
             </a>
           </div>
         </section>
+          </>,
+        )}
 
-        {/* Email requests (mostly one-time setup, so below the everyday controls) */}
-        <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />
+        {panel(
+          'email',
+          <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />,
+        )}
 
-        {/* All Sessions */}
-        <AdminSessionsPanel
-          sessions={sessions}
-          onOpenSession={onOpenSession}
-          onSleepSession={async (id) => {
-            await api.sleepSession(id);
-            await load();
-          }}
-          onDeleteSession={async (id) => {
-            await api.deleteSession(id);
-            await load();
-          }}
-        />
+        {panel(
+          'sessions',
+          <AdminSessionsPanel
+            sessions={sessions}
+            onOpenSession={onOpenSession}
+            onSleepSession={async (id) => {
+              await api.sleepSession(id);
+              await load();
+            }}
+            onDeleteSession={async (id) => {
+              await api.deleteSession(id);
+              await load();
+            }}
+          />,
+        )}
+        </div>
       </main>
     </div>
   );

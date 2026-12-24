@@ -1924,7 +1924,7 @@ export class EmailService {
       if (staffish && held.some((h) => h.created_at > lastDigest)) {
         lines.push(`${held.length} email${held.length === 1 ? '' : 's'} waiting on the held list:`);
         for (const h of held.slice(0, 15)) lines.push(`- ${h.from_name || h.from_address}: "${h.subject}" (${h.held_reason ?? 'held'})`);
-        lines.push(`Review: ${this.ctx.config.publicUrl}/?view=admin&tab=email`, '');
+        lines.push(`Review: ${this.ctx.config.publicUrl}/?view=admin&section=email`, '');
       }
       const mineStale = stale.filter((st) => st.owner_user_id === u.id && !this.store.lastNotified(u.id, `stale:${st.id}`)).slice(0, 20);
       if (mineStale.length) {
@@ -1957,7 +1957,7 @@ export class EmailService {
         for (const a of status.alertRecipients) {
           await this.mailer
             .send('cert', { address: a.email, name: a.name, userId: a.id }, `[Halley: Action needed] Email certificate expires in ${cert.daysLeft} days`,
-              `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email intake stops (mail waits in the mailbox).\n\nRenew: Admin → Email → Rotate certificate. It takes about 10 minutes.\n${this.ctx.config.publicUrl}/?view=admin&tab=email`,
+              `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email intake stops (mail waits in the mailbox).\n\nRenew: Admin → Email → Rotate certificate. It takes about 10 minutes.\n${this.ctx.config.publicUrl}/?view=admin&section=email`,
               { rootSessionId: null, sessionId: null })
             .catch((err) => ignore(err, 'email: cert reminder failed'));
         }
