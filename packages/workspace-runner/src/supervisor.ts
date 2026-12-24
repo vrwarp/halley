@@ -457,6 +457,7 @@ export function createWorkspaceSupervisor(opts: SupervisorOptions) {
     modelId: opts.modelId,
     thinkingLevel: opts.thinkingLevel,
     conflictModelId: opts.conflictModelId || opts.modelId,
+    conflictThinkingLevel: opts.conflictThinkingLevel ?? opts.thinkingLevel,
     escalationModelId: opts.escalationModelId || 'claude-opus-5-5',
     escalationThinkingLevel: opts.escalationThinkingLevel ?? 'medium',
   };
@@ -816,6 +817,11 @@ if (isMain) {
     conflictModelId: process.env.HALLEY_CONFLICT_MODEL || process.env.HALLEY_MODEL_ID || 'claude-haiku-5-5',
     escalationModelId: process.env.HALLEY_ESCALATION_MODEL || 'claude-opus-5-5',
     thinkingLevel: (process.env.HALLEY_THINKING_LEVEL || 'high') as
+      | 'off'
+      | 'low'
+      | 'medium'
+      | 'high',
+    conflictThinkingLevel: (process.env.HALLEY_CONFLICT_THINKING || process.env.HALLEY_THINKING_LEVEL || 'high') as
       | 'off'
       | 'low'
       | 'medium'

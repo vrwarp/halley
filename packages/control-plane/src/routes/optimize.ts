@@ -125,6 +125,7 @@ export class OptimizeService {
       modelId: this.config.modelId,
       thinkingLevel: this.config.thinkingLevel,
       conflictModelId: this.config.conflictModelId,
+      conflictThinkingLevel: this.config.conflictThinkingLevel,
       escalationModelId: this.config.escalationModelId,
       escalationThinkingLevel: this.config.escalationThinkingLevel,
     };

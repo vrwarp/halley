@@ -464,7 +464,7 @@ export class RuntimeModelConfigStore {
   constructor(
     private readonly envConfig: Pick<
       HalleyConfig,
-      'modelProvider' | 'modelId' | 'thinkingLevel' | 'conflictModelId' | 'escalationModelId' | 'escalationThinkingLevel'
+      'modelProvider' | 'modelId' | 'thinkingLevel' | 'conflictModelId' | 'conflictThinkingLevel' | 'escalationModelId' | 'escalationThinkingLevel'
     >,
     private readonly db: ControlPlaneDb,
     private readonly clock: Clock = realClock,
@@ -485,6 +485,9 @@ export class RuntimeModelConfigStore {
     const modelId = override?.modelId?.trim() || this.envConfig.modelId;
     const thinkingLevel = override?.thinkingLevel ?? this.envConfig.thinkingLevel;
     const conflictModelId = override?.conflictModelId?.trim() || this.envConfig.conflictModelId;
+    // A saved choice from before conflict thinking had its own setting keeps what it did then: the chat level
+    const conflictThinkingLevel =
+      override?.conflictThinkingLevel ?? override?.thinkingLevel ?? this.envConfig.conflictThinkingLevel;
     const escalationModelId = override?.escalationModelId?.trim() || this.envConfig.escalationModelId;
     const escalationThinkingLevel = override?.escalationThinkingLevel ?? this.envConfig.escalationThinkingLevel;
     return {
@@ -492,6 +495,7 @@ export class RuntimeModelConfigStore {
       modelId,
       thinkingLevel,
       conflictModelId,
+      conflictThinkingLevel,
       escalationModelId,
       escalationThinkingLevel,
     };
@@ -503,6 +507,7 @@ export class RuntimeModelConfigStore {
       modelId: this.envConfig.modelId,
       thinkingLevel: this.envConfig.thinkingLevel,
       conflictModelId: this.envConfig.conflictModelId,
+      conflictThinkingLevel: this.envConfig.conflictThinkingLevel,
       escalationModelId: this.envConfig.escalationModelId,
       escalationThinkingLevel: this.envConfig.escalationThinkingLevel,
     };
@@ -529,11 +534,13 @@ export class RuntimeModelConfigStore {
       config: prev,
       expiresAt: this.clock.now() + GRACE_WINDOW_MS,
     });
-    this.db.setModelConfigOverride(next);
+    // A caller that names no conflict level means "as chat", which is what conflicts did before the setting
+    const saved = { ...next, conflictThinkingLevel: next.conflictThinkingLevel ?? next.thinkingLevel };
+    this.db.setModelConfigOverride(saved);
     this.isOverridden = true;
     this.active = {
       configVersion: prev.configVersion + 1,
-      ...next,
+      ...saved,
     };
     return this.getActive();
   }

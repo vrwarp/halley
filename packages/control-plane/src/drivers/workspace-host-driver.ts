@@ -238,6 +238,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       modelId: this.config.modelId,
       thinkingLevel: this.config.thinkingLevel,
       conflictModelId: this.config.conflictModelId,
+      conflictThinkingLevel: this.config.conflictThinkingLevel,
       escalationModelId: this.config.escalationModelId,
       escalationThinkingLevel: this.config.escalationThinkingLevel,
     };
@@ -428,6 +429,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         HALLEY_CONFLICT_MODEL: activeModel.conflictModelId,
         HALLEY_ESCALATION_MODEL: activeModel.escalationModelId,
         HALLEY_THINKING_LEVEL: activeModel.thinkingLevel,
+        HALLEY_CONFLICT_THINKING: activeModel.conflictThinkingLevel ?? activeModel.thinkingLevel,
         HALLEY_GIT_BOT_NAME: this.config.gitBotName,
         HALLEY_GIT_BOT_EMAIL: this.config.gitBotEmail,
         HALLEY_WARM_POOL_SIZE: String(this.config.warmPoolSize),

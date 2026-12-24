@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 49815fe
+reviewed: 0d0cf6c
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/replay/ReplayView.tsx
@@ -180,8 +180,10 @@ where help issues go on GitHub, the model Help uses now with **Change Help's mod
 to the **AI & budget** tab, to **Halley Help Model** in the AI models section), and *Help's disk
 cap (MB; the oldest goes first)*, saved with the other settings. The AI models section has
 **Halley Help Model**: the AI Help's own agent uses, from any
-provider Halley is set up with (or follow the install). Help always uses its own small daily
-allowance.
+provider Halley is set up with (or follow the install). Next to it, **Help Thinking** sets how much
+that AI thinks before it answers: *Off*, *Low*, *Medium* or *High* (Medium unless an admin changes
+it). More thinking uses more of Help's allowance, and answers take longer. Help always uses its own
+small daily allowance.
 
 The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days, and one
 replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin changes

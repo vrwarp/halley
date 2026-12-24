@@ -71,6 +71,7 @@ export interface SupervisorOptions {
   conflictModelId?: string;
   escalationModelId?: string;
   thinkingLevel: 'off' | 'low' | 'medium' | 'high';
+  conflictThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   escalationThinkingLevel?: 'off' | 'low' | 'medium' | 'high';
   gitBotName: string;
   gitBotEmail: string;
