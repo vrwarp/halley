@@ -2105,16 +2105,18 @@ export function EditorPage({
 
           {session.canEdit && (
             <>
+              {/* Under 768 px there is no room for its label, and the icon alone looks just like
+                  "Reload preview" below it, so there it moves into the … menu. */}
               <button
                 type="button"
                 disabled={syncing || live.busy}
                 data-help-id="chat.get-latest"
                 onClick={() => void handleManualSync()}
                 title="Bring in the latest live website updates"
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+                className="hidden md:inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span className="hidden md:inline">{syncing ? 'Updating…' : 'Get latest'}</span>
+                <span>{syncing ? 'Updating…' : 'Get latest'}</span>
               </button>
 
               <div className="relative flex items-center">
@@ -2201,7 +2203,8 @@ export function EditorPage({
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 hover:text-stone-900'
               }`}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
+              {syncing && <RefreshCw className="h-3.5 w-3.5 animate-spin md:hidden" />}
+              <MoreHorizontal className={`h-3.5 w-3.5 ${syncing ? 'hidden md:block' : ''}`} />
             </button>
 
             {showMoreMenu && (
@@ -2210,6 +2213,32 @@ export function EditorPage({
                 aria-label="More draft actions"
                 className="absolute right-0 top-10 z-40 w-64 rounded-xl border border-stone-200 bg-white p-1.5 shadow-[0_14px_32px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.04)]"
               >
+                {session.canEdit && (
+                  <div className="md:hidden">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={syncing || live.busy}
+                      data-help-id="chat.get-latest"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        void handleManualSync();
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100 disabled:opacity-40"
+                    >
+                      <RefreshCw className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600 ${syncing ? 'animate-spin' : ''}`} />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-stone-900">
+                          {syncing ? 'Updating…' : 'Get latest'}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-stone-500">
+                          Bring in the latest live website updates
+                        </span>
+                      </span>
+                    </button>
+                    <div className="my-1.5 h-px bg-stone-100" />
+                  </div>
+                )}
                 {session.canEdit && !isContributorViewer && (
                   <>
                     <button

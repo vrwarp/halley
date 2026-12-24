@@ -194,6 +194,30 @@ describe('Preview toolbar layout', () => {
     }
   });
 
+  it('keeps Get latest in the … menu where its label has no room, so only one reload icon shows', async () => {
+    const editor = await openStubbedEditor(app, { viewport: { width: 767, height: 800 } });
+    try {
+      const { page } = editor;
+      const inBar = page.getByTitle('Bring in the latest live website updates');
+      const more = page.getByRole('button', { name: 'More draft actions' });
+      const inMenu = page.getByRole('menuitem', { name: /Get latest/ });
+      expect(await inBar.isVisible()).toBe(false);
+      await more.click();
+      const synced = page.waitForRequest((r) => r.method() === 'POST' && /\/sync/.test(r.url()));
+      await inMenu.click();
+      await synced;
+
+      await page.setViewportSize({ width: 768, height: 800 });
+      await inBar.waitFor();
+      expect(await inBar.innerText()).toContain('Get latest');
+      await more.click();
+      await page.getByRole('menuitem', { name: /Help/ }).waitFor();
+      expect(await inMenu.isVisible()).toBe(false);
+    } finally {
+      await editor.close();
+    }
+  });
+
   it('closes an open panel on Esc without leaving Edit', async () => {
     const editor = await openStubbedEditor(app);
     try {
