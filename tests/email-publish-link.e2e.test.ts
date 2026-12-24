@@ -75,8 +75,17 @@ describe('Publish link in emails (E2E)', () => {
       );
       await context.request.post(`${api}/email/poll`);
       const outbox = path.join(mail, 'outbox');
-      await expect.poll(async () => (await fs.readdir(outbox).catch(() => [])).length, { timeout: 150_000, interval: 500 }).toBe(1);
-      const sent = parseMail(await fs.readFile(path.join(outbox, (await fs.readdir(outbox))[0]!)));
+      // Halley's answer, by its subject: after the digest hour (13:00 UTC) the daily digest is in the outbox too
+      const answerFile = async (): Promise<string | null> => {
+        for (const name of await fs.readdir(outbox).catch(() => [])) {
+          const file = path.join(outbox, name);
+          if (parseMail(await fs.readFile(file)).subject === 'Re: Welcome line') return file;
+        }
+        return null;
+      };
+      await expect.poll(async () => (await answerFile()) !== null, { timeout: 150_000, interval: 500 }).toBe(true);
+      const sentFile = (await answerFile())!;
+      const sent = parseMail(await fs.readFile(sentFile));
       expect(sent.subject).toBe('Re: Welcome line');
       // The card: a small picture of the change, inside the email itself
       expect(sent.text).toContain('Welcome line · Not live yet');
@@ -90,7 +99,7 @@ describe('Publish link in emails (E2E)', () => {
         return [img.width, img.height];
       }, `data:image/jpeg;base64,${picture.data.toString('base64')}`);
       expect(size).toEqual([390, 390]); // the phone version, so its words can be read
-      if (process.env.HALLEY_E2E_KEEP) await fs.copyFile(path.join(outbox, (await fs.readdir(outbox))[0]!), process.env.HALLEY_E2E_KEEP);
+      if (process.env.HALLEY_E2E_KEEP) await fs.copyFile(sentFile, process.env.HALLEY_E2E_KEEP);
       const id = /Review and publish: \S*\/\?session=([^&\s]+)&publish=1/.exec(sent.text)![1]!;
       await page.goto('about:blank');
       expect((await context.request.post(`${api}/sessions/${id}/sleep`)).ok()).toBe(true);
