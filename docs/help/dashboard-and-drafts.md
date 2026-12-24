@@ -2,8 +2,9 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: bb5b59b
+reviewed: 9c2d8ee
 sources:
+  - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/pages/DashboardPage.tsx
   - packages/web/src/pages/SignInPage.tsx
@@ -58,7 +59,7 @@ Who can see what:
 
 ## Top of the dashboard
 
-- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials).
+- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials). **Admin** opens on **Overview**, with a card for each area that leads to its tab: **People & access** (who can sign in and what each person may do), **AI & budget** (the daily allowance, today's spend and the AI models), **Sessions** (everyone's drafts and chats), **Email requests**, **Help** (the Help board and Help's settings) and **Site & server** (the readiness check and the server logs).
 - **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
 - **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title. If Halley can't start the draft, a card under the box says **That didn't work.** **You didn't break anything.** **Everything Halley had already saved is safe.**, with **Try again**, **Get help**, **Keep working** (hides the card) and **Your code**.
 

@@ -2,8 +2,9 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: d551b26
+reviewed: 9c2d8ee
 sources:
+  - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/PreviewToolbar.tsx
   - packages/web/src/components/PreviewErrorCover.tsx
@@ -183,7 +184,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 
 ## Daily AI budget
 
-The allowance is a cap in US dollars on what Halley's AI work really costs, and your organisation pays that cost; you are never billed personally, and reaching the cap costs nothing extra. Each person has their own daily allowance for Halley's work (an admin sets the amount, and can give one person extra for today, from the **Admin** page under **Daily AI Spend & Budget**), counted across everything that person does with Halley, **Browse & Ask** chats included. One person reaching their limit does not stop anyone else. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
+The allowance is a cap in US dollars on what Halley's AI work really costs, and your organisation pays that cost; you are never billed personally, and reaching the cap costs nothing extra. Each person has their own daily allowance for Halley's work (an admin sets the amount, and can give one person extra for today, from the **Admin** page, on the **AI & budget** tab under **Daily AI Spend & Budget**), counted across everything that person does with Halley, **Browse & Ask** chats included. One person reaching their limit does not stop anyone else. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
 ## What the app does not have
 
