@@ -176,7 +176,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     }
     expect(cp.email.store.listInbound({ status: ['pending_review'], limit: 10 })).toHaveLength(3);
     await cp.email.housekeeping();
-    // Only Halley's answer to the first email; the daily digest (sent if housekeeping runs after digestHourUtc) is not about it
+    // Only Halley's answer to the first email; the daily digest (sent if housekeeping runs after digestHour) is not about it
     expect((await mail.sent()).map((m) => m.subject).filter((s) => !s.startsWith('[Halley: Digest]'))).toEqual(['Re: Picnic']);
 
     // an unknown sender's held mail, 31 days old
@@ -243,7 +243,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
 
   it('daily digest only when something is new: new held mail, a draft newly stale (to its owner, once)', async () => {
     const { cp, mail, deliver, run, users } = await setup();
-    cp.email.updateSettings({ digestHourUtc: 0 });
+    cp.email.updateSettings({ digestHour: 0 });
     const digests = async () => (await mail.sent()).filter((m) => m.subject.startsWith('[Halley: Digest]'));
     const nextDay = () => cp.email.store.setSetting('email_digest_date', '2000-01-01');
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Picnic', 'Message-ID': '<d1@church.org>', ...internal }, 'Picnic page'));

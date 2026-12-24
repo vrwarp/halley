@@ -4,6 +4,7 @@ import { canSteerSession, canViewSession } from '../db.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore } from '../log.js';
 import { computeHeadsUps } from '../heads-ups.js';
+import { explainEmail } from '../email/explain.js';
 import { parseMail } from '../email/mime.js';
 import { renderSetupScript } from '../email/setup-script.js';
 import { ReviewError, type EmailService } from '../email/service.js';
@@ -21,7 +22,7 @@ const SettingsPatchSchema = z
     webhookEnabled: z.boolean(),
     maxSessionsPerUserPerDay: z.number().int().min(1).max(100),
     orgMonthlyBudgetUsd: z.number().min(0).max(100_000),
-    digestHourUtc: z.number().int().min(0).max(23),
+    digestHour: z.number().int().min(0).max(23),
     standingInstructions: z.string().max(4000),
     watchedLists: z
       .array(
@@ -346,6 +347,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.get('/api/admin/email/log', auth.requireAdmin, (c) => {
     const limit = Math.min(500, Number(c.req.query('limit')) || 100);
+    const names = new Map(db.listUsers().map((u) => [u.id, u.name]));
+    const userName = (id: string | null) => (id && names.get(id)) || null;
     return c.json({
       emails: email.store.listInbound({ limit }).map((r) => ({
         id: r.id,
@@ -355,8 +358,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
         receivedAt: r.received_at,
         folder: r.folder,
         status: r.status,
-        verdict: r.verdict,
-        heldReason: r.held_reason,
+        ...explainEmail(r, userName),
         sessionId: r.session_id,
         trace: r.trace,
         attempts: r.attempts,

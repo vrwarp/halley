@@ -84,8 +84,8 @@ export function analyzeSetupReport(
     else if (lc(tenantValue) !== lc(halleyValue)) add('fail', label, `Halley uses ${halleyValue} but the script set up ${tenantValue}. ${fix}`);
     else add('ok', label, `Matches (${halleyValue})`);
   };
-  match('Tenant ID', r.tenantId, ctx.settings.tenantId, 'Copy the tenant ID from the script output into Admin → Email → Setup.');
-  match('App (client) ID', r.appId, ctx.settings.clientId, 'Copy the app ID from the script output into Admin → Email → Setup.');
+  match('Tenant ID', r.tenantId, ctx.settings.tenantId, 'Copy the tenant ID from the script output into Admin → Email requests → Connection → Change setup.');
+  match('App (client) ID', r.appId, ctx.settings.clientId, 'Copy the app ID from the script output into Admin → Email requests → Connection → Change setup.');
   match('Mailbox', r.mailbox, ctx.settings.mailbox, 'Use the same mailbox address in the script and in Halley.');
   match('Canary mailbox', r.canaryMailbox, ctx.settings.canaryMailbox, 'Use the same canary mailbox in the script and in Halley.');
 
@@ -93,7 +93,7 @@ export function analyzeSetupReport(
   if (r.certificate?.thumbprint) uploaded.add(r.certificate.thumbprint.toUpperCase());
   const halleyCerts = [ctx.cert.active && { which: 'active', t: ctx.cert.active.thumbprint }, ctx.cert.pending && { which: 'pending', t: ctx.cert.pending.thumbprint }].filter(Boolean) as Array<{ which: string; t: string }>;
   if (!halleyCerts.length) {
-    add('warn', 'Certificate', 'Halley has no certificate yet. Generate one in Admin → Email → Setup, then rerun the script with it.');
+    add('warn', 'Certificate', 'Halley has no certificate yet. Download halley-mail.cer in the email setup, then rerun the script with it.');
   } else if (!uploaded.size) {
     add('fail', 'Certificate', 'The app has no certificates. Download the .cer from Halley and rerun the script with -CertificatePath.');
   } else {

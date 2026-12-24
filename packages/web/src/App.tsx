@@ -233,9 +233,12 @@ export function App() {
         section={route.adminSection}
         // Changing tabs replaces the address instead of piling up Back steps
         onSection={(section) => getAppHistory().navigate(adminUrl(false, section), { replace: true })}
+        emailPart={route.emailPart}
+        onEmailPart={(part) => getAppHistory().navigate(adminUrl(false, 'email', part), { replace: true })}
+        user={auth.user}
         onOpenHelpCase={(id) => getAppHistory().navigate(myHelpUrl(id), { fromRoot: true })}
         onBack={goToDashboard}
-        onOpenSession={(id) => openSession(id)}
+        onOpenSession={(id, opts) => openSession(id, opts)}
       />
     );
   } else if (activeSessionId) {
