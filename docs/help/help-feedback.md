@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: d551b26
+reviewed: 3372374
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -128,8 +128,8 @@ them nothing by email and sends nothing back about it.
 
 ## For editors and admins: the Help board
 
-**Help cases** in the account menu opens the **Help board** (admins: **Open the Help board** on the
-**Admin** screen). It shows:
+Open **My help** from the account menu and click **Help board** at the top (admins can also use
+**Open the Help board** on the **Admin** screen). It shows:
 
 - One line about Halley, checked by itself when the board opens (*Checking Halley…* while it runs):
   whether Halley's server, the assistant, email and the link to the developer all answered, for

@@ -1,8 +1,8 @@
 ---
 topic: halley-help
 title: Getting help with Halley itself
-summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and Help cases.
-reviewed: d551b26
+summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and the Help board.
+reviewed: 3372374
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -36,8 +36,7 @@ website. To change the website, ask in a draft as usual. Help never changes the 
 
 There are three ways in:
 
-- **Help** in the account menu (your initials, top right of the dashboard), in the group
-  **Halley Help**. In a draft it is under the three dots (**More draft actions**) on a computer and
+- **Help** in the account menu (your initials, top right of the dashboard). In a draft it is under the three dots (**More draft actions**) on a computer and
   in the draft menu on a phone, with the line **With Halley itself, not the website**.
 - **Get help** on a "That didn't work" card (see below). Help then already knows what failed.
 - **Open Help** on a card in the chat (see "When the assistant offers Help" below).
@@ -158,9 +157,10 @@ Help, and **Restart my draft** if it ran). **What happened (replay)** shows the 
 steps (a case made from an email has no device, so it has no replay, nor does a case whose device
 sent no steps).
 
-## For editors and admins: Help cases
+## For editors and admins: the Help board
 
-Editors and admins have **Help cases** in the account menu. It opens the **Help board**: one line
+Editors and admins have a **Help board** button at the top of **My help**, beside **Help**.
+Contributors do not see it. It opens the **Help board**: one line
 about whether Halley is answering, and every report, newest first, with its GitHub issue (see the
 help topic "After you send").
 
