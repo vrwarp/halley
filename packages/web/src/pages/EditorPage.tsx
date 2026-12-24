@@ -108,7 +108,7 @@ import { UserMessageAttachments, type LightboxImageTarget } from '../components/
 import { WorkingStatusBar } from '../components/WorkingStatusBar.js';
 import { WorkspaceLoadingScreen } from '../components/WorkspaceLoadingScreen.js';
 import { getAppHistory, useBackDismiss } from '../lib/app-history.js';
-import { samePreviewPage } from '../lib/app-route.js';
+import { canOpenPublishFromLink, wantsPublish, samePreviewPage } from '../lib/app-route.js';
 import { entryVisibility, VISIBILITY_LABEL } from '../lib/pageVisibility.js';
 import {
   dismissCoEditorNotice,
@@ -213,7 +213,7 @@ export function EditorPage({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showMoreMenu]);
-  // Links in Halley's emails: `&review=1` opens the Review screen, `&takeover=1` highlights Take over
+  // Links in Halley's emails: `&publish=1` opens the publish window (below), `&review=1` opens the Review screen, `&takeover=1` highlights Take over
   const [showEarlierEdit, setShowEarlierEdit] = useState(false);
   const [showEmailReview, setShowEmailReview] = useState(() => initialOpenEmailReview || new URLSearchParams(window.location.search).get('review') === '1');
   const [takeoverPrompt, setTakeoverPrompt] = useState(() => new URLSearchParams(window.location.search).get('takeover') === '1');
@@ -531,6 +531,14 @@ export function EditorPage({
   useBackDismiss(isMobile && mobileSheet, (prev) =>
     setMobileSheet(prev as typeof mobileSheet),
   );
+  // `&publish=1`: once the draft is known, take it off the URL (so a reload doesn't reopen it), then open
+  const publishLinkRef = useRef(wantsPublish(window.location.href));
+  useEffect(() => {
+    if (!session || !publishLinkRef.current) return;
+    publishLinkRef.current = false;
+    onUrlPageChange?.(urlPageRef.current, true);
+    if (canOpenPublishFromLink(session)) setShowPublish(true);
+  }, [session]);
   useBackDismiss(showPublish && 'publish', () => setShowPublish(false));
   useBackDismiss(showNewPageModal && 'new-page', () => setShowNewPageModal(false));
   useBackDismiss(showDebug && 'debug-trace', () => setShowDebug(false));

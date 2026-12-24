@@ -62,6 +62,7 @@ describe('an email that needs no change to the website', () => {
     const [note] = await mail.sent();
     expect(note!.subject).toBe('[Halley: No change] Songs');
     expect(note!.text).toContain('Open in Halley: ');
+    expect(note!.text).not.toContain('publish=1');
     expect(note!.text).not.toContain('nothing-to-do');
   });
 

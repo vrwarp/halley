@@ -92,10 +92,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       })) as ReviewMeta;
     })();
     reviewMetaCache.set(s.id, { key, at: clock.now(), value });
-    // Never cache a failure
+    // Never cache a failure, or a preview that is still starting (screenshots ask again until it is up)
     void value.then(
       (v) => {
-        if (v === null && reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);
+        if ((v === null || v.astroReady === false) && reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);
       },
       () => {
         if (reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);

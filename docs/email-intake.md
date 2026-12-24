@@ -60,6 +60,14 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Auto-replies, bounces, bulk mail | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
 
+### Ready to publish
+
+When Halley made a change, the button depends on who gets the email. The draft's owner, staff editors
+and admins get **Review and publish**, which opens the draft with the publish window up (what changed,
+and the publish button), waking the draft first if it was asleep. Someone who can't publish the draft
+gets **Open in Halley**. The link checks again when it is opened: a forwarded one, or one for a draft
+that is already live, just opens the draft. Nothing is published until the person clicks publish.
+
 ### Nothing to do
 
 When a thread's first email needs no change (it is already done, or only for information), Halley

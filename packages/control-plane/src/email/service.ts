@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import { canSteerSession, type SessionRecord } from '../db.js';
+import { canPublishSession, canSteerSession, type SessionRecord } from '../db.js';
 import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
 import { createSessionForUser, duplicateSessionForUser, removeSession } from '../session-factory.js';
@@ -1058,10 +1058,13 @@ export class EmailService {
     for (const r of all.values()) {
       const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
       const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
+      // Whoever can publish goes straight to the publish window: what changed, and the button
+      const canPublish = outcome.status === 'ready' && u !== null && canPublishSession(fresh, u);
       const { subject, body, html, quotedText } = statusEmail({
         outcome,
         title: fresh.title,
-        link: this.link(fresh.id),
+        link: this.link(fresh.id, canPublish ? '&publish=1' : ''),
+        linkLabel: canPublish ? 'Review and publish' : undefined,
         skipped,
         takeOverLink: takeOver,
         alsoOpen,

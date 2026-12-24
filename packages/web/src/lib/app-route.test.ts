@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminUrl, dashboardUrl, editorUrl, parseAppRoute, samePreviewPage, signInReturnTo } from './app-route.js';
+import { adminUrl, canOpenPublishFromLink, dashboardUrl, editorUrl, parseAppRoute, samePreviewPage, signInReturnTo, wantsPublish } from './app-route.js';
 
 describe('app routes', () => {
   it('round-trips every screen through its URL', () => {
@@ -9,6 +9,17 @@ describe('app routes', () => {
     expect(parseAppRoute(adminUrl(true))).toMatchObject({ screen: 'admin', focusOptimize: true });
     expect(parseAppRoute(editorUrl('s1'))).toMatchObject({ screen: 'editor', sessionId: 's1', page: '/' });
     expect(parseAppRoute(editorUrl('s1', '/events/2026'))).toMatchObject({ sessionId: 's1', page: '/events/2026' });
+  });
+
+  it("opens the publish window from the button in Halley's emails, only for whoever can publish an unpublished draft", () => {
+    const href = 'https://h.test/?session=s1&publish=1';
+    expect(wantsPublish(href)).toBe(true);
+    expect(wantsPublish(signInReturnTo(href))).toBe(true); // survives signing in
+    expect(wantsPublish(editorUrl('s1'))).toBe(false);
+    expect(canOpenPublishFromLink({ status: 'sleeping', canPublish: true })).toBe(true);
+    expect(canOpenPublishFromLink({ status: 'running', canPublish: false })).toBe(false);
+    expect(canOpenPublishFromLink({ status: 'published', canPublish: true })).toBe(false);
+    expect(canOpenPublishFromLink({ status: 'merged', canPublish: true })).toBe(false);
   });
 
   it('keeps page paths readable and encodes the rest', () => {

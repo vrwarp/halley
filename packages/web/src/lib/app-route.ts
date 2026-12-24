@@ -70,6 +70,16 @@ export function helpAdminUrl(): string {
   return '/?view=help-admin';
 }
 
+/** Whether an app URL asks for the publish window (`&publish=1`, the button in Halley's "Ready" emails). */
+export function wantsPublish(href: string): boolean {
+  return new URL(href, 'http://halley.invalid').searchParams.get('publish') === '1';
+}
+
+/** Whether that link opens the publish window here: only for someone who can publish a draft that is not live yet. */
+export function canOpenPublishFromLink(s: { status: string; canPublish?: boolean }): boolean {
+  return s.canPublish === true && s.status !== 'published' && s.status !== 'merged';
+}
+
 /** `/about/` and `/about` are the same preview page. */
 export function samePreviewPage(a: string, b: string): boolean {
   const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p) || '/';

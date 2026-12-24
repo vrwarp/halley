@@ -151,10 +151,14 @@ export function skippedLines(skipped: SkippedFile[]): string[] {
   return out;
 }
 
+const OPEN_LABEL = 'Open in Halley';
+
 export function statusEmail(opts: {
   outcome: TurnOutcome;
   title: string;
   link: string;
+  /** The button's words (default "Open in Halley"). */
+  linkLabel?: string;
   skipped: SkippedFile[];
   takeOverLink?: string | null;
   alsoOpen?: string[];
@@ -163,7 +167,7 @@ export function statusEmail(opts: {
   /** The whole email this answers, quoted at the end the way mail clients do, so replies carry it. */
   quote?: QuotedEmail | null;
 }): { subject: string; body: string; html: string; quotedText: string | null } {
-  const lines: string[] = [STATUS_LINE[opts.outcome.status], '', `Open in Halley: ${opts.link}`];
+  const lines: string[] = [STATUS_LINE[opts.outcome.status], '', `${opts.linkLabel ?? OPEN_LABEL}: ${opts.link}`];
   if (opts.takeOverLink) lines.push(`Take over: ${opts.takeOverLink}`);
   lines.push('');
   const skipped = skippedLines(opts.skipped);
@@ -185,6 +189,7 @@ export function statusEmail(opts: {
       summary: opts.outcome.summary,
       title: opts.title,
       link: opts.link,
+      linkLabel: opts.linkLabel,
       takeOverLink: opts.takeOverLink,
       request: opts.request,
       quote: opts.quote,
@@ -315,6 +320,7 @@ function emailHtml(opts: {
   title: string;
   /** Null when there is no draft to open: no buttons. */
   link: string | null;
+  linkLabel?: string;
   takeOverLink?: string | null;
   request?: { from: string; text: string } | null;
   quote?: QuotedEmail | null;
@@ -345,7 +351,7 @@ function emailHtml(opts: {
   if (notes.length) rows.push(`<tr><td style="padding:8px 0 0 0;${muted}">${notes.map(escapeHtml).join('<br>')}</td></tr>`);
   const button = (href: string, label: string, primary: boolean) =>
     `<td align="center" bgcolor="${primary ? '#1a56db' : '#ffffff'}" style="border-radius:20px;background-color:${primary ? '#1a56db' : '#ffffff'};${primary ? '' : 'border:1px solid #dadce0;'}mso-padding-alt:10px 20px"><a href="${escapeHtml(href)}" target="_blank" style="display:inline-block;padding:10px 20px;${font};font-size:14px;line-height:20px;font-weight:bold;color:${primary ? '#ffffff' : '#1a56db'};text-decoration:none;border-radius:20px">${label}</a></td>`;
-  const buttons = opts.link ? [button(opts.link, 'Open in Halley', true)] : [];
+  const buttons = opts.link ? [button(opts.link, opts.linkLabel ?? OPEN_LABEL, true)] : [];
   if (opts.takeOverLink) buttons.push('<td width="12">&nbsp;</td>', button(opts.takeOverLink, 'Take over', false));
   if (buttons.length) rows.push(
     `<tr><td align="right" style="padding:20px 0 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>${buttons.join('')}</tr></table></td></tr>`,
