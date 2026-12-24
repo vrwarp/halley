@@ -889,8 +889,13 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
         : [];
 
     const liveSiteUrl = await detectAstroSiteUrl(REPO_ROOT);
+    // Names the draft's exact content (null while edits are not in a checkpoint yet), so pictures
+    // taken earlier are only shown for the same content
+    const dirty = await runLockedGit(REPO_ROOT, ['status', '--porcelain']);
+    const tree = dirty.code === 0 && !dirty.stdout.trim() ? await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD^{tree}']) : null;
 
     return c.json({
+      treeSha: (tree?.code === 0 && tree.stdout.trim()) || null,
       cards,
       pages: [],
       targetRoutes,

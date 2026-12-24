@@ -3,10 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { VisualDiffPageDto } from '@halley/shared';
 import { describe, expect, it } from 'vitest';
+import { realClock } from '../src/clock.js';
 import { loadConfig } from '../src/config.js';
 import type { ControlPlaneDb } from '../src/db.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
-import { PublishSnapshotService } from '../src/publish-snapshots.js';
+import { draftContentKey, PublishSnapshotService, READY_SNAPSHOT_MAX_AGE_MS } from '../src/publish-snapshots.js';
 import type { ScreenshotService } from '../src/screenshot-service.js';
 
 const PNG = `data:image/png;base64,${Buffer.from('fake-png').toString('base64')}`;
@@ -87,6 +88,70 @@ describe('PublishSnapshotService', () => {
 
       await svc.remove('sess_1');
       expect(await svc.load('sess_1')).toBeNull();
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('ready pictures: shown only for exactly the same draft, complete ones only, and swept when old', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-snap-'));
+    try {
+      let now = Date.now();
+      let trees: Array<string | null | undefined> = [];
+      let captures = 0;
+      const svc = new PublishSnapshotService({
+        purpose: 'ready',
+        clock: { ...realClock, now: () => now, sleep: async () => {} },
+        config: { ...loadConfig(), dataDir: tmp, liveSiteUrl: 'https://live.test' },
+        db: { getSession: (id: string) => ({ id, base_branch: 'main', base_sha: 'b1' }) } as unknown as ControlPlaneDb,
+        driver: { ensureRunning: async () => ({ runnerUrl: 'http://runner', astroUrl: 'http://astro', astroBase: '/' }) } as unknown as WorkspaceDriver,
+        screenshotService: {
+          captureLiveVsDraftPages: async ({ viewport }: { viewport: 'desktop' | 'mobile' }) => {
+            captures++;
+            const page = (route: string, live: boolean, draft = true) => ({
+              route, title: route, highlights: [], liveTimestamp: 'now',
+              shots: { [viewport]: { highlights: [], ...(live ? { liveScreenshotDataUrl: PNG } : {}), ...(draft ? { draftScreenshotDataUrl: JPG } : {}) } },
+            });
+            return [page('/about', true), page('/new', false), page('/live-failed', false), page('/draft-failed', true, false)];
+          },
+        } as unknown as ScreenshotService,
+        runnerFetch: async () =>
+          Response.json({
+            treeSha: trees.length > 1 ? trees.shift() : trees[0],
+            baseSha: 'b1',
+            astroReady: true,
+            targetRoutes: ['/about', '/new', '/live-failed', '/draft-failed'],
+            cards: [{ route: '/new', status: 'added' }, { route: '/about', status: 'modified' }],
+          }),
+      });
+      const capture = async (seq: typeof trees) => {
+        trees = seq;
+        svc.start('s1');
+        await svc.waitFor('s1', 5_000);
+      };
+      const key = draftContentKey({ treeSha: 't1', baseSha: 'b1' })!;
+
+      await capture([undefined]); // an older workspace can't name its content
+      await capture(['t1', 't2']); // edited while the pictures were taken
+      expect(await svc.loadPage('s1', key, 'desktop', '/about')).toBeNull();
+
+      captures = 0;
+      await capture([null, 't1']); // waits for the checkpoint
+      expect(captures).toBe(2);
+      const page = await svc.loadPage('s1', key, 'mobile', '/about');
+      expect(page!.shots!.mobile!.draftScreenshotDataUrl).toMatch(/^\/api\/sessions\/s1\/ready-snapshot\/files\/\d+\.jpg\?v=\d+$/);
+      expect(await svc.loadPage('s1', key, 'desktop', '/new')).toBeTruthy(); // nothing live to compare with
+      expect(await svc.loadPage('s1', key, 'desktop', '/live-failed')).toBeNull();
+      expect(await svc.loadPage('s1', key, 'desktop', '/draft-failed')).toBeNull();
+      expect(await svc.loadPage('s1', draftContentKey({ treeSha: 't1', baseSha: 'b2' })!, 'desktop', '/about')).toBeNull();
+      expect(draftContentKey({ treeSha: null, baseSha: 'b1' })).toBeNull();
+
+      await svc.sweep(READY_SNAPSHOT_MAX_AGE_MS);
+      expect(await svc.load('s1')).toBeTruthy();
+      now += READY_SNAPSHOT_MAX_AGE_MS + 60_000;
+      expect(await svc.loadPage('s1', key, 'desktop', '/about')).toBeNull();
+      await svc.sweep(READY_SNAPSHOT_MAX_AGE_MS);
+      expect(await svc.load('s1')).toBeNull();
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
     }

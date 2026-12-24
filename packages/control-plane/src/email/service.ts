@@ -12,10 +12,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { UserDto } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
-import { canSteerSession, type SessionRecord } from '../db.js';
+import { canPublishSession, canSteerSession, type SessionRecord } from '../db.js';
 import { helpEmailSignal } from '../help/email-intake.js';
 import { ignore, logger, orDefault } from '../log.js';
-import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
+import { READY_SNAPSHOT_MAX_AGE_MS } from '../publish-snapshots.js';
+import { createSessionForUser, duplicateSessionForUser, removeSession } from '../session-factory.js';
 import {
   prepareAttachments,
   quotedSenders,
@@ -27,7 +28,7 @@ import {
 import { generateSelfSignedCertificate, inspectCertificate } from './cert.js';
 import { classify, type Verdict } from './classify.js';
 import { FixturesMailDriver, GraphMailDriver, MailDriverError, type DriverCallEvent, type MailDriver, type MailFolder } from './drivers.js';
-import { COURTESY, Mailer, cleanSubject, quoteDate, statusEmail, type Recipient } from './mailer.js';
+import { COURTESY, Mailer, cleanSubject, nothingToDoEmail, quoteDate, statusEmail, type Recipient } from './mailer.js';
 import { parseMail, type ParsedMail } from './mime.js';
 import { splitEmailBody, tidyEmailText } from './split.js';
 import { formatEmailThread, isValidTimeZone, type ThreadItem } from './thread-format.js';
@@ -78,6 +79,8 @@ const OUTSIDER_RETENTION_MS = 30 * 86_400_000;
 const POLL_FAST_MS = 60_000;
 const POLL_SLOW_MS = 5 * 60_000;
 const COURTESY_HOURLY_CAP = 20;
+/** How long the "Ready" email waits for the draft's pictures. */
+const READY_PICTURES_WAIT_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 
 export interface EmailStatus {
@@ -855,8 +858,62 @@ export class EmailService {
     if (!session || !mail || !sender) return;
     this.store.updateInbound(inboundId, { status: 'delivered' });
     const recipients = this.firstEmailRecipients(mail, sender);
-    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref: inboundId.slice(-12), inboundId }], inboundId.slice(-12));
+    const { outcome, skipped } = await this.runTurn(session, [{ mail, ref: inboundId.slice(-12), inboundId }], inboundId.slice(-12), { mayCloseWithoutChange: true });
+    if (outcome.status === 'no_change' && outcome.nothingToDo && !skipped.length) {
+      if (await this.closeNothingToDo(session, outcome.summary, recipients[0]!, mail, inboundId)) return;
+    }
     await this.sendStatus(session, outcome, skipped, recipients, mail);
+  }
+
+  /**
+   * Halley found nothing to change for a thread's first email: tells the sender why and removes the
+   * empty draft. False (nothing sent) when the draft has to stay: someone has it open, or more emails
+   * of the thread wait in it. The caller then sends the usual status email.
+   */
+  private async closeNothingToDo(session: SessionRecord, summary: string, sender: Recipient, mail: ParsedMail, inboundId: string): Promise<boolean> {
+    const root = session.email_thread_root ?? session.id;
+    // A follow-up's thread belongs to the published draft before it, which stays
+    const ownsThread = root === session.id;
+    const inUse = () => Boolean(this.ctx.browserWsBySession.get(session.id)?.size) || (ownsThread && this.store.listPendingForThread(root).length > 0);
+    if (!this.ctx.db.getSession(session.id) || inUse()) return false;
+    const { subject, body, html, quotedText } = nothingToDoEmail({ summary, title: cleanSubject(mail.subject), ...this.answered(mail) });
+    try {
+      const sent = await this.mailer.send('status', sender, subject, { text: body, html, quotedText }, {
+        rootSessionId: ownsThread ? null : root,
+        sessionId: session.id,
+        inReplyTo: mail.messageId,
+        references: [...mail.references],
+      });
+      if (!sent) return false;
+    } catch (err) {
+      ignore(err, 'email: nothing-to-do reply failed', { sessionId: session.id, to: sender.address });
+      return false;
+    }
+    if (inUse()) return true;
+    // Before the workspace goes, so an email arriving meanwhile can't join a draft that is disappearing
+    if (ownsThread) this.store.forgetThread(root);
+    try {
+      await removeSession(this.ctx, session);
+    } catch (err) {
+      logger.error('email: removing an empty draft failed', { code: 'EMAIL_EMPTY_DRAFT_REMOVE_FAILED', sessionId: session.id, err });
+      return true;
+    }
+    this.store.updateInbound(inboundId, { status: 'nothing_to_do', session_id: null, ...(ownsThread ? { root_session_id: null } : {}) });
+    this.store.appendTrace(inboundId, 'nothing to change on the website; told the sender and removed the empty draft');
+    return true;
+  }
+
+  /** The email a reply answers: the sender's own words, and the whole of it to quote. */
+  private answered(mail: ParsedMail) {
+    return {
+      request: { from: mail.from?.name || mail.from?.address || '', text: splitEmailBody(mail.text, { subject: mail.subject }).request },
+      quote: {
+        sent: mail.date ? quoteDate(mail.date, this.timeZone()) : null,
+        fromName: mail.from?.name || null,
+        fromAddress: mail.from?.address ?? null,
+        text: mail.text,
+      },
+    };
   }
 
   /** The church's time zone: the setting, else the server's. */
@@ -882,7 +939,7 @@ export class EmailService {
     session: SessionRecord,
     items: Array<{ mail: ParsedMail; ref: string; forwardedBy?: string | null; unverified?: boolean; inboundId?: string }>,
     marker: string,
-    opts: { approvedBy?: string | null } = {},
+    opts: { approvedBy?: string | null; mayCloseWithoutChange?: boolean } = {},
   ): Promise<{ outcome: TurnOutcome; skipped: SkippedFile[] }> {
     const skipped: SkippedFile[] = [];
     let submitted = false;
@@ -918,6 +975,7 @@ export class EmailService {
         approvedBy: opts.approvedBy ?? null,
         standingInstructions: s.standingInstructions,
         halleyRepliesInConversation: earlierTurns > 0,
+        mayCloseWithoutChange: opts.mayCloseWithoutChange,
       });
       this.ctx.db.touchSessionActivity(session.id);
       submitted = true;
@@ -1000,25 +1058,26 @@ export class EmailService {
     for (const r of recipients) all.set(r.userId ?? r.address, r);
     if (owner && !all.has(owner.id)) all.set(owner.id, { address: owner.email, name: owner.name, userId: owner.id });
     const alsoOpen = outcome.status === 'ready' ? await this.alsoOpen(fresh) : [];
+    if (outcome.status === 'ready') {
+      // The publish window's before/after pictures, so they are there when the link is opened. A slow
+      // or failed capture never holds the email back for long: that window can take them itself.
+      this.ctx.readySnapshots.start(fresh.id);
+      await this.ctx.readySnapshots.waitFor(fresh.id, READY_PICTURES_WAIT_MS);
+    }
     for (const r of all.values()) {
       const u = r.userId ? this.ctx.db.getUserById(r.userId) : null;
       const takeOver = u && u.id !== fresh.owner_user_id && (u.isStaffEditor || u.isAdmin) ? this.link(fresh.id, '&takeover=1') : null;
+      // Whoever can publish goes straight to the publish window: what changed, and the button
+      const canPublish = outcome.status === 'ready' && u !== null && canPublishSession(fresh, u);
       const { subject, body, html, quotedText } = statusEmail({
         outcome,
         title: fresh.title,
-        link: this.link(fresh.id),
+        link: this.link(fresh.id, canPublish ? '&publish=1' : ''),
+        linkLabel: canPublish ? 'Review and publish' : undefined,
         skipped,
         takeOverLink: takeOver,
         alsoOpen,
-        request: replyTo ? { from: replyTo.from?.name || replyTo.from?.address || '', text: splitEmailBody(replyTo.text, { subject: replyTo.subject }).request } : null,
-        quote: replyTo
-          ? {
-              sent: replyTo.date ? quoteDate(replyTo.date, this.timeZone()) : null,
-              fromName: replyTo.from?.name || null,
-              fromAddress: replyTo.from?.address ?? null,
-              text: replyTo.text,
-            }
-          : null,
+        ...(replyTo ? this.answered(replyTo) : {}),
       });
       await this.mailer
         .send('status', r, subject, { text: body, html, quotedText }, {
@@ -1323,6 +1382,7 @@ export class EmailService {
 
   async housekeeping(): Promise<void> {
     this.lastHousekeepingAt = this.ctx.clock.now();
+    await this.ctx.readySnapshots.sweep(READY_SNAPSHOT_MAX_AGE_MS).catch((err) => ignore(err, 'email: sweeping ready pictures failed'));
     await this.runDueFollowUps().catch((err) => ignore(err, 'email: scheduled follow-ups failed'));
     const driver = await orDefault(this.ensureDriver(), null, 'email: building driver failed');
     const s = this.settings();

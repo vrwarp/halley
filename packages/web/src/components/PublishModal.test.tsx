@@ -115,6 +115,26 @@ describe('PublishModal', () => {
     expect(debug.mock.calls.some((c) => String(c[0]).includes('screenshot diff failed'))).toBe(false);
   });
 
+  it('keeps asking for pictures while the preview of a woken draft is still starting (503), not after other errors', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(console, 'debug').mockImplementation(() => {});
+      getReviewScreenshot.mockReset();
+      const asked = (route: string) => getReviewScreenshot.mock.calls.filter((c) => (c[1] as { route: string }).route === route).length;
+      getReviewScreenshot.mockImplementation(async (_id: string, opts: { route: string }) => {
+        throw Object.assign(new Error('no'), { status: opts.route === '/' && asked('/') < 3 ? 503 : 500 });
+      });
+      renderModal();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(asked('/')).toBe(3);
+      expect(asked('/about')).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the close button calls onClose', async () => {
     const onClose = vi.fn();
     renderModal(onClose);

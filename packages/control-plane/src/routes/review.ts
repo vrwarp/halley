@@ -1,6 +1,7 @@
 import { resolveLiveSiteUrl } from '../config.js';
 import { canViewSession, parseChangedFilesJson } from '../db.js';
 import { ignore, orDefault } from '../log.js';
+import { draftContentKey } from '../publish-snapshots.js';
 import { ScreenshotBusyError, type ScreenshotViewport } from '../screenshot-service.js';
 import { externalizeDataUrls, ScreenshotStore } from '../screenshot-store.js';
 import { type App, type ControlPlaneContext, type Env } from '../control-plane-context.js';
@@ -18,6 +19,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     driver,
     screenshotService,
     publishSnapshots,
+    readySnapshots,
     dismissedMergeReviews,
   } = ctx;
   // Review screenshots are served as binary by id instead of base64 inside JSON
@@ -51,23 +53,26 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const snapshot = await publishSnapshots.load(s.id);
     return c.json({ snapshot, capturing: publishSnapshots.isCapturing(s.id) });
   });
-  app.get('/api/sessions/:id/publish-snapshot/files/:name', auth.requireAuth, async (c) => {
-    const id = c.req.param('id')!;
-    if (!db.getVisibleSession(id, c.get('user'))) return c.json({ error: 'Not found' }, 404);
-    const file = await publishSnapshots.readFile(id, c.req.param('name')!);
-    if (!file) return c.json({ error: 'Not found' }, 404);
-    return new Response(new Uint8Array(file.bytes), {
-      headers: {
-        'Content-Type': file.contentType,
-        'Content-Length': String(file.bytes.byteLength),
-        // A re-capture rewrites the manifest, so cache only briefly
-        'Cache-Control': 'private, max-age=300',
-      },
+  for (const [purpose, snapshots] of [['publish', publishSnapshots], ['ready', readySnapshots]] as const) {
+    app.get(`/api/sessions/:id/${purpose}-snapshot/files/:name`, auth.requireAuth, async (c) => {
+      const id = c.req.param('id')!;
+      if (!db.getVisibleSession(id, c.get('user'))) return c.json({ error: 'Not found' }, 404);
+      const file = await snapshots.readFile(id, c.req.param('name')!);
+      if (!file) return c.json({ error: 'Not found' }, 404);
+      return new Response(new Uint8Array(file.bytes), {
+        headers: {
+          'Content-Type': file.contentType,
+          'Content-Length': String(file.bytes.byteLength),
+          // A re-capture rewrites the manifest, so cache only briefly
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
     });
-  });
+  }
 
   /** Runner /internal/review metadata, cached briefly per session so per-route screenshot calls share one fetch. */
   type ReviewMeta = {
+    treeSha?: string | null;
     draftFiles?: string[];
     mergedFromLiveFiles?: string[];
     astroReady?: boolean;
@@ -92,10 +97,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
       })) as ReviewMeta;
     })();
     reviewMetaCache.set(s.id, { key, at: clock.now(), value });
-    // Never cache a failure
+    // Never cache a failure, or a preview that is still starting (screenshots ask again until it is up)
     void value.then(
       (v) => {
-        if (v === null && reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);
+        if ((v === null || v.astroReady === false) && reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);
       },
       () => {
         if (reviewMetaCache.get(s.id)?.value === value) reviewMetaCache.delete(s.id);
@@ -217,6 +222,17 @@ export function register(app: App, ctx: ControlPlaneContext) {
     });
     if (!data) {
       return c.json({ error: 'Failed to load review metadata' }, 502);
+    }
+    // Taken when the email about this draft went out, and nothing changed since: no need to wait for them
+    const contentKey = draftContentKey(data);
+    if (contentKey && c.req.query('screenshotFormat') !== 'dataurl') {
+      const saved = await orDefault(
+        readySnapshots.loadPage(s.id, contentKey, screenshotViewport, cleanRoute),
+        null,
+        'review: reading saved pictures failed',
+        { sessionId: s.id },
+      );
+      if (saved) return c.json({ page: saved });
     }
     if (data.astroReady === false || !ep.astroUrl) {
       return c.json({ error: 'Preview server is not ready' }, 503);

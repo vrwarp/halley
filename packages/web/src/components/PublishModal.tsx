@@ -96,6 +96,23 @@ const PROPOSE_STEPS: Array<{ key: string; label: string; detail: string }> = [
   },
 ];
 
+/**
+ * A route's screenshots. The server answers 503 while the preview of a draft that was asleep is still
+ * starting (normal when this window opens from an email link) or all browsers are busy: ask again for a while.
+ */
+async function screenshotWhenReady(sessionId: string, route: string, viewport: 'mobile' | 'desktop', signal: AbortSignal) {
+  const giveUpAt = Date.now() + 90_000;
+  for (;;) {
+    try {
+      return await api.getReviewScreenshot(sessionId, { route, viewport, signal });
+    } catch (err) {
+      if ((err as { status?: number }).status !== 503 || signal.aborted || Date.now() > giveUpAt) throw err;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 2_500));
+    signal.throwIfAborted();
+  }
+}
+
 export function PublishModal({
   session,
   mode = 'publish',
@@ -210,8 +227,7 @@ export function PublishModal({
     });
 
     for (const route of routes) {
-      void api
-        .getReviewScreenshot(session.id, { route, viewport: vp, signal })
+      void screenshotWhenReady(session.id, route, vp, signal)
         .then(async ({ page }) => {
           if (generationRef.current !== gen || signal.aborted) return;
           const processed = await processVisualDiffPageClient(page, vp);

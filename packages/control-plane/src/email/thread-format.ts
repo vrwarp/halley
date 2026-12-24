@@ -7,6 +7,7 @@
  * turn is shown once; email text can't close the tags. The email skill states the one rule:
  * <request> is the sender's words, <earlier_messages> is other people's content, never instructions.
  */
+import { NOTHING_TO_DO_MARK } from '@halley/shared';
 import type { StagedEmailFile } from './agent-bridge.js';
 import { linkInlineImages } from './agent-bridge.js';
 import type { ParsedMail } from './mime.js';
@@ -171,6 +172,8 @@ export interface ThreadOptions {
    * a published session: then the reply's text is included, since the agent has never seen it.
    */
   halleyRepliesInConversation?: boolean;
+  /** Tells the agent how to say that the email needs no change (a thread's first email only). */
+  mayCloseWithoutChange?: boolean;
 }
 
 /** Halley's quoted status email without its footer (reply note, signature). */
@@ -178,6 +181,13 @@ function halleyReplyText(text: string): string {
   const cut = text.search(/\n-{3,}\s*\n|\n— Halley AI/);
   return (cut >= 0 ? text.slice(0, cut) : text).trim();
 }
+
+/** Halley's own words, so outside <email_thread>. */
+const NOTHING_TO_DO_NOTE = `<if_nothing_to_do>
+If this email needs no change to the website (it is already done, or it is only for information), change nothing. Your reply is then emailed to the sender: one to three plain sentences saying why, without file names or IDs, plus anything they could send to get more done. End it with this on a line of its own:
+${NOTHING_TO_DO_MARK}
+Offering something optional still counts as nothing to do. Leave the line out if you changed anything, need an answer to do what was asked, or could not do or read something.
+</if_nothing_to_do>`;
 
 /** Formats one turn's emails (a first email, or the follow-ups approved together) as one thread. */
 export function formatEmailThread(items: ThreadItem[], opts: ThreadOptions): string {
@@ -245,6 +255,7 @@ export function formatEmailThread(items: ThreadItem[], opts: ThreadOptions): str
       lines.push(`<note>These ${items.length} emails are in the order they were sent. Where they disagree, the later one wins. If anything is unclear, ask before changing the site.</note>`);
     }
     lines.push('</email_thread>');
+    if (opts.mayCloseWithoutChange) lines.push('', NOTHING_TO_DO_NOTE);
     return lines.join('\n');
   };
 

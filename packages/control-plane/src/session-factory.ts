@@ -164,3 +164,26 @@ export async function duplicateSessionForUser(
   if (opts.waitForHandoff) await started;
   return copy;
 }
+
+/**
+ * Removes a draft: its workspace, its row and what is kept about it elsewhere. Throws, keeping the
+ * row, when the workspace can't be destroyed: deleting the row would orphan a volume nobody can find.
+ */
+export async function removeSession(ctx: ControlPlaneContext, session: SessionRecord): Promise<void> {
+  const { db, driver, publishSnapshots, readySnapshots, browserWsBySession } = ctx;
+  await driver.destroy(session);
+  db.deleteSession(session.id);
+  ctx.sessionSafety.forget(session.id);
+  // The draft is gone: its backed-up branch has no further use in the control plane's mirror
+  void driver
+    .removeSessionBranchBackup?.(session)
+    .catch((err) => ignore(err, 'deleting session: removing its branch from the mirror failed', { sessionId: session.id }));
+  void publishSnapshots
+    .remove(session.id)
+    .catch((err) => ignore(err, 'deleting session: removing publish snapshot failed', { sessionId: session.id }));
+  void readySnapshots
+    .remove(session.id)
+    .catch((err) => ignore(err, 'deleting session: removing ready snapshot failed', { sessionId: session.id }));
+  for (const ws of browserWsBySession.get(session.id) ?? []) ws.close(1000, 'Session deleted');
+  browserWsBySession.delete(session.id);
+}

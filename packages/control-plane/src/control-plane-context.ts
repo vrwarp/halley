@@ -94,6 +94,8 @@ export interface ControlPlaneContext {
   optimizeService: OptimizeService;
   screenshotService: ScreenshotService;
   publishSnapshots: PublishSnapshotService;
+  /** The publish window's pictures, taken before Halley emails that a change is ready. */
+  readySnapshots: PublishSnapshotService;
   googleResources: GoogleResourceService;
   modelCatalog: ModelCatalogService;
   modelConfigStore: RuntimeModelConfigStore;
