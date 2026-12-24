@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: de4a635
+reviewed: 4e3b02b
 sources:
   - packages/web/src/pages/EditorPage.tsx
   - packages/web/src/components/PreviewToolbar.tsx
@@ -47,7 +47,7 @@ Left side:
 
 Right side, in a draft you can edit:
 
-- **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working.
+- **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working. In a window narrower than about 770 pixels it is the first item in the **…** menu.
 - **Undo** and the clock icon **Version history** (see "Undoing changes").
 - **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**), and **Help** (**With Halley itself, not the website**), which opens Halley Help (the topic `halley-help` covers it). Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard.
 - **Review notes**, only when the draft has review comments.

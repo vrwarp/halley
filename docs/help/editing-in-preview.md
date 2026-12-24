@@ -2,7 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Edit this page, Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: de4a635
+reviewed: 4e3b02b
 sources:
   - packages/workspace-runner/src/fonts.ts
   - packages/workspace-runner/src/font-skill.ts
