@@ -1058,6 +1058,16 @@ export const MIGRATIONS: Migration[] = [
       for (const [table, column] of HELP_CUT_COLUMNS_V28) if (d.tableColumns(table).has(column)) d.db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
     },
   },
+  // ---- Email: mailing lists Halley watches ----
+  {
+    version: 29,
+    name: 'email: watched mailing lists',
+    up: (d) => {
+      for (const table of ['inbound_emails', 'email_threads']) {
+        if (!d.tableColumns(table).has('list_address')) d.db.exec(`ALTER TABLE ${table} ADD COLUMN list_address TEXT`);
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

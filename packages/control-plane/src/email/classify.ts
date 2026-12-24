@@ -51,7 +51,47 @@ export function parseAuthResults(value: string): { dmarc: string | null; headerF
   return { dmarc, headerFrom, compauth, compauthReason };
 }
 
-export function isAutomated(mail: ParsedMail, cfg: Pick<ClassifyConfig, 'mailbox'>): string | null {
+/** One value (`name=value`) of a method's result in an Authentication-Results header, e.g. dkim=pass … header.d=x. */
+function passedFor(topmost: string, method: 'dkim' | 'spf', property: 'header.d' | 'smtp.mailfrom', domain: string): boolean {
+  return topmost
+    .toLowerCase()
+    .split(';')
+    .some((part) => {
+      if (!new RegExp(`(^|\\s)${method}=pass\\b`).test(part)) return false;
+      const value = new RegExp(`(^|\\s)${property.replace('.', '\\.')}=([^\\s;]+)`).exec(part)?.[2] ?? '';
+      return (value.split('@').pop() ?? '') === domain;
+    });
+}
+
+/**
+ * True when a message really came through the mailing list `address` (Google Groups): the list service
+ * itself is authenticated in the topmost Authentication-Results, and the headers it sets name exactly
+ * this list. Who may post there is up to the list's own settings; Halley trusts the list, not the
+ * sender: a list that adds a footer breaks the sender's own signature.
+ */
+export function cameThroughList(mail: ParsedMail, address: string): boolean {
+  const [local, domain] = address.trim().toLowerCase().split('@');
+  if (!local || !domain) return false;
+  const ids = mail.headerAll('list-id');
+  if (ids.length !== 1) return false;
+  const id = (/<([^<>]+)>\s*$/.exec(ids[0]!.trim())?.[1] ?? ids[0]!).trim().toLowerCase();
+  if (id !== `${local}.${domain}`) return false;
+  if (mail.sender && mail.sender.address !== `${local}@${domain}`) return false;
+  const topmost = mail.headerAll('authentication-results')[0] ?? '';
+  return passedFor(topmost, 'dkim', 'header.d', domain) || passedFor(topmost, 'spf', 'smtp.mailfrom', domain);
+}
+
+/**
+ * Whether Microsoft vouches for the From address of a list post: it passed by itself (reason 100), or
+ * the list's signed record of the original check was accepted (ARC, reason 130).
+ */
+export function listSenderVerified(mail: ParsedMail): boolean {
+  const ar = parseAuthResults(mail.headerAll('authentication-results')[0] ?? '');
+  return ar.compauth === 'pass' && Boolean(ar.compauthReason?.startsWith('1'));
+}
+
+/** `viaList`: the message came through a list Halley watches, so being list mail is fine. */
+export function isAutomated(mail: ParsedMail, cfg: Pick<ClassifyConfig, 'mailbox'>, viaList = false): string | null {
   const from = mail.from?.address ?? '';
   if (!from) return 'no From address';
   if (from === cfg.mailbox.toLowerCase()) return 'sent by Halley itself';
@@ -59,8 +99,8 @@ export function isAutomated(mail: ParsedMail, cfg: Pick<ClassifyConfig, 'mailbox
   const autoSubmitted = (mail.header('auto-submitted') ?? '').trim().toLowerCase();
   if (autoSubmitted && autoSubmitted !== 'no') return `Auto-Submitted: ${autoSubmitted}`;
   const precedence = (mail.header('precedence') ?? '').trim().toLowerCase();
-  if (['bulk', 'list', 'junk', 'auto_reply'].includes(precedence)) return `Precedence: ${precedence}`;
-  if (mail.header('list-id') || mail.header('list-unsubscribe')) return 'mailing-list message';
+  if (['bulk', 'list', 'junk', 'auto_reply'].includes(precedence) && !(viaList && precedence === 'list')) return `Precedence: ${precedence}`;
+  if (!viaList && (mail.header('list-id') || mail.header('list-unsubscribe'))) return 'mailing-list message';
   const returnPath = (mail.header('return-path') ?? '').trim();
   if (returnPath === '<>') return 'bounce (empty Return-Path)';
   const ct = (mail.header('content-type') ?? '').toLowerCase();

@@ -736,6 +736,7 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
               orgMonthlyBudgetUsd: form.orgMonthlyBudgetUsd,
               digestHourUtc: form.digestHourUtc,
               standingInstructions: form.standingInstructions,
+              watchedLists: form.watchedLists,
               timeZone: form.timeZone.trim(),
             }),
           'Saved.',
@@ -771,10 +772,58 @@ function SettingsForm({ status, users, run }: { status: EmailStatusDto; users: U
           placeholder="e.g. The weekly bulletin PDF replaces public/bulletin.pdf."
         />
       </label>
+      <WatchedLists lists={form.watchedLists ?? []} mailbox={status.settings.mailbox} users={users} onChange={(v) => set('watchedLists', v)} />
       <button type="submit" className={btnDark}>
         Save settings
       </button>
     </form>
+  );
+}
+
+type WatchedListDto = EmailSettingsDto['watchedLists'][number];
+
+/** Mailing lists Halley reads: each post becomes, or updates, a draft for the person chosen here. */
+export function WatchedLists({ lists, mailbox, users, onChange }: { lists: WatchedListDto[]; mailbox: string; users: UserDto[]; onChange: (lists: WatchedListDto[]) => void }) {
+  const patch = (i: number, p: Partial<WatchedListDto>) => onChange(lists.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-xs font-medium text-stone-600">Watched mailing lists (Google Groups)</legend>
+      <p className="text-xs text-stone-500">
+        Add {mailbox || 'the Halley address'} to the group as a member. Halley&apos;s AI reads every message posted there. A new conversation starts a draft, and replies update it. Only the person you choose is emailed, never the
+        group. Limit posting to members in the group&apos;s settings: anyone who can post can suggest changes.
+      </p>
+      {lists.map((l, i) => (
+        <div key={i} className="space-y-2 rounded-xl border border-stone-200 p-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-0 flex-1 basis-56 text-xs font-medium text-stone-600">
+              Mailing list address
+              <input type="email" required className={input} value={l.address} onChange={(e) => patch(i, { address: e.target.value })} placeholder="weekly-updates@googlegroups.com" />
+            </label>
+            <label className="min-w-0 flex-1 basis-48 text-xs font-medium text-stone-600">
+              Who looks after it
+              <select required className={input} value={l.ownerUserId} onChange={(e) => patch(i, { ownerUserId: e.target.value })}>
+                <option value="">Choose a person</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.email})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className={btn} aria-label={`Stop watching ${l.address || 'this list'}`} onClick={() => onChange(lists.filter((_, j) => j !== i))}>
+              <Trash2 className="h-3.5 w-3.5" /> Remove
+            </button>
+          </div>
+          <label className="block text-xs font-medium text-stone-600">
+            What to do with its posts (optional)
+            <textarea rows={2} maxLength={4000} className={input} value={l.instructions} onChange={(e) => patch(i, { instructions: e.target.value })} placeholder="e.g. Add or update upcoming events, and remove past ones." />
+          </label>
+        </div>
+      ))}
+      <button type="button" className={btn} onClick={() => onChange([...lists, { address: '', ownerUserId: '', instructions: '' }])}>
+        Add mailing list
+      </button>
+    </fieldset>
   );
 }
 

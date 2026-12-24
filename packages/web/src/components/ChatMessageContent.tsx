@@ -399,8 +399,8 @@ export function parseUserMessageDisplay(raw: string): {
 const SCHEDULED_RE = /^\[Scheduled ref=[^\]]*\] Scheduled by (.+?) for [^\n]*? UTC on "[^\n]*":\n/;
 
 const EMAIL_THREAD_RE =
-  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>(?:\s*<if_nothing_to_do>[\s\S]*?<\/if_nothing_to_do>)?/;
-const EMAIL_REQUEST_RE = /<request\b([^>]*)>\n?([\s\S]*?)\n?<\/request>/g;
+  /(?:<standing_instructions\b[\s\S]*?<\/standing_instructions>\s*)?<email_thread\b[^>]*>([\s\S]*?)<\/email_thread>(?:\s*<(if_nothing_to_do|watched_list)>[\s\S]*?<\/\2>)?/;
+const EMAIL_REQUEST_RE = /<(?:request|list_post)\b([^>]*)>\n?([\s\S]*?)\n?<\/(?:request|list_post)>/g;
 const NO_TEXT = '(no text of their own)';
 
 function emailAttr(attrs: string, name: string): string | null {

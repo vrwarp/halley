@@ -747,6 +747,8 @@ export interface EmailSettingsDto {
   orgMonthlyBudgetUsd: number;
   digestHourUtc: number;
   standingInstructions: string;
+  /** Mailing lists Halley reads; their drafts belong to `ownerUserId`. */
+  watchedLists: Array<{ address: string; ownerUserId: string; instructions: string }>;
   /** IANA time zone for times shown to the agent; empty uses the server's. */
   timeZone: string;
 }

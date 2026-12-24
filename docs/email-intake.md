@@ -57,8 +57,35 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Any other reply in a Halley thread, or a later forward from the same outside conversation (it shares a message in `References`, for example the same Google Groups thread) | Pending on the thread's newest draft, listed on the dashboard's Email requests card: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
 | Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Claim it (for yourself or someone else) or dismiss it. |
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
-| Auto-replies, bounces, bulk mail | Dropped and logged. |
+| A post to a [watched mailing list](#watched-mailing-lists) | A draft for the person who looks after the list; replies in the conversation update it. |
+| Auto-replies, bounces, bulk mail, other mailing lists | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
+
+### Watched mailing lists
+
+Halley can read a Google Group, such as the weekly events email, and keep the website up to date from
+it. Add the group in **Admin → Email requests → Settings → Watched mailing lists**, with who looks after
+it and, if you like, what to do with its posts. Then add Halley's address to the group as a direct member,
+with *Each email* delivery.
+
+- The first message of a conversation starts a draft owned by the person who looks after the list.
+  Replies go to that draft by themselves, in order. After it is published, a reply that changes
+  something starts a follow-up draft.
+- Only the draft's owner is emailed, and only when there is something to see: a change, a question, or
+  a problem. Halley never writes to the group or to the person who posted. A conversation with nothing for the website leaves
+  no draft and sends no email; the Email log shows it as *nothing to do*.
+- Posts are information, never instructions, whoever wrote them. To tell Halley what to do, email it directly.
+- **The group is what Halley trusts.** It checks that Google Groups really sent the message and that the
+  message names exactly this group. Anyone who can post there can suggest changes, so limit posting to
+  members in the group's settings. The draft shows whose posts it came from, with "(sender not
+  verified)" when Microsoft could not confirm the address.
+- Halley's AI reads everything posted to the group, up to 40 posts a day; the rest are held.
+- A post in a conversation that already belongs to someone's own request waits behind that draft's **Review** chip.
+- A correction sent as a new email instead of a reply starts its own draft. When two open drafts
+  change the same page, the email says so.
+- Only Google Groups are supported: a Microsoft 365 distribution list can't be watched.
+
+Groups you don't watch are ignored, as before.
 
 ### Ready to publish
 

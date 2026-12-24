@@ -49,6 +49,8 @@ export interface InboundEmailRow {
   content_purged_at: string | null;
   courtesy_sent: number;
   quoted_from: string | null;
+  /** The watched mailing list it came through, if any (verdict 'list'). */
+  list_address: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
   created_at: string;
@@ -260,12 +262,26 @@ export class EmailStore {
       .run(rootSessionId, now, now);
   }
 
-  getThread(rootSessionId: string): { root_session_id: string; last_activity_at: string; muted: number } | null {
+  getThread(rootSessionId: string): { root_session_id: string; last_activity_at: string; muted: number; list_address: string | null } | null {
     return (
       (this.db.prepared('SELECT * FROM email_threads WHERE root_session_id = ?').get(rootSessionId) as
-        | { root_session_id: string; last_activity_at: string; muted: number }
+        | { root_session_id: string; last_activity_at: string; muted: number; list_address: string | null }
         | undefined) ?? null
     );
+  }
+
+  /** Marks a thread as started by a post to a watched list: only posts to that list continue it by themselves. */
+  setThreadList(rootSessionId: string, address: string): void {
+    this.touchThread(rootSessionId);
+    this.db.prepared('UPDATE email_threads SET list_address = ? WHERE root_session_id = ?').run(address, rootSessionId);
+  }
+
+  /** Posts to a watched list that Halley ran today (its daily limit). */
+  countListRunsToday(address: string, dayPrefix: string): number {
+    const row = this.db
+      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE list_address = ? AND status IN ('session_created', 'delivered', 'nothing_to_do') AND created_at LIKE ?")
+      .get(address, `${dayPrefix}%`) as { n: number };
+    return row.n;
   }
 
   setThreadMuted(rootSessionId: string, muted: boolean): void {

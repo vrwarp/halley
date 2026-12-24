@@ -23,6 +23,16 @@ const SettingsPatchSchema = z
     orgMonthlyBudgetUsd: z.number().min(0).max(100_000),
     digestHourUtc: z.number().int().min(0).max(23),
     standingInstructions: z.string().max(4000),
+    watchedLists: z
+      .array(
+        z.object({
+          address: z.string().trim().toLowerCase().max(254).regex(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/, 'Enter the email address of the mailing list'),
+          ownerUserId: z.string().min(1, 'Choose who looks after the mailing list').max(128),
+          instructions: z.string().max(4000),
+        }),
+      )
+      .max(20)
+      .refine((lists) => new Set(lists.map((l) => l.address)).size === lists.length, 'A mailing list is listed twice'),
     timeZone: z.string().max(64).refine((tz) => tz === '' || isValidTimeZone(tz), 'Not a known time zone (use a name like America/Los_Angeles)'),
   })
   .partial();
@@ -90,8 +100,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     if (!s) return c.json({ error: 'Not found' }, 404);
     const name = (id: string | null | undefined) => (id ? (db.getUserById(id)?.name ?? null) : null);
     const inbound = db
-      .prepared('SELECT id, from_address, from_name, subject, received_at, status, quoted_from, reviewed_by, verdict FROM inbound_emails WHERE session_id = ? ORDER BY received_at')
-      .all(s.id) as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string; status: string; quoted_from: string | null; reviewed_by: string | null; verdict: string | null }>;
+      .prepared('SELECT id, from_address, from_name, subject, received_at, status, quoted_from, reviewed_by, verdict, list_address, authenticated FROM inbound_emails WHERE session_id = ? ORDER BY received_at')
+      .all(s.id) as Array<{ id: string; from_address: string; from_name: string; subject: string; received_at: string; status: string; quoted_from: string | null; reviewed_by: string | null; verdict: string | null; list_address: string | null; authenticated: number }>;
     const reverts = s.merged_sha
       ? (db
           .prepared("SELECT id, kind, owner_user_id, original_owner_user_id, published_by_user_id, merged_at, status FROM editor_sessions WHERE reverts_sha = ? AND status IN ('merged','published')")
@@ -110,7 +120,11 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     }
     const addedBy = [...new Set(inbound.filter((i) => i.status === 'added').map((i) => name(i.reviewed_by)).filter(Boolean))];
     const parts: string[] = [];
-    if (s.requested_by_email) parts.push(`Requested by ${first?.from_name || s.requested_by_email}${first ? ' (email)' : ''}`);
+    const posts = inbound.filter((i) => i.list_address && ['delivered', 'added'].includes(i.status));
+    if (posts.length) {
+      const people = [...new Set(posts.map((i) => `${i.from_name || i.from_address}${i.authenticated ? '' : ' (sender not verified)'}`))];
+      parts.push(`From posts to ${posts[0]!.list_address} by ${people.join(', ')}`);
+    } else if (s.requested_by_email) parts.push(`Requested by ${first?.from_name || s.requested_by_email}${first ? ' (email)' : ''}`);
     if (quoted.size) parts.push(`quoted or forwarded content from ${[...quoted].join(', ')}`);
     if (addedBy.length) parts.push(`emails added by ${addedBy.join(', ')}`);
     return c.json({
@@ -282,6 +296,9 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.put('/api/admin/email/settings', auth.requireAdmin, async (c) => {
     const parsed = SettingsPatchSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid settings' }, 400);
+    for (const l of parsed.data.watchedLists ?? []) {
+      if (!db.getUserById(l.ownerUserId)) return c.json({ error: `Choose who looks after ${l.address}` }, 400);
+    }
     const next = email.updateSettings(parsed.data);
     return c.json({ settings: next });
   });

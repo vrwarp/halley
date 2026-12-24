@@ -155,6 +155,8 @@ const OPEN_LABEL = 'Open in Halley';
 
 export function statusEmail(opts: {
   outcome: TurnOutcome;
+  /** The watched mailing list whose post this is about (nobody asked Halley directly). */
+  watchedList?: string | null;
   title: string;
   link: string;
   /** The button's words (default "Open in Halley"). */
@@ -167,7 +169,8 @@ export function statusEmail(opts: {
   /** The whole email this answers, quoted at the end the way mail clients do, so replies carry it. */
   quote?: QuotedEmail | null;
 }): { subject: string; body: string; html: string; quotedText: string | null } {
-  const lines: string[] = [STATUS_LINE[opts.outcome.status], '', `${opts.linkLabel ?? OPEN_LABEL}: ${opts.link}`];
+  const about = opts.watchedList ? `About a post to ${opts.watchedList}. Only you got this email, not the list.` : null;
+  const lines: string[] = [STATUS_LINE[opts.outcome.status], ...(about ? [about] : []), '', `${opts.linkLabel ?? OPEN_LABEL}: ${opts.link}`];
   if (opts.takeOverLink) lines.push(`Take over: ${opts.takeOverLink}`);
   lines.push('');
   const skipped = skippedLines(opts.skipped);
@@ -182,7 +185,7 @@ export function statusEmail(opts: {
     subject: `[Halley: ${STATUS_TAG[opts.outcome.status]}] ${opts.title}`,
     body: lines.join('\n'),
     html: emailHtml({
-      heading: 'Halley worked on your request',
+      heading: opts.watchedList ? `Halley read a post to ${opts.watchedList}` : 'Halley worked on your request',
       badge: STATUS_BADGE[opts.outcome.status],
       preheader: STATUS_LINE[opts.outcome.status],
       note: REPLY_NOTE,
@@ -193,7 +196,7 @@ export function statusEmail(opts: {
       takeOverLink: opts.takeOverLink,
       request: opts.request,
       quote: opts.quote,
-      notes: [...skipped, ...(opts.alsoOpen ?? []).map((a) => `Also open: ${a}`)],
+      notes: [...(about ? [about] : []), ...skipped, ...(opts.alsoOpen ?? []).map((a) => `Also open: ${a}`)],
     }),
     quotedText: opts.quote ? quotePlain(opts.quote) : null,
   };
