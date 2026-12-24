@@ -59,7 +59,7 @@ export function PageVisibilityPopover({
         className ??
         (inline
           ? 'rounded-xl border border-stone-200 bg-white p-3 space-y-2.5'
-          : 'absolute left-0 top-9 z-40 w-80 rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5')
+          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]')
       }
     >
       <p className="text-xs font-semibold text-stone-900">
@@ -224,7 +224,7 @@ export function PageRenamePopover({
         className ??
         (inline
           ? 'rounded-xl border border-stone-200 bg-white p-3 space-y-2.5'
-          : 'absolute left-0 top-9 z-40 w-80 rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5')
+          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]')
       }
     >
       <p className="text-xs font-semibold text-stone-900">Change page URL</p>

@@ -167,6 +167,62 @@ describe('Preview toolbar layout', () => {
     }
   });
 
+  it('keeps the page list and the panels of the page picker inside the narrowest window', async () => {
+    const editor = await openStubbedEditor(app, { viewport: { width: 640, height: 720 } });
+    try {
+      const { page } = editor;
+      await page.getByRole('button', { name: 'Switch page' }).click();
+      await page.getByRole('dialog', { name: 'Switch page' }).getByRole('button', { name: '/about' }).click();
+      await page.getByRole('button', { name: 'Rename URL' }).waitFor();
+      const rightEdgeOf = async (text: string) => {
+        const box = await page.getByText(text, { exact: true }).locator('xpath=ancestor::*[contains(@class,"absolute")][1]').boundingBox();
+        return Math.round(box!.x + box!.width);
+      };
+
+      await page.getByRole('button', { name: 'Switch page' }).click();
+      expect(await rightEdgeOf('Current Page')).toBeLessThanOrEqual(640);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Page visibility: Public' }).click();
+      expect(await rightEdgeOf('This page is currently public')).toBeLessThanOrEqual(640);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Rename URL' }).click();
+      expect(await rightEdgeOf('Change page URL')).toBeLessThanOrEqual(640);
+    } finally {
+      await editor.close();
+    }
+  });
+
+  it('closes an open panel on Esc without leaving Edit', async () => {
+    const editor = await openStubbedEditor(app);
+    try {
+      const { page } = editor;
+      await page.getByRole('button', { name: 'Switch page' }).click();
+      await page.getByRole('dialog', { name: 'Switch page' }).getByRole('button', { name: '/about' }).click();
+      await page.getByRole('button', { name: 'Rename URL' }).waitFor();
+      await editButton(page).click();
+      await doneButton(page).waitFor();
+
+      for (const [open, shows] of [
+        ['Page visibility: Public', 'This page is currently public'],
+        ['Rename URL', 'Change page URL'],
+        ['Switch page', 'Current Page'],
+      ] as const) {
+        await page.getByRole('button', { name: open }).first().click();
+        await page.getByText(shows, { exact: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByText(shows, { exact: true }).waitFor({ state: 'detached' });
+        expect(await doneButton(page).count(), `Edit after Esc on ${open}`).toBe(1);
+      }
+      // with nothing open, Esc is the way out of Edit
+      await page.keyboard.press('Escape');
+      await editButton(page).waitFor();
+    } finally {
+      await editor.close();
+    }
+  });
+
   it('leaves the screen sizes out under 820 px, where the preview is phone-sized anyway, and brings the choice back', async () => {
     const editor = await openStubbedEditor(app, { viewport: { width: 1280, height: 800 } });
     try {

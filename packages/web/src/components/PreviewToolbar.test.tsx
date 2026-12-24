@@ -163,6 +163,30 @@ describe('PreviewToolbar', () => {
     expect(screen.queryByPlaceholderText('Filter pages…')).toBeNull();
   });
 
+  it('handles Esc on an open panel before a shortcut that was registered earlier (the editor\'s "Esc leaves Edit")', () => {
+    // The editor listens for Esc on the window too, and its listener is the older one once Edit is on.
+    const seen: boolean[] = [];
+    const editorShortcut = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') seen.push(e.defaultPrevented);
+    };
+    window.addEventListener('keydown', editorShortcut);
+    try {
+      render(<Harness currentRoute="/get-connected/discipleship" mode="edit" />);
+      for (const open of ['Page visibility: Public', 'Rename URL']) {
+        fireEvent.click(screen.getByRole('button', { name: open }));
+        act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+      }
+      // both times the panel took the key first, so the shortcut must leave Edit alone
+      expect(seen).toEqual([true, true]);
+      expect(screen.queryByText('This page is currently public')).toBeNull();
+      expect(screen.queryByText('Change page URL')).toBeNull();
+    } finally {
+      window.removeEventListener('keydown', editorShortcut);
+    }
+  });
+
   it('offers Edit this page beside the page picker, and Done editing once Edit is on', () => {
     const onChangeMode = vi.fn();
     const { rerender } = render(<Harness currentRoute="/get-connected/discipleship" mode="browse" onChangeMode={onChangeMode} />);

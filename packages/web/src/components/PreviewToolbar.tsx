@@ -102,10 +102,12 @@ export function PreviewToolbar({
     };
 
     document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    // On the way down (capture), so this runs before the editor's own Esc shortcut whichever of the
+    // two was registered first: Esc on an open panel closes the panel and does not also leave Edit.
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [showPageSwitcher, activeToolPopover, onShowPageSwitcherChange]);
 
@@ -254,7 +256,7 @@ export function PreviewToolbar({
             <div
               role="dialog"
               aria-label="Switch page"
-              className="absolute left-0 top-9 z-40 w-[336px] overflow-hidden rounded-xl border border-stone-300 bg-white shadow-xl"
+              className="absolute left-0 top-9 z-40 w-[336px] max-w-[calc(100cqw-74px)] overflow-hidden rounded-xl border border-stone-300 bg-white shadow-xl @[408px]:max-w-[calc(100cqw-110px)]"
             >
               {hasInlinePageActions && (
                 <div className="border-b border-[#E7E5E4] bg-[#FAF9F7] px-3 py-2.5">
