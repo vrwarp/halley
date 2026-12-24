@@ -172,7 +172,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
     }
   });
 
-  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask Halley compact card, and auto-loaded mobile publish screenshots', async ({ expect }) => {
+  it('supports phone-sized (390x844, touch) editor: 2-step tap-to-edit, Ask AI compact card, and auto-loaded mobile publish screenshots', async ({ expect }) => {
     const stack = await startStack('mobile');
     const { baseUrl } = stack;
     const shotsDir = process.env.HALLEY_CAPTURE_MOBILE_SHOTS_DIR;
@@ -269,7 +269,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       });
       expect(overflowCheck).toEqual({ docOverflow: false, headerOverflow: false });
 
-      // 4. Select heading -> tap "Ask Halley…" -> compact floating chat card opens with attached chip
+      // 4. Select heading -> tap "Ask AI" -> compact floating chat card opens with attached chip
       await frameLocator.locator('h1').first().click();
       await frameLocator.locator('button[data-act="ask"]').click();
 

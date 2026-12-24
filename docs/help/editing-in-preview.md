@@ -27,7 +27,7 @@ sources:
 
 ![The three-dots menu on the floating bar, with add, duplicate, move and delete](images/edit-more-menu.jpg)
 
-The preview is a live copy of your draft. Icons on the floating bar: the chain icon is a link (**Link** among the formatting buttons, or **Edit link**), not a lock; the **Aa** icon is text formatting (**Format** on the bar; among the formatting buttons it opens **Font, size & color**); it is not spell check, and choosing something there changes the draft. The pencil icon is **Edit text** on a phone or tablet, and **Edit alt text** (a photo's description) in the **⋯** menu; a pencil never crops or replaces a photo. All of these are on the preview, not in the chat. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask Halley**.
+The preview is a live copy of your draft. Icons on the floating bar: the chain icon is a link (**Link** among the formatting buttons, or **Edit link**), not a lock; the **Aa** icon is text formatting (**Format** on the bar; among the formatting buttons it opens **Font, size & color**); it is not spell check, and choosing something there changes the draft. The pencil icon is **Edit text** on a phone or tablet, and **Edit alt text** (a photo's description) in the **⋯** menu; a pencil never crops or replaces a photo. All of these are on the preview, not in the chat. While **Edit** is on, the **Edit** button shows a small amber dot and the preview has an orange frame; both only mean Edit mode is on, not that anything is wrong. In **Edit** mode you can click a piece of the page and change it yourself, without asking Halley in chat. Simple, fixed content (a heading, a paragraph, a link, a photo) can be edited this way. Anything the site builds automatically cannot, and for those you select the thing and press **Ask AI**.
 
 ## Browse and Edit
 
@@ -48,7 +48,7 @@ Click (or tap) anything in Edit mode. An outline appears around it with a small 
 
 - **Parent** (tooltip **Select parent**): selects the larger piece that contains this one. Useful when you clicked a word but want the whole card.
 - **Format**, **Edit link**, **Replace**, **Alt text**, **Style**, and a **⋯** button (tooltip **Block actions**): shown only when that kind of change is possible here.
-- **Ask Halley**: always shown.
+- **Ask AI**: always shown.
 - An **X** (tooltip **Close selection (Esc)**).
 
 Two small tags can appear next to the label:
@@ -111,9 +111,9 @@ The **⋯** button opens the menu below. On a phone, use **⋯** straight after 
 
 Greyed-out entries are not possible for this piece (see below). Choices under **Add block below** that do not fit are left out, not greyed: inside a list you will not see **Heading** at all. To put a heading after a list, press **Parent** until the whole list is selected, then use **Add block below**.
 
-## Ask Halley about a selection
+## Ask AI about a selection
 
-Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit**). The selection only tells Halley which piece you are pointing at; Halley can still read the rest of the page and the site, so you can select one thing and ask about another. The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message (the chip reads the kind of piece, then its text, and has an X to remove it; if it names a section or something else than what you meant, remove it and pick again); on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. Nothing is attached by clicking in **Browse** mode. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
+Press **Ask AI** (on a phone it may read **Ask AI to edit**). The selection only tells Halley which piece you are pointing at; Halley can still read the rest of the page and the site, so you can select one thing and ask about another. The selection closes, any text edit in progress is saved, and a chip for that piece (for example "Heading: Welcome") is attached to your chat message (the chip reads the kind of piece, then its text, and has an X to remove it; if it names a section or something else than what you meant, remove it and pick again); on a phone the chat opens. If you had words highlighted, the chip carries just those words. Type what you want and send. Halley then knows exactly which piece you mean. The chip carries only the first few lines of a long piece, so for a big table or section, select the exact row, cell or line you mean. Nothing is attached by clicking in **Browse** mode. (To circle or point at something on a picture of the page instead, see **Screenshot preview** in the `chat-and-editor` topic; computer only.)
 
 ## Undo and redo
 
@@ -129,7 +129,7 @@ Press **Ask Halley** (on a phone it may read **Halley** or **Ask Halley to edit*
 
 ## Why can't I edit this?
 
-The editor only changes content that is written out plainly in the page. If a button is missing or greyed out, one of the reasons below applies. Where each reason is shown: for text that will not accept typing, hover the label at the start of the toolbar (e.g. **Heading**) on a computer and the tooltip ends with the reason. That tooltip explains text only. For add, duplicate, move and delete, the reason is written inside the **⋯** menu next to the greyed entry. For font, size and colour it is inside the **Style** panel. A missing **Replace**, **Edit link** or **Style** button gives no reason on screen; the lists below say what it means. In almost every case the fix is the same: select the piece and press **Ask Halley**, then say what you want changed.
+The editor only changes content that is written out plainly in the page. If a button is missing or greyed out, one of the reasons below applies. Where each reason is shown: for text that will not accept typing, hover the label at the start of the toolbar (e.g. **Heading**) on a computer and the tooltip ends with the reason. That tooltip explains text only. For add, duplicate, move and delete, the reason is written inside the **⋯** menu next to the greyed entry. For font, size and colour it is inside the **Style** panel. A missing **Replace**, **Edit link** or **Style** button gives no reason on screen; the lists below say what it means. In almost every case the fix is the same: select the piece and press **Ask AI**, then say what you want changed.
 
 ### Text won't become editable (no cursor, no Format button)
 
@@ -162,7 +162,7 @@ If you try to save anyway you may see **Element is dynamic: …** followed by on
 Colour swatches and font choices are never greyed out: a choice is either offered, shown as locked (described below), or the whole group is absent. Only the **−** and **+** size buttons go grey, at the smallest and largest size.
 
 - No **Style** button, or **Dynamic classes — Ask Halley to restyle** (or **Element classes cannot be edited directly — Ask Halley.**): this piece's look is worked out automatically.
-- For font and text size, a locked choice shows as a row reading **Styled in CSS** with a lock and an **Ask Halley** button (the word shown is *Styled in CSS*, not *Locked*). For colour only, the word **Locked** appears beside **Color**. Either way the font, size or colour is fixed by the page's own design rules. This lock is only about styling: it does not stop you editing the words, and it is never something a colleague switched on (nobody can lock a piece of a page). Press that **Ask Halley** button. The matching messages are **Font is locked by a scoped <style> rule — Ask Halley to update it.**, **Text size is locked by a scoped <style> rule — Ask Halley to update it.** and **Text color is locked by a scoped <style> rule — Ask Halley to update it.**
+- For font and text size, a locked choice shows as a row reading **Styled in CSS** with a lock and an **Ask AI** button (the word shown is *Styled in CSS*, not *Locked*). For colour only, the word **Locked** appears beside **Color**. Either way the font, size or colour is fixed by the page's own design rules. This lock is only about styling: it does not stop you editing the words, and it is never something a colleague switched on (nobody can lock a piece of a page). Press that **Ask AI** button. The matching messages are **Font is locked by a scoped <style> rule — Ask Halley to update it.**, **Text size is locked by a scoped <style> rule — Ask Halley to update it.** and **Text color is locked by a scoped <style> rule — Ask Halley to update it.**
 - **Font cannot be changed on this container — select a text element.** / **Text size cannot be changed on this container — select a text element.** / **Text color is not available for this element.**: select the text itself rather than the box around it.
 - No font, size or colour choices at all: the site has none set up. Ask Halley.
 
@@ -170,7 +170,7 @@ Colour swatches and font choices are never greyed out: a choice is either offere
 
 | Message | What it means | What to do |
 |---|---|---|
-| The **⋯** menu shows only **Repeated list item** — "Text & style changes apply across this list. Adding, moving, or deleting items is managed by Halley." (also **Inside loop or conditional — Ask Halley to add, reorder, or remove items**) | The item is produced from a list or shown only under a condition. | Press **Ask Halley to add or reorder…** in that panel. |
+| The **⋯** menu shows only **Repeated list item** — "Text & style changes apply across this list. Adding, moving, or deleting items is managed by Halley." (also **Inside loop or conditional — Ask Halley to add, reorder, or remove items**) | The item is produced from a list or shown only under a condition. | Press **Ask AI to add or reorder…** in that panel. |
 | **Required page title** next to a greyed-out **Delete** (**Cannot delete the sole page heading (<h1>)**) | Every page needs its one main heading. | Edit its text instead. |
 | **Contains <slot /> — Ask Halley for layout changes** | This box is where each page's own content is poured into a shared layout; **Duplicate** and **Delete** are off. | Ask Halley. |
 | **Astro component — Ask Halley for structural edits** | A reusable building block. | Ask Halley. |
@@ -198,7 +198,7 @@ Colour swatches and font choices are never greyed out: a choice is either offere
 You are in **Edit** mode, where clicks select things. Switch to **Browse** (or press Esc), or Ctrl/Cmd-click the link on desktop.
 
 **I clicked some text and nothing lets me type. Why?**
-First check the basics: **Edit** is switched on (amber), the draft is yours to edit (no **Read-only** badge in the top bar), and Halley is not busy (no amber working bar). If those are fine, that text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask Halley** and describe the change.
+First check the basics: **Edit** is switched on (amber), the draft is yours to edit (no **Read-only** badge in the top bar), and Halley is not busy (no amber working bar). If those are fine, that text is filled in automatically or contains other blocks. Hover the label on the toolbar to see the reason, then press **Ask AI** and describe the change.
 
 **Why is the Edit button missing?**
 The draft is view-only for you, or (on a phone) you are in a conversation that can't edit yet. In a Browse & Ask conversation on desktop, clicking **Edit** offers to start an edit first.
@@ -207,7 +207,7 @@ The draft is view-only for you, or (on a phone) you are in a conversation that c
 Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.
 
 **How do I add a person, event or card to a list of them?**
-Select one item (press **Parent** until the whole card is outlined) and press **⋯**. If the menu offers **Duplicate**, the list is written out by hand: duplicate a card, then edit the copy, and use **Move up** / **Move down** to place it. If it shows **Repeated list item** instead, the list is built from one template: press **Ask Halley to add or reorder…** and say what to add and where. You cannot tell which kind it is without looking at the menu.
+Select one item (press **Parent** until the whole card is outlined) and press **⋯**. If the menu offers **Duplicate**, the list is written out by hand: duplicate a card, then edit the copy, and use **Move up** / **Move down** to place it. If it shows **Repeated list item** instead, the list is built from one template: press **Ask AI to add or reorder…** and say what to add and where. You cannot tell which kind it is without looking at the menu.
 
 **I edited one item in a list and they all changed.**
 Items tagged **Repeated** come from one template, so text and style edits apply to every item. Ask Halley to change a single item.
@@ -222,7 +222,7 @@ Only the choices set up for this site are offered. Ask Halley to add another fon
 Tell Halley its name, send a link from fonts.google.com, or attach the font file in the chat. Then say where to use it.
 
 **Why is Duplicate greyed out?**
-The piece is a reusable building block, part of the page's main frame, or a few words inside a sentence. Ask Halley to copy it. (Items of a repeated list do not show **Duplicate** at all; they show **Ask Halley to add or reorder…**.)
+The piece is a reusable building block, part of the page's main frame, or a few words inside a sentence. Ask Halley to copy it. (Items of a repeated list do not show **Duplicate** at all; they show **Ask AI to add or reorder…**.)
 
 **How do I add a new paragraph?**
 Select the block above where you want it, press **⋯**, then **Add block below** → **Paragraph**. If the block above is a bullet in a list, only **List item** is offered: press **Parent** until the whole list is outlined and add the paragraph below that. Pressing Enter while typing only adds a line break.

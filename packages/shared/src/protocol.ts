@@ -95,7 +95,7 @@ export type PostMessageFromPreview =
   | { type: 'halley:hot-status'; state: LiveRefreshState; reason?: string }
   /** The page is about to reload itself; `files`: the changed files it reloads for. */
   | { type: 'halley:reloading'; cause: PreviewLoadCause; files?: string[] }
-  /** Sent only when the user explicitly presses "Ask Halley…". `rect` is in iframe viewport coords. */
+  /** Sent only when the user explicitly presses "Ask AI". `rect` is in iframe viewport coords. */
   | { type: 'halley:element-context'; context: ElementContext; rect?: PreviewRect }
   | { type: 'halley:patch-saved'; file: string; loc: string; summary: string }
   | { type: 'halley:route-changed'; route: string; fullPath: string; title: string }

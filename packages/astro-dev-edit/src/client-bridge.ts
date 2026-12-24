@@ -443,7 +443,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '      <button type="button" class="btn icon-only hidden" data-act="more" title="Block actions" aria-label="Block actions">' + SVG.more + '</button>',
     '    </div>',
     '    <span class="sep desktop-only"></span>',
-    '    <button type="button" class="btn ask" data-act="ask" title="Ask Halley about this">' + SVG.sparkle + '<span class="ask-lbl">Ask Halley</span></button>',
+    '    <button type="button" class="btn ask" data-act="ask" title="Ask AI about this">' + SVG.sparkle + '<span class="ask-lbl">Ask AI</span></button>',
     '    <span class="touch-kb-sep touch-only"></span>',
     '    <button type="button" class="btn light-primary touch-only done-btn" data-act="done" title="Finish editing">Done</button>',
     '    <span class="desktop-close-slot"></span>',
@@ -547,7 +547,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  <div class="pop-ctx-note more-shared-note hidden">Shared &middot; updates across all pages</div>',
     '  <div class="more-loop-view hidden" style="padding:4px;">',
     '    <div class="loop-card"><strong>Repeated list item</strong>Text &amp; style changes apply across this list. Adding, moving, or deleting items is managed by Halley.</div>',
-    '    <button type="button" class="btn ask" data-more="ask-loop" style="width:100%;height:36px;justify-content:center;">' + SVG.sparkle + '<span>Ask Halley to add or reorder&hellip;</span></button>',
+    '    <button type="button" class="btn ask" data-more="ask-loop" style="width:100%;height:36px;justify-content:center;">' + SVG.sparkle + '<span>Ask AI to add or reorder&hellip;</span></button>',
     '  </div>',
     '  <div class="more-root-view">',
     '    <button type="button" class="menu-item touch-only hidden" data-more="edit-alt"><span class="menu-left">' + SVG.pencil + '<span>Edit alt text</span></span><span class="menu-right"><span class="alt-preview"></span>' + SVG.chevronRight + '</span></button>',
@@ -1417,7 +1417,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     imgReplaceBtn.classList.toggle('touch-primary', imgIsPrimary);
     askBtn.classList.toggle('touch-primary-ask', askIsPrimary);
     if (linkElLbl) linkElLbl.textContent = (narrow && hasDirectTextAction) ? 'URL' : 'Edit link';
-    if (askLbl) askLbl.textContent = narrow ? (askIsPrimary ? 'Ask Halley to edit' : 'Halley') : 'Ask Halley';
+    if (askLbl) askLbl.textContent = askIsPrimary ? 'Ask AI to edit' : 'Ask AI';
 
     const anyTool = showFormatBtn || showLinkEl || showImgReplace || showImgAltBtn || showStyle || showMore;
     ctxSep.style.display = (!narrow && anyTool) ? '' : 'none';
@@ -3453,7 +3453,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     askMini.type = 'button';
     askMini.className = 'style-ask-mini';
     askMini.setAttribute('data-style-ask', '1');
-    askMini.innerHTML = SVG.sparkle + '<span>Ask Halley</span>';
+    askMini.innerHTML = SVG.sparkle + '<span>Ask AI</span>';
     row.appendChild(left);
     row.appendChild(askMini);
     return row;
