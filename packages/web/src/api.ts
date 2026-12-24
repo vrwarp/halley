@@ -60,7 +60,8 @@ function serverErrorMessage(raw: string): string | undefined {
   return typeof error === 'string' && error ? error : undefined;
 }
 
-async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
+/** The request itself: network failures become an `ApiError` too. */
+async function send(url: string, init?: RequestInit, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     // Request id + flight recorder (Halley Help); behaves exactly like fetch
@@ -73,15 +74,20 @@ async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal
       url,
     );
   }
-  const raw = await res.text();
   if (!res.ok) {
-    const serverMessage = serverErrorMessage(raw);
+    const serverMessage = serverErrorMessage(await res.text());
     throw new ApiError(
       serverMessage ? `${serverMessage} (HTTP ${res.status})` : `Request failed (HTTP ${res.status})`,
       res.status,
       url,
     );
   }
+  return res;
+}
+
+async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
+  const res = await send(url, init, signal);
+  const raw = await res.text();
   if (res.status === 204) return undefined as T;
   try {
     return JSON.parse(raw) as T;
@@ -478,6 +484,9 @@ export const api = {
     }>(`/api/sessions/${id}/transcript`, undefined, signal),
   getDebugTrace: (id: string) =>
     apiFetch<import('@halley/shared').DebugTraceDto>(`/api/sessions/${id}/debug-trace`),
+  /** The trace as a .zip: `trace.json` and the images the agent saw. */
+  downloadDebugTrace: async (id: string): Promise<Blob> =>
+    (await send(`/api/sessions/${id}/debug-trace?format=zip`)).blob(),
 
   adminOverview: () =>
     apiFetch<{

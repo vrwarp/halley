@@ -695,6 +695,8 @@ export interface DebugTraceEntryDto {
   toolOutput?: string;
   isError?: boolean;
   imagesCount?: number;
+  /** Downloaded archive only: the images of this entry, as paths inside the .zip. */
+  images?: Array<{ path: string; mimeType: string; bytes: number }>;
   model?: string;
   stopReason?: string;
   usage?: unknown;

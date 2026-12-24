@@ -7,6 +7,7 @@ import { buildOptimizationPrompt, runDeterministicOptimizationPrePass } from '..
 import { writeFileAtomic } from '../fs-util.js';
 import { readJsonBodyOrEmpty } from '../log.js';
 import type { RunnerContext } from '../runner-context.js';
+import { buildTraceArchive, TraceImageCollector } from '../trace-archive.js';
 
 /**
  * Agent (Pi) endpoints: context notes, optimization, prompts, transcript, debug trace. Registered
@@ -133,5 +134,17 @@ export function registerAgentRoutes(app: Hono, ctx: RunnerContext): void {
       return c.json({ error: 'Agent runtime is not ready yet' }, 503);
     }
     return c.json(await ctx.piRuntime.getDebugTrace());
+  });
+
+  /** The same trace as a .zip with its images. The caller sends the container logs to put in it. */
+  app.post('/internal/debug/trace/archive', async (c) => {
+    if (!ctx.piRuntime) {
+      return c.json({ error: 'Agent runtime is not ready yet' }, 503);
+    }
+    const body = (await readJsonBodyOrEmpty(c)) as { recentLogs?: string[] };
+    const images = new TraceImageCollector();
+    const trace = await ctx.piRuntime.getDebugTrace(images);
+    const zip = await buildTraceArchive({ ...trace, recentLogs: body.recentLogs ?? [] }, images);
+    return c.body(new Uint8Array(zip), 200, { 'Content-Type': 'application/zip' });
   });
 }

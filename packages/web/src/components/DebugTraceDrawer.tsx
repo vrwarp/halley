@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Copy,
   Download,
-  FileJson,
   Loader2,
   RefreshCw,
   Wrench,
@@ -29,8 +28,7 @@ interface Props {
 
 type FilterMode = 'all' | 'prompts' | 'tools' | 'responses' | 'errors';
 
-function triggerDownload(filename: string, content: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
+function triggerDownload(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -61,6 +59,8 @@ export function DebugTraceDrawer({
   const [trace, setTrace] = useState<DebugTraceDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>('all');
   const [showSystemPrompt, setShowSystemPrompt] = useState(false);
   const [showAgentsMd, setShowAgentsMd] = useState(false);
@@ -118,14 +118,18 @@ export function DebugTraceDrawer({
     }
   };
 
-  const handleDownloadJson = () => {
-    if (!trace) return;
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    triggerDownload(
-      `halley-trace-${safeSlug(sessionTitle)}-${stamp}.json`,
-      JSON.stringify(trace, null, 2),
-      'application/json;charset=utf-8',
-    );
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const blob = await api.downloadDebugTrace(sessionId);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      triggerDownload(`halley-trace-${safeSlug(sessionTitle)}-${stamp}.zip`, blob);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Failed to download debug trace');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -163,13 +167,13 @@ export function DebugTraceDrawer({
             </button>
             <button
               type="button"
-              onClick={handleDownloadJson}
-              disabled={!trace}
-              title="Download raw structured trace as JSON (.json)"
+              onClick={() => void handleDownload()}
+              disabled={!trace || downloading}
+              title="Download the full trace with its images (.zip)"
               className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" />
-              .json
+              {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              .zip
             </button>
             <button
               type="button"
@@ -286,6 +290,16 @@ export function DebugTraceDrawer({
               <div>
                 <p className="font-semibold">Couldn&apos;t load debug trace</p>
                 <p className="mt-0.5 text-red-700">{error}</p>
+              </div>
+            </div>
+          )}
+
+          {downloadError && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Couldn&apos;t download debug trace</p>
+                <p className="mt-0.5 text-red-700">{downloadError}</p>
               </div>
             </div>
           )}
