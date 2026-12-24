@@ -3,12 +3,15 @@
  * Worker need no routes):
  *   /                          dashboard (drafts tab)
  *   /?tab=history              dashboard, published-history tab
- *   /?view=admin               admin   (/?view=optimize: admin focused on the optimizer)
+ *   /?view=admin[&section=NAME] admin, one tab of it (/?view=optimize: the site readiness advisor)
  *   /?session=ID[&page=/about] editor, with the preview page
  *   /?view=help[&case=ID]      My help: the person's help cases (the list, or one case)
  *   /?view=help-admin          everyone's help cases, for editors and admins
  */
 export type DashboardTab = 'drafts' | 'chats' | 'history';
+
+export const ADMIN_SECTIONS = ['overview', 'people', 'budget', 'sessions', 'email', 'help', 'site'] as const;
+export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 
 export interface AppRoute {
   screen: 'dashboard' | 'admin' | 'editor' | 'help' | 'help-admin';
@@ -17,6 +20,8 @@ export interface AppRoute {
   page: string;
   tab: DashboardTab;
   focusOptimize: boolean;
+  /** `/?view=admin&section=NAME`: the open tab of admin (`/?view=optimize` is `site`). */
+  adminSection: AdminSection;
   /** `/?view=help&case=ID`: the help case that is open. */
   caseId: string | null;
 }
@@ -28,6 +33,8 @@ export function parseAppRoute(href: string): AppRoute {
   const rawPage = params.get('page') || '/';
   const page = rawPage.startsWith('/') ? rawPage : `/${rawPage}`;
   const rawTab = params.get('tab');
+  // `tab=email` is the address in review emails sent before admin had sections
+  const rawSection = params.get('section') ?? params.get('tab') ?? '';
   const tab: DashboardTab = rawTab === 'history' ? 'history' : rawTab === 'chats' ? 'chats' : 'drafts';
   return {
     screen: sessionId
@@ -41,6 +48,12 @@ export function parseAppRoute(href: string): AppRoute {
     page,
     tab,
     focusOptimize: view === 'optimize',
+    adminSection:
+      view === 'optimize'
+        ? 'site'
+        : view === 'admin' && (ADMIN_SECTIONS as readonly string[]).includes(rawSection)
+          ? (rawSection as AdminSection)
+          : 'overview',
     caseId: view === 'help' ? params.get('case') || null : null,
   };
 }
@@ -53,8 +66,9 @@ export function dashboardUrl(tab: DashboardTab = 'drafts'): string {
   return '/';
 }
 
-export function adminUrl(focusOptimize = false): string {
-  return focusOptimize ? '/?view=optimize' : '/?view=admin';
+export function adminUrl(focusOptimize = false, section?: AdminSection): string {
+  if (focusOptimize) return '/?view=optimize';
+  return section && section !== 'overview' ? `/?view=admin&section=${section}` : '/?view=admin';
 }
 
 export function editorUrl(sessionId: string, page = '/'): string {
@@ -104,7 +118,7 @@ export function appRouteTemplate(route: AppRoute): string {
     case 'editor':
       return route.page && route.page !== '/' ? '/?session=:x&page=:x' : '/?session=:x';
     case 'admin':
-      return route.focusOptimize ? '/?view=optimize' : '/?view=admin';
+      return adminUrl(route.focusOptimize, route.adminSection);
     case 'help':
       return route.caseId ? '/?view=help&case=:x' : '/?view=help';
     case 'help-admin':

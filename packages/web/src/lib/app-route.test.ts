@@ -6,7 +6,12 @@ describe('app routes', () => {
     expect(parseAppRoute(dashboardUrl())).toMatchObject({ screen: 'dashboard', tab: 'drafts' });
     expect(parseAppRoute(dashboardUrl('history'))).toMatchObject({ screen: 'dashboard', tab: 'history' });
     expect(parseAppRoute(adminUrl())).toMatchObject({ screen: 'admin', focusOptimize: false });
-    expect(parseAppRoute(adminUrl(true))).toMatchObject({ screen: 'admin', focusOptimize: true });
+    expect(parseAppRoute(adminUrl(true))).toMatchObject({ screen: 'admin', focusOptimize: true, adminSection: 'site' });
+    expect(adminUrl(false, 'overview')).toBe(adminUrl());
+    expect(parseAppRoute(adminUrl())).toMatchObject({ adminSection: 'overview' });
+    expect(parseAppRoute(adminUrl(false, 'people'))).toMatchObject({ screen: 'admin', adminSection: 'people' });
+    expect(parseAppRoute('/?view=admin&tab=email')).toMatchObject({ screen: 'admin', adminSection: 'email' });
+    expect(parseAppRoute('/?view=admin&section=nonsense')).toMatchObject({ screen: 'admin', adminSection: 'overview' });
     expect(parseAppRoute(editorUrl('s1'))).toMatchObject({ screen: 'editor', sessionId: 's1', page: '/' });
     expect(parseAppRoute(editorUrl('s1', '/events/2026'))).toMatchObject({ sessionId: 's1', page: '/events/2026' });
   });
