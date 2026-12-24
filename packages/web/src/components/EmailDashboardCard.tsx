@@ -140,9 +140,9 @@ export function EmailDashboardCard({
         <div className="border-t border-stone-100 px-4 pb-4 pt-3 sm:px-5">
           <p className="text-xs text-stone-600">
             Email <strong className="select-all">{mailbox}</strong> (in To,
-            not Cc) to start a draft. You'll get one reply when it's ready to
-            review; later emails in the thread wait here for you to add them.
-            Nothing goes live until someone publishes it here.
+            not Cc) to start a draft. Halley answers by email with a link to
+            the draft; reply to keep going. Emails from other people in the
+            thread wait here for you to add them. Nothing goes live until someone publishes it here.
           </p>
           {waiting.length > 0 && (
             <div className="mt-3">

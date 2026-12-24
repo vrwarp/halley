@@ -33,6 +33,32 @@ const DEFAULT_CAPTURE_DEADLINE_MS = 60_000;
 const DEFAULT_RECYCLE_AFTER_CAPTURES = 200;
 const BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 
+/** Runs in the page: see `renderChangePicture`. Phone pictures keep their size and give a square; computer ones a wide strip. */
+const CHANGE_PICTURE_JS = `async (live, draft) => {
+  const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('picture unreadable')); i.src = src; });
+  const d = await load(draft), l = live ? await load(live) : null, w = 240;
+  const pixels = (img, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, img.height * w / img.width); return x.getImageData(0, 0, w, h).data; };
+  const W = Math.min(d.width, 956), H = d.width < 600 ? W : W * 0.6;
+  let top = 0;
+  if (l) {
+    const h = Math.max(1, Math.ceil(Math.max(d.height * w / d.width, l.height * w / l.width)));
+    const a = pixels(d, h), b = pixels(l, h);
+    let row = -1;
+    for (let y = 0; y < h && row < 0; y++) {
+      let n = 0;
+      for (let i = y * w * 4; i < (y + 1) * w * 4; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) n++;
+      if (n >= 2) row = y;
+    }
+    if (row < 0) return null;
+    top = row / w * d.width;
+  }
+  const height = Math.min(d.height, d.width * H / W);
+  top = Math.max(0, Math.min(top - height * 0.2, d.height - height));
+  const c = document.createElement('canvas'); c.width = W; c.height = Math.round(W * height / d.width);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(d, 0, top, d.width, height, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}`;
+
 /** Too many captures already waiting: callers should answer 503 and let the client retry. */
 export class ScreenshotBusyError extends Error {
   readonly status = 503;
@@ -1077,6 +1103,23 @@ export class ScreenshotService {
         await this.closeContext(lease, context);
       }
     }, signal).catch((err) => this.nullOnTimeout(err, draftUrl));
+  }
+
+  /**
+   * One small picture of what changed on a page: the draft, cropped around the first difference from
+   * the live page. Null when there is nothing to show. Drawn in the browser: no image library here.
+   */
+  async renderChangePicture(live: string | null, draft: string, signal?: AbortSignal): Promise<Buffer | null> {
+    const dataUrl = await this.withSlot(async (lease) => {
+      const context = await this.newLeasedContext(lease, { width: 400, height: 300 });
+      try {
+        const page = await context.newPage();
+        return await page.evaluate<string | null>(`(${CHANGE_PICTURE_JS})(${JSON.stringify(live)}, ${JSON.stringify(draft)})`);
+      } finally {
+        await this.closeContext(lease, context);
+      }
+    }, signal);
+    return dataUrl ? Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64') : null;
   }
 
   /** Review captures degrade to "no screenshot" on timeout; busy/abort/closed still propagate. */

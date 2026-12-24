@@ -21,8 +21,10 @@ describe('email: workspace fails to start on the first email', () => {
     expect(session).toBeTruthy();
     expect(runner.prompts).toHaveLength(0); // the agent never got the email
     const status = (await mail.sent()).find((m) => m.to[0]!.address === 'office@church.org')!;
-    expect(status.subject).toContain("Couldn't run");
-    expect(status.text).toContain('Your email was not lost: it is waiting in the draft.');
+    expect(status.subject).toBe('Re: Sunday Worship Thread');
+    expect(status.text).toMatch(/^I couldn't start on this\./);
+    expect(status.text).toContain('Reply "try again"');
+    expect(status.text).toContain(`Open the draft in Halley: https://halley.church.org/?session=${session!.id}\n`);
 
     // The draft shows the email as waiting, instead of opening blank
     const dto = (await (await cp.app.request(`/api/sessions/${session!.id}`, { headers: { Cookie: users.office.cookie } })).json()) as { session: { pendingEmailCount: number } };
@@ -45,12 +47,28 @@ describe('email: workspace fails to start on the first email', () => {
     expect(cp.email.store.getInbound(emails[0]!.id)!.status).toBe('added');
   });
 
+  it('runs the first email too when its sender answers "try again"', async () => {
+    const { cp, mail, runner, driver, deliver, run } = await setup();
+    const realEnsure = driver.ensureRunning;
+    driver.ensureRunning = async () => { throw new Error('workspace did not start'); };
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Easter', 'Message-ID': '<t1@church.org>', ...internal }, 'Add Easter brunch.'));
+    await run();
+    driver.ensureRunning = realEnsure;
+    const [note] = await mail.sent();
+    await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Re: Easter', 'Message-ID': '<t2@church.org>', 'In-Reply-To': note!.messageId!, ...internal }, 'Try again'));
+    await run();
+    expect(runner.prompts).toHaveLength(1);
+    expect(runner.prompts[0]!.text).toMatch(/Add Easter brunch\.[\s\S]*Try again/);
+    expect(cp.email.store.listInbound({ limit: 5 }).map((r) => r.status)).toEqual(['delivered', 'delivered']);
+    expect((await mail.sent()).at(-1)!.text).toContain('Review and publish: ');
+  });
+
   it('keeps emails added from review when the workspace fails to start', async () => {
     const { cp, runner, driver, deliver, run, users } = await setup();
     await deliver('inbox', eml({ From: 'Linda Office <office@church.org>', To: 'halley@church.org', Subject: 'Easter', 'Message-ID': '<e1@church.org>', ...internal }, 'Add Easter brunch.'));
     await run();
     const [session] = cp.db.listSessions();
-    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org, halley@church.org', Subject: 'Re: Easter', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'Make it 10:45'));
+    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org', Cc: 'halley@church.org', Subject: 'Re: Easter', 'Message-ID': '<e2@church.org>', 'In-Reply-To': '<e1@church.org>', References: '<e1@church.org>', ...internal }, 'Make it 10:45'));
     await run();
     const { emails } = (await (await cp.app.request(`/api/sessions/${session!.id}/emails/pending`, { headers: { Cookie: users.office.cookie } })).json()) as { emails: Array<{ id: string }> };
     expect(emails).toHaveLength(1);

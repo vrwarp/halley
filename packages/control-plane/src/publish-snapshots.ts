@@ -274,6 +274,29 @@ export class PublishSnapshotService {
     return manifest.pages[viewport].find((p) => p.route === route) ?? null;
   }
 
+  /**
+   * One small picture of the change, for an email: from the first page (max 3 tried) that looks
+   * different on a phone, where text stays readable, else on a computer.
+   */
+  async changePicture(sessionId: string, contentKey: string): Promise<Buffer | null> {
+    const manifest = await this.load(sessionId);
+    if (!manifest || manifest.contentKey !== contentKey) return null;
+    const dataUrl = async (url: string | null | undefined): Promise<string | null> => {
+      const file = url ? await this.readFile(sessionId, url.split('/').pop()!.split('?')[0]!) : null;
+      return file ? `data:${file.contentType};base64,${file.bytes.toString('base64')}` : null;
+    };
+    for (const viewport of ['mobile', 'desktop'] as const) {
+      for (const page of manifest.pages[viewport].slice(0, 3)) {
+        const shot = page.shots?.[viewport];
+        const draft = await dataUrl(shot?.draftScreenshotDataUrl);
+        if (!draft) continue;
+        const picture = await this.deps.screenshotService.renderChangePicture(await dataUrl(shot?.liveScreenshotDataUrl), draft);
+        if (picture) return picture;
+      }
+    }
+    return null;
+  }
+
   /** Deletes snapshots captured longer ago than `maxAgeMs`. */
   async sweep(maxAgeMs: number): Promise<void> {
     let names: string[];

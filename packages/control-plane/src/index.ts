@@ -425,7 +425,7 @@ export function createControlPlane(
     recordDismissedMergeReview,
   };
 
-  const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs });
+  const email = new EmailService(ctx, { driver: deps.mailDriver ?? null, turnPollMs: deps.emailTurnPollMs, listQuietMs: deps.emailListQuietMs });
   ctx.email = email;
   // Halley Help: case intake (file first, then the database), lenses and allowances
   const help = new HelpService(ctx);

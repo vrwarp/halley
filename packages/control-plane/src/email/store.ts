@@ -10,6 +10,10 @@ export type InboundStatus =
   /** Run, and Halley found nothing to change: the sender was told and the draft was removed. */
   | 'nothing_to_do'
   | 'pending_review'
+  /** The next message of a conversation with Halley, waiting for its turn. */
+  | 'queued'
+  /** Read, and nothing needed an answer (thanks, or people talking to each other): no email went out. */
+  | 'no_reply'
   | 'added'
   | 'held'
   | 'claimed'
@@ -49,6 +53,8 @@ export interface InboundEmailRow {
   content_purged_at: string | null;
   courtesy_sent: number;
   quoted_from: string | null;
+  /** The watched mailing list it came through, if any (verdict 'list'). */
+  list_address: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
   created_at: string;
@@ -215,9 +221,10 @@ export class EmailStore {
     return (forUserId === null ? this.db.prepared(sql).all() : this.db.prepared(sql).all(forUserId)) as unknown as InboundEmailRow[];
   }
 
+  /** Drafts this person started by email today; more emails about the same draft count once. */
   countSessionsCreatedToday(userId: string, dayPrefix: string): number {
     const row = this.db
-      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created', 'delivered', 'nothing_to_do') AND created_at LIKE ?")
+      .prepared("SELECT COUNT(DISTINCT COALESCE(session_id, id)) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created', 'delivered', 'nothing_to_do', 'no_reply') AND created_at LIKE ?")
       .get(userId, `${dayPrefix}%`) as { n: number };
     return row.n;
   }
@@ -260,12 +267,46 @@ export class EmailStore {
       .run(rootSessionId, now, now);
   }
 
-  getThread(rootSessionId: string): { root_session_id: string; last_activity_at: string; muted: number } | null {
+  getThread(rootSessionId: string): { root_session_id: string; last_activity_at: string; muted: number; list_address: string | null; shown_card: string | null } | null {
     return (
       (this.db.prepared('SELECT * FROM email_threads WHERE root_session_id = ?').get(rootSessionId) as
-        | { root_session_id: string; last_activity_at: string; muted: number }
+        | { root_session_id: string; last_activity_at: string; muted: number; list_address: string | null; shown_card: string | null }
         | undefined) ?? null
     );
+  }
+
+  /** Marks a thread as started by a post to a watched list: only posts to that list continue it by themselves. */
+  setThreadList(rootSessionId: string, address: string): void {
+    this.touchThread(rootSessionId);
+    this.db.prepared('UPDATE email_threads SET list_address = ? WHERE root_session_id = ?').run(address, rootSessionId);
+  }
+
+  /** The draft content the last card in this conversation showed (`<session>:<tree>`). */
+  setShownCard(rootSessionId: string, key: string): void {
+    this.touchThread(rootSessionId);
+    this.db.prepared('UPDATE email_threads SET shown_card = ? WHERE root_session_id = ?').run(key, rootSessionId);
+  }
+
+  /** Emails of a thread waiting for their turn with the agent, oldest first. */
+  listWaitingForTurn(rootSessionId: string, status: 'queued' | 'session_created'): InboundEmailRow[] {
+    return this.db
+      .prepared('SELECT * FROM inbound_emails WHERE root_session_id = ? AND status = ? ORDER BY received_at ASC, created_at ASC, rowid ASC')
+      .all(rootSessionId, status) as unknown as InboundEmailRow[];
+  }
+
+  /** What Halley wrote in this conversation so far, oldest first. */
+  listAnswers(rootSessionId: string): OutboundEmailRow[] {
+    return this.db
+      .prepared("SELECT * FROM outbound_emails WHERE root_session_id = ? AND kind = 'status' ORDER BY sent_at ASC, rowid ASC")
+      .all(rootSessionId) as unknown as OutboundEmailRow[];
+  }
+
+  /** Posts to a watched list that Halley ran today (its daily limit). */
+  countListRunsToday(address: string, dayPrefix: string): number {
+    const row = this.db
+      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE list_address = ? AND status IN ('session_created', 'delivered', 'nothing_to_do') AND created_at LIKE ?")
+      .get(address, `${dayPrefix}%`) as { n: number };
+    return row.n;
   }
 
   setThreadMuted(rootSessionId: string, muted: boolean): void {

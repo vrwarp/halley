@@ -2,7 +2,7 @@
  * Hands email content to a session's agent: stages attachments, submits the [Email] block, waits
  * for the turn to finish, and reports what happened (ready / question / no change / couldn't run).
  */
-import { splitNothingToDo, type StagedAttachment, type TranscriptEntryDto } from '@halley/shared';
+import { splitReplyMarks, type StagedAttachment, type TranscriptEntryDto } from '@halley/shared';
 import type { Clock } from '../clock.js';
 import { ignore } from '../log.js';
 import type { MailAttachment, ParsedMail } from './mime.js';
@@ -187,10 +187,13 @@ export function quotedSenders(mail: ParsedMail): string[] {
 }
 
 export type TurnOutcome =
-  | { status: 'ready'; summary: string }
-  | { status: 'question'; summary: string }
-  /** `nothingToDo`: the agent said the email needs no change to the website (not a question or a refusal). */
-  | { status: 'no_change'; summary: string; nothingToDo?: boolean }
+  | { status: 'ready'; summary: string; showDraft?: boolean }
+  | { status: 'question'; summary: string; showDraft?: boolean }
+  /**
+   * `nothingToDo`: the agent said no change was needed (not a question or a refusal). `noReply`: nothing
+   * needs an answer, or the email was not meant for it. `claimedChange`: it said it changed the website, but nothing did.
+   */
+  | { status: 'no_change'; summary: string; nothingToDo?: boolean; noReply?: boolean; claimedChange?: boolean; showDraft?: boolean }
   /** `notDelivered`: the agent never received the request (the workspace did not start or refused it). */
   | { status: 'failed'; summary: string; notDelivered?: boolean };
 
@@ -306,14 +309,26 @@ export async function submitAndWait(
       if (idleAfterOurEntry < 40) continue;
       return { status: 'failed', summary: 'The agent stopped without replying.' };
     }
-    const after2 = await headSha(deps, runnerUrl);
-    const changed = before !== null && after2 !== null ? before !== after2 : true;
-    const { text: summary, nothingToDo } = splitNothingToDo(reply.text.trim());
-    if (changed) return { status: 'ready', summary };
+    const { text: summary, marks } = splitReplyMarks(reply.text.trim());
+    const didChange = async () => {
+      const now = await headSha(deps, runnerUrl);
+      return before !== null && now !== null ? before !== now : true;
+    };
+    let changed = await didChange();
+    // The agent says it changed something: its last edit may still be on its way into a checkpoint
+    for (let i = 0; i < 3 && !changed && marks.has('changed'); i++) {
+      await deps.clock.sleep(input.pollMs ?? 3_000);
+      changed = await didChange();
+    }
+    const showDraft = marks.has('showDraft');
+    if (changed) return { status: 'ready', summary, showDraft };
+    if (marks.has('changed')) return { status: 'no_change', summary, claimedChange: true };
     // Only when nobody else has written in the chat since: then the conversation is more than this email
-    if (nothingToDo && summary && !after.some((e) => e.role === 'user')) return { status: 'no_change', summary, nothingToDo: true };
-    if (/\?\s*$/.test(summary.split('\n').filter(Boolean).pop() ?? '')) return { status: 'question', summary };
-    return { status: 'no_change', summary };
+    const alone = !after.some((e) => e.role === 'user');
+    if (marks.has('noReply') && alone) return { status: 'no_change', summary, noReply: true };
+    if (marks.has('nothingToDo') && summary && alone) return { status: 'no_change', summary, nothingToDo: true, showDraft };
+    if (marks.has('question') || /\?\s*$/.test(summary.split('\n').filter(Boolean).pop() ?? '')) return { status: 'question', summary, showDraft };
+    return { status: 'no_change', summary, showDraft };
   }
   return { status: 'failed', summary: sawOurEntry ? 'The agent is still working after 25 minutes.' : 'The agent did not pick up the request.' };
 }

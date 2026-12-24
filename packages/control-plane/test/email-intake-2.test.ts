@@ -18,7 +18,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs and Word .docx files)");
   });
 
-  it('forwards of messages from the same outside conversation join the first session and wait for review, with no email', async () => {
+  it('forwards of messages from the same outside conversation join the first draft', async () => {
     const { cp, mail, runner, deliver, run } = await setup();
     const root = '<group-root@mail.gmail.com>';
     // A Gmail forward carries the forwarded message's References/In-Reply-To (here a Google Groups thread)
@@ -27,7 +27,6 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await cp.email.idle();
     expect(cp.db.listSessions()).toHaveLength(1);
     const s1 = cp.db.listSessions()[0]!;
-    const sentAfterFirst = (await mail.sent()).length;
 
     // Later forwards of replies in that group thread: same root in References, nothing Halley sent
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Fwd: Re: Weekly Updates', 'Message-ID': '<f2@church.org>', 'In-Reply-To': '<reply-1@mail.gmail.com>', References: `${root} <reply-1@mail.gmail.com>`, ...internal }, 'And this reply'));
@@ -35,11 +34,11 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Fwd: Re: Weekly Updates', 'Message-ID': '<f3@church.org>', 'In-Reply-To': '<reply-2@mail.gmail.com>', References: `${root} <reply-1@mail.gmail.com> <reply-2@mail.gmail.com>`, ...internal }, 'And this one'));
     await run();
     expect(cp.db.listSessions()).toHaveLength(1); // no new sessions
-    const pending = cp.email.store.listPendingForThread(s1.id);
-    expect(pending.map((p) => p.internet_message_id)).toEqual(['<f2@church.org>', '<f3@church.org>']);
-    expect(pending[0]!.trace).toContain('linked through the conversation it was forwarded or replied from');
-    expect(runner.prompts).toHaveLength(1); // only the first reached the agent
-    expect((await mail.sent()).length).toBe(sentAfterFirst); // one email per session
+    const rows = cp.email.store.listInbound({ limit: 5 }).reverse();
+    expect(rows.map((r) => [r.status, r.session_id])).toEqual(Array(3).fill(['delivered', s1.id]));
+    expect(rows[1]!.trace).toContain('linked through the conversation it was forwarded or replied from');
+    expect(runner.prompts[2]!.text).toContain('And this one');
+    expect((await mail.sent()).map((m) => m.inReplyTo[0])).toEqual(['<f1@church.org>', '<f2@church.org>', '<f3@church.org>']);
   });
 
   it('over the daily limit: held for staff and the sender is told', async () => {
@@ -50,7 +49,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await run();
     expect(runner.prompts).toHaveLength(1);
     expect(cp.email.store.listHeld(null).map((h) => h.held_reason)).toEqual(['Over the daily limit']);
-    expect((await mail.sent()).some((m) => m.subject === "[Halley: Couldn't run] two")).toBe(true);
+    expect((await mail.sent()).some((m) => m.subject === 'Re: two' && m.text.includes("Couldn't run this request"))).toBe(true);
   });
 
   it('published thread: an outsider waits for review (adding starts a follow-up, same owner); an editor writing To Halley starts their own follow-up; thread expiry', async () => {
@@ -102,7 +101,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(s3.email_thread_root).toBe(s1.id);
     expect(runner.prompts[2]!.text).toContain('actually 10:45');
     const sent = (await mail.sent()).slice(sentBefore);
-    expect(sent.map((m) => m.to[0]!.address)).toEqual(['pastor@church.org']); // its one email
+    expect(sent.map((m) => m.to[0]!.address)).toEqual(['pastor@church.org']);
     expect(cp.email.store.listInbound({ limit: 50 }).find((r) => r.internet_message_id === '<e2@church.org>')!.trace).toContain('is published: follow-up session for pastor@church.org');
 
     // a later reply attaches to the newest session (s3); after 30 days idle the link expires
@@ -119,7 +118,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await run();
     await cp.email.idle();
     const s1 = cp.db.listSessions()[0]!;
-    const status = (await mail.sent()).find((m) => m.subject.startsWith('[Halley:'))!;
+    const status = (await mail.sent()).find((m) => m.subject === 'Re: Sunday Worship Thread 12/06')!;
     // Quoted the way mail clients do, below the signature, in both versions
     expect(status.text).toMatch(/— Halley AI[\s\S]*\nOn (Mon|Tue), (Nov 30|Dec 1), 2026 at \d{1,2}:41 [AP]M, Linda Office <office@church\.org> wrote:\n/);
     expect(status.text).toContain('> Speaker: Rev. Daniel Tai');
@@ -167,7 +166,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(cp.email.store.listPendingForThread(s1.id).map((p) => p.internet_message_id)).toEqual(['<p2@church.org>']);
   });
 
-  it('replies wait for review without any email; retention dismisses unreviewed mail after 30 days', async () => {
+  it('replies from outsiders wait for review without any email; retention dismisses unreviewed mail after 30 days', async () => {
     const { cp, mail, deliver, run } = await setup();
     await deliver('inbox', eml({ From: 'office@church.org', To: 'halley@church.org', Subject: 'Picnic', 'Message-ID': '<w1@church.org>', ...internal }, 'Picnic page'));
     await run();
@@ -177,8 +176,8 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     }
     expect(cp.email.store.listInbound({ status: ['pending_review'], limit: 10 })).toHaveLength(3);
     await cp.email.housekeeping();
-    // The one email for this session; the daily digest (sent if housekeeping runs after digestHourUtc) is not about it
-    expect((await mail.sent()).map((m) => m.subject).filter((s) => !s.startsWith('[Halley: Digest]'))).toEqual(['[Halley: Ready] Picnic']);
+    // Only Halley's answer to the first email; the daily digest (sent if housekeeping runs after digestHourUtc) is not about it
+    expect((await mail.sent()).map((m) => m.subject).filter((s) => !s.startsWith('[Halley: Digest]'))).toEqual(['Re: Picnic']);
 
     // an unknown sender's held mail, 31 days old
     await deliver('inbox', eml({ From: 'old@yahoo.com', To: 'halley@church.org', Subject: 'old', 'Message-ID': '<o1@yahoo.com>', ...externalPass('yahoo.com') }, 'old request'));

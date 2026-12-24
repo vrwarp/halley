@@ -131,7 +131,7 @@ describe('Graph mail driver against a fake Graph API', () => {
     // the status reply was sent as raw MIME with our own threading headers
     expect(graph.sent).toHaveLength(1);
     const reply = parseMail(graph.sent[0]!);
-    expect(reply.subject).toBe('[Halley: Ready] Picnic page');
+    expect(reply.subject).toBe('Re: Picnic page');
     expect(reply.inReplyTo).toEqual(['<g1@church.org>']);
     expect(reply.header('auto-submitted')).toBe('auto-replied');
     // ImmutableId ids with '/', '+', '=' round-trip through the store

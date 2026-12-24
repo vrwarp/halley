@@ -5,7 +5,7 @@ import { parseMail } from '../src/email/mime.js';
 import { eml, externalPass, internal, PNG, setup } from './helpers/email-fixture.js';
 
 describe('email intake (fixtures driver)', () => {
-  it('first email starts a session; follow-ups wait for review; held list for outsiders', async () => {
+  it('first email starts a draft; replies from outsiders wait for review; held list for strangers', async () => {
     const { cp, mail, runner, deliver, run, users } = await setup();
 
     // 1. Office manager Cc's Halley into a thread; pastor on Cc too
@@ -45,30 +45,23 @@ describe('email intake (fixtures driver)', () => {
     expect(prompt.indexOf('<earlier_messages')).toBeLessThan(prompt.indexOf('<request'));
 
     let sent = await mail.sent();
-    const toOffice = sent.find((m) => m.to[0]!.address === 'office@church.org')!;
-    const toPastor = sent.find((m) => m.to[0]!.address === 'pastor@church.org')!;
-    expect(sent.some((m) => m.to[0]!.address === 'jen@gmail.com')).toBe(false); // never to non-users
-    expect(toOffice.subject).toBe('[Halley: Ready] Easter brunch');
-    expect(toOffice.text).toContain('Halley made the change. It is not live yet');
-    expect(toOffice.html).toContain('Please put the details below on the Events page.'); // the request, quoted in the HTML version
-    expect(toOffice.text.indexOf('Review and publish: ')).toBeLessThan(toOffice.text.indexOf('What Halley said:'));
+    // One email: to the person who asked, with a copy for the Halley user on Cc, never to others
+    expect(sent.map((m) => [m.to, m.cc].map((l) => l.map((a) => a.address)))).toEqual([[['office@church.org'], ['pastor@church.org']]]);
+    const toOffice = sent[0]!;
+    expect(toOffice.subject).toBe('Re: Easter brunch');
+    expect(toOffice.text).toMatch(/^Updated the Events page: brunch at 10:30\.\n\nEaster brunch · Not live yet\n/);
     expect(toOffice.text).toContain("Couldn't read: notes.docx — the file seems damaged; send it again, or as a PDF");
     expect(toOffice.text).toContain('— Halley AI');
-    expect(toOffice.text).not.toContain('Take over:');
-    // Both can publish: straight to the publish window
-    for (const m of [toOffice, toPastor]) {
-      expect(m.text).toContain(`Review and publish: https://halley.church.org/?session=${s1.id}&publish=1`);
-      expect(m.html).toContain('>Review and publish</a>');
-    }
-    expect(toPastor.text).toContain('Take over: https://halley.church.org/?session=');
+    expect(toOffice.text).toContain(`Review and publish: https://halley.church.org/?session=${s1.id}&publish=1`);
+    expect(toOffice.html).toContain('>Review and publish</a>');
     expect(toOffice.header('auto-submitted')).toBe('auto-replied');
     expect(toOffice.inReplyTo).toEqual(['<m1@church.org>']);
     // processed mail was moved
     expect((await fs.readdir(path.join(mail.root, 'inbox'))).length).toBe(0);
 
-    // 2. Jen (outsider) replies to Halley's own email; pastor replies in the thread
-    await deliver('inbox', eml({ From: 'Jen <jen@gmail.com>', To: 'halley@church.org', Subject: 'Re: [Halley: Ready] Easter brunch', 'Message-ID': '<j1@gmail.com>', 'In-Reply-To': toOffice.messageId!, References: `<m1@church.org> ${toOffice.messageId}`, ...externalPass('gmail.com') }, 'Actually it starts at 10:30'));
-    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org, halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<p1@church.org>', 'In-Reply-To': '<m1@church.org>', References: '<m1@church.org>', ...internal }, 'Make it 10:45'));
+    // 2. Jen (outsider) replies to Halley's own email; the pastor answers Linda with Halley only on Cc
+    await deliver('inbox', eml({ From: 'Jen <jen@gmail.com>', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<j1@gmail.com>', 'In-Reply-To': toOffice.messageId!, References: `<m1@church.org> ${toOffice.messageId}`, ...externalPass('gmail.com') }, 'Actually it starts at 10:30'));
+    await deliver('inbox', eml({ From: 'pastor@church.org', To: 'office@church.org', Cc: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<p1@church.org>', 'In-Reply-To': '<m1@church.org>', References: '<m1@church.org>', ...internal }, 'Make it 10:45'));
     await deliver('inbox', eml({ From: 'Tom <tom@yahoo.com>', To: 'halley@church.org', Subject: 'Re: Easter brunch', 'Message-ID': '<t1@yahoo.com>', References: '<m1@church.org> <p1@church.org>', ...externalPass('yahoo.com') }, 'thanks everyone!'));
     await run();
     expect(runner.prompts).toHaveLength(1); // nothing reached the agent
@@ -83,8 +76,7 @@ describe('email intake (fixtures driver)', () => {
     sent = await mail.sent();
     expect(sent.filter((m) => m.to[0]!.address === 'jen@gmail.com').map((m) => m.subject)).toEqual(['Your message to the church website']);
     expect(sent.some((m) => m.to[0]!.address === 'tom@yahoo.com')).toBe(false); // chatter: no courtesy reply
-    // One email per session: nothing goes out about replies, not even to the pastor who replied
-    expect(sent.some((m) => m.subject.startsWith('[Halley: Waiting]'))).toBe(false);
+    // Nothing goes out about emails that wait, not even to the pastor who replied
     expect(sent.some((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<p1@church.org>'))).toBe(false);
     const dto = (await (await cp.app.request(`/api/sessions/${s1.id}`, { headers: { Cookie: users.office.cookie } })).json()) as { session: { pendingEmailCount: number } };
     expect(dto.session.pendingEmailCount).toBe(3);

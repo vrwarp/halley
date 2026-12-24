@@ -77,7 +77,20 @@ describe('Publish link in emails (E2E)', () => {
       const outbox = path.join(mail, 'outbox');
       await expect.poll(async () => (await fs.readdir(outbox).catch(() => [])).length, { timeout: 150_000, interval: 500 }).toBe(1);
       const sent = parseMail(await fs.readFile(path.join(outbox, (await fs.readdir(outbox))[0]!)));
-      expect(sent.subject).toBe('[Halley: Ready] Welcome line');
+      expect(sent.subject).toBe('Re: Welcome line');
+      // The card: a small picture of the change, inside the email itself
+      expect(sent.text).toContain('Welcome line · Not live yet');
+      const picture = sent.attachments.find((a) => a.contentId && sent.html!.includes(`cid:${a.contentId}`))!;
+      expect(picture.contentType).toBe('image/jpeg');
+      expect(picture.data.subarray(0, 2).toString('hex')).toBe('ffd8');
+      const size = await page.evaluate(async (src) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        return [img.width, img.height];
+      }, `data:image/jpeg;base64,${picture.data.toString('base64')}`);
+      expect(size).toEqual([390, 390]); // the phone version, so its words can be read
+      if (process.env.HALLEY_E2E_KEEP) await fs.copyFile(path.join(outbox, (await fs.readdir(outbox))[0]!), process.env.HALLEY_E2E_KEEP);
       const id = /Review and publish: \S*\/\?session=([^&\s]+)&publish=1/.exec(sent.text)![1]!;
       await page.goto('about:blank');
       expect((await context.request.post(`${api}/sessions/${id}/sleep`)).ok()).toBe(true);

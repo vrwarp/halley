@@ -99,6 +99,8 @@ describe('PublishSnapshotService', () => {
       let now = Date.now();
       let trees: Array<string | null | undefined> = [];
       let captures = 0;
+      let looksDifferent: number[] = []; // which of the pictures tried for an email shows a change
+      let tried = 0;
       const svc = new PublishSnapshotService({
         purpose: 'ready',
         clock: { ...realClock, now: () => now, sleep: async () => {} },
@@ -114,6 +116,7 @@ describe('PublishSnapshotService', () => {
             });
             return [page('/about', true), page('/new', false), page('/live-failed', false), page('/draft-failed', true, false)];
           },
+          renderChangePicture: async () => (looksDifferent.includes(++tried) ? Buffer.from(`picture ${tried}`) : null),
         } as unknown as ScreenshotService,
         runnerFetch: async () =>
           Response.json({
@@ -145,6 +148,16 @@ describe('PublishSnapshotService', () => {
       expect(await svc.loadPage('s1', key, 'desktop', '/draft-failed')).toBeNull();
       expect(await svc.loadPage('s1', draftContentKey({ treeSha: 't1', baseSha: 'b2' })!, 'desktop', '/about')).toBeNull();
       expect(draftContentKey({ treeSha: null, baseSha: 'b1' })).toBeNull();
+
+      // For an email: a phone picture (2 complete pages), else a computer one; none for other content
+      const picture = async (different: number[], k = key) => {
+        [looksDifferent, tried] = [different, 0];
+        return (await svc.changePicture('s1', k))?.toString() ?? null;
+      };
+      expect(await picture([2, 3])).toBe('picture 2');
+      expect(await picture([3])).toBe('picture 3');
+      expect([await picture([]), tried]).toEqual([null, 4]);
+      expect(await picture([1], 'other')).toBeNull();
 
       await svc.sweep(READY_SNAPSHOT_MAX_AGE_MS);
       expect(await svc.load('s1')).toBeTruthy();

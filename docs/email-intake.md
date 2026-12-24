@@ -1,14 +1,14 @@
 # Email requests
 
 Staff email a shared Microsoft 365 mailbox (for example `halley@church.org`), with Halley in **To**
-(Cc'd, distribution-list and Bcc copies never start anything). The first email in
-a thread starts a draft and Halley sends **one email** about it: what it did or asks, with a button to
-open the session. If the email needs no change to the website, the sender gets a short email saying why
-and no draft is left behind (see [Nothing to do](#nothing-to-do)). Everything after that happens in Halley: every later email in the thread, even your
-own reply, waits behind a **Review** chip in the draft until someone who can edit it adds it, and no
-further email goes out about it. The dashboard's Email requests card lists every session with emails
-waiting, published ones included. Once a draft is published, an editor writing to Halley in that
-thread starts a new follow-up draft instead. Email can
+(Cc'd, distribution-list and Bcc copies never start anything), and talk with Halley the way they would
+with a colleague. The first email in a conversation starts a draft. Halley writes back in the same
+conversation: what it did, a question, or an answer. When there is something to look at, a **card** under
+its words shows a picture of the change and a **Review and publish** button. Reply to keep going: whoever
+can edit the draft (its owner, staff editors and admins) carries on with it by email. Anyone else's email
+in the thread waits behind a **Review** chip in the draft until someone who can edit it adds it. The
+dashboard's Email requests card lists every session with emails waiting, published ones included. After
+publishing, an editor writing to Halley in that thread starts a follow-up draft. Email can
 never publish: a person always publishes on the website after Google sign-in.
 
 ## Setting it up
@@ -51,14 +51,60 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 
 | Email | What happens |
 |---|---|
-| Staff or editor, new email with Halley in **To** | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Replies go to the sender and Halley users on To/Cc. |
+| Staff or editor, new email with Halley in **To** | A draft owned by the sender. Halley gets the whole email (quoted/forwarded text labelled as other people's content). Halley answers the sender, with a Cc for the Halley users on To/Cc, never anyone else. |
+| The draft's owner, a staff editor or an admin writing to Halley (in **To**) in a thread whose newest draft is not published | The conversation goes on: Halley reads it with the same draft and answers. Emails that arrive while it works run together next. |
 | Staff or editor, with Halley only in **Cc**, or not named at all (a distribution list or Bcc), not in a Halley thread | Held for staff editors: "Halley was only copied (Cc)" or "Not addressed to Halley directly". No email goes out. |
-| Staff or editor writing to Halley (in **To**) in a thread whose newest draft is **published** | A follow-up draft from the live site, owned by the sender, in the same thread, with its one email. Emails still waiting on the published draft show on the new draft's Review chip. |
-| Any other reply in a Halley thread, or a later forward from the same outside conversation (it shares a message in `References`, for example the same Google Groups thread) | Pending on the thread's newest draft, listed on the dashboard's Email requests card: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
+| Staff or editor writing to Halley (in **To**) in a thread whose newest draft is **published** | A follow-up draft from the live site, owned by the sender, in the same thread. Emails still waiting on the published draft show on the new draft's Review chip. |
+| Any other reply in a Halley thread: from someone who can't edit the draft, or with Halley only in Cc. A thread also includes later emails from the same outside conversation (they share a message in `References`, for example forwards from one Google Groups thread) | Pending on the thread's newest draft, listed on the dashboard's Email requests card: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
 | Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Claim it (for yourself or someone else) or dismiss it. |
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
-| Auto-replies, bounces, bulk mail | Dropped and logged. |
+| A post to a [watched mailing list](#watched-mailing-lists) | A draft for the person who looks after the list; replies in the conversation update it. |
+| Auto-replies, bounces, bulk mail, other mailing lists | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
+
+### Halley's answers
+
+- **When there is a card.** Halley's server decides, not the AI: it compares the draft's exact content with
+  what the last card in the conversation showed. If it is different and there is something to publish, the
+  card is there. If not, only when the AI asks for it (someone wants to see or publish the draft). When
+  that has gone live, the card says so. If the picture can't be taken within a minute, the card comes
+  without it. The picture shows the page as on a phone, so its words can be read, cropped around the first
+  thing that changed; if only the computer version of the page looks different, it shows that.
+- **When Halley stays quiet.** Thanks, or people on the email talking to each other: no email goes out and
+  the Email log says why (`no_reply`). A first email to Halley alone always gets an answer.
+- **A claimed change is checked.** If the AI says it changed the website but nothing in the draft changed, it
+  gets one more try. If still nothing changed, the email says so plainly.
+- **Couldn't start.** If the workspace did not start, the email says so and is kept in the draft. Replying
+  "try again" runs it, and so does adding it from **Review new emails**.
+- At most 50 answers in one conversation a day; later emails wait behind the Review chip.
+
+### Watched mailing lists
+
+Halley can read a Google Group, such as the weekly events email, and keep the website up to date from
+it. Add the group in **Admin → Email requests → Settings → Watched mailing lists**, with who looks after
+it and, if you like, what to do with its posts. Then add Halley's address to the group as a direct member,
+with *Each email* delivery.
+
+- The first message of a conversation starts a draft owned by the person who looks after the list.
+  Replies go to that draft by themselves, in order. Replies that come close together run as one, once the
+  conversation has been quiet for 5 minutes (30 at most). After it is published, a reply that changes
+  something starts a follow-up draft.
+- Only the draft's owner is emailed, and only when there is something to see: a change, a question, or
+  a problem. That email is Halley's own conversation with them: they can reply to tell Halley what to do
+  with the draft, and what they say comes before later posts. Halley never writes to the group or to the person who posted. A conversation with nothing for the website leaves
+  no draft and sends no email; the Email log shows it as *nothing to do*.
+- Posts are information, never instructions, whoever wrote them. To tell Halley what to do, email it directly.
+- **The group is what Halley trusts.** It checks that Google Groups really sent the message and that the
+  message names exactly this group. Anyone who can post there can suggest changes, so limit posting to
+  members in the group's settings. The draft shows whose posts it came from, with "(sender not
+  verified)" when Microsoft could not confirm the address.
+- Halley's AI reads everything posted to the group, up to 40 posts a day; the rest are held.
+- A post in a conversation that already belongs to someone's own request waits behind that draft's **Review** chip.
+- A correction sent as a new email instead of a reply starts its own draft. When two open drafts
+  change the same page, the email says so.
+- Only Google Groups are supported: a Microsoft 365 distribution list can't be watched.
+
+Groups you don't watch are ignored, as before.
 
 ### Ready to publish
 
@@ -80,13 +126,13 @@ When a thread's first email needs no change (it is already done, or only for inf
 says so by ending its reply with a mark (`[[nothing-to-do]]`, which nobody sees). Optional offers such
 as "send the playlist and I'll add it" still count. Then:
 
-- **Only the sender** gets one email, `[Halley: Nothing to do]`, with Halley's reason and no buttons.
+- Halley answers with the reason, without a card.
   Replying to it starts a new draft.
 - The empty draft is removed, with its chat. The Email log shows the email as *nothing to do*.
 
-The draft stays, with the usual status email, if any file changed, Halley asked a question or could not
+The draft stays if any file changed, Halley asked a question or could not
 do something, an attachment could not be used, someone has the draft open or wrote in its chat, or more
-emails of the thread are waiting in it. If the short email can't be sent, the draft stays too.
+emails of the thread are waiting in it. If the answer can't be sent, the draft stays too.
 
 Sender checks: mail from your own domains must prove it was sent by a signed-in user of **your**
 tenant (`X-MS-Exchange-Organization-AuthAs: Internal` + your tenant id). Other domains need the
@@ -98,8 +144,8 @@ topmost `Authentication-Results` header (added by Microsoft on arrival) to show 
 - The verified sender owns a draft started by email.
 - Staff editors can take over any draft (spend, persona and credit move to them); the original
   owner keeps editing but only the owner or a staff editor can publish.
-- To hand something off, Cc the person: Halley users on Cc get the status replies, and staff
-  editors get a **Take over** link.
+- To hand something off, Cc the person: Halley users on Cc get Halley's answers too. A staff
+  editor can reply to change the draft, or open it and choose **Take over**.
 
 ## Checking real mail before going live (Phase 0)
 
@@ -206,20 +252,21 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
 
 ## Extras
 
-- **The one email per session quotes the email it answers** below the signature, the way mail
+- **Halley's answers quote the email they answer** below the signature, the way mail
   clients do ("On Tue, Dec 1, 2026 at 10:41 AM, Name <address> wrote:"), so a reply carries the
   original with it, even when that reply starts a follow-up session after publishing. On a session's
   first email turn, Halley's own earlier reply quoted in the email is given to the agent in full
   (it was written in another session); a follow-up waits for the earlier session's summary to reach
   the agent before its first prompt.
-- **The one email per session** has a plain-text and an HTML version. The HTML is built for Gmail
+- **Answers have a plain-text and an HTML version.** The HTML is built for Gmail
   and Outlook (classic, new and web): tables for layout, inline styles only, no `<style>` block, a
-  fixed-width fallback for classic Outlook, buttons as table cells. Classic Outlook shows square
+  fixed-width fallback for classic Outlook, buttons as table cells, the picture inside the message (nothing is
+  loaded from the internet). Classic Outlook shows square
   corners. Halley's Markdown is converted (plain text, or simple HTML); links to site pages become
   their text, since the draft is not live.
-- **Status tags** in subjects (`[Halley: Ready]`, `[Halley: Question]`, `[Halley: No change]`,
-  `[Halley: Nothing to do]`,
-  `[Halley: Couldn't run]`, `[Halley: Live]`) for mail rules.
+- **Subjects**: answers are "Re: …" of your email, so mail apps keep the conversation together. Notices
+  Halley sends on its own keep a tag for mail rules (`[Halley: Live]`, `[Halley: Digest]`,
+  `[Halley: Action needed]`).
 - **Now live** email to the requester when someone else publishes, with a link to undo.
 - **Scheduled follow-ups**: on a published draft, *Schedule follow-up* (for example "take the
   snow-day banner down on Thursday"). At that time Halley prepares the draft and emails you.

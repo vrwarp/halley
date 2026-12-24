@@ -1,22 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { markdownToPlain, quoteDate, quotePlain, statusEmail } from '../src/email/mailer.js';
+import { markdownToPlain, quoteDate, quotePlain, replyEmail } from '../src/email/mailer.js';
 import { parseAttribution } from '../src/email/thread-format.js';
 
-describe('the one status email per session', () => {
-  it('leads with what happened and the link, then what Halley said in plain text, then where to reply', () => {
-    const { subject, body } = statusEmail({
-      outcome: { status: 'question', summary: 'I added a **new** [Pastor\'s Corner](/pastors-corner) page.\n\n- **Menus:** unlisted or in the menu?' },
-      title: 'Weekly Updates',
-      link: 'https://halley.church.org/?session=s1',
-      skipped: [],
-    });
-    expect(subject).toBe('[Halley: Question] Weekly Updates');
-    const lines = body.split('\n');
-    expect(lines[0]).toBe('Halley has a question before going further. Answer it in Halley.');
-    expect(lines[2]).toBe('Open in Halley: https://halley.church.org/?session=s1');
-    expect(body).toContain("What Halley said:\n\nI added a new Pastor's Corner page.\n\n- Menus: unlisted or in the menu?");
-    expect(body).toContain('Halley does not read replies to this email');
-    expect(body).not.toMatch(/\*\*|\]\(/);
+describe("Halley's answer", () => {
+  const card = { kind: 'draft' as const, title: 'Picnic <script>', detail: 'Changes: Events page', link: 'https://halley.church.org/?session=s1&publish=1' };
+
+  it('reads like a normal reply: the words, then the card, then small print', () => {
+    const { text } = replyEmail({ words: "I added a **new** [Pastor's Corner](/pastors-corner) page.", card, notes: ['Also open: x'] });
+    expect(text).toBe(
+      "I added a new Pastor's Corner page.\n\nPicnic <script> · Not live yet\nChanges: Events page\nReview and publish: https://halley.church.org/?session=s1&publish=1\n\nAlso open: x\n\n---\nReply to this email to keep going. Nothing goes on the website until someone publishes it in Halley.",
+    );
+    expect(replyEmail({ words: 'Hi', card: { ...card, canPublish: false } }).text).toContain('Open in Halley: ');
+    expect(replyEmail({ words: 'Hi', card: { ...card, kind: 'live' } }).text).toContain('Live on the website');
+    expect(replyEmail({ words: 'Yes, at 10.' }).text).not.toContain('http');
   });
 
   it('markdownToPlain keeps full links, drops site-relative ones and formatting marks', () => {
@@ -27,22 +23,18 @@ describe('the one status email per session', () => {
   });
 
   it('HTML version is email-client safe: tables, inline styles, no <style>, Outlook width fallback, escaped content', () => {
-    const { html } = statusEmail({
-      outcome: { status: 'ready', summary: 'Added <b>x</b> & **bold** [link](https://x.org/?a=1&b=2)' },
-      title: 'Picnic <script>',
-      link: 'https://halley.church.org/?session=s1',
-      skipped: [],
-      takeOverLink: 'https://halley.church.org/?session=s1&takeover=1',
-      request: { from: 'Linda', text: 'Please add <the picnic>' },
+    const { html, images } = replyEmail({
+      words: 'Added <b>x</b> & **bold** [link](https://x.org/?a=1&b=2)',
+      card: { ...card, picture: { contentId: 'p@halley', contentType: 'image/jpeg', data: Buffer.from('x') } },
     });
     expect(html).not.toMatch(/<style|<script|class=/i);
     expect(html).toContain('<!--[if mso]><table role="presentation" width="640"');
     expect(html).not.toMatch(/<div[^>]*width:/); // Gmail ignores div sizes
     expect(html).toContain('Picnic &lt;script&gt;');
-    expect(html).toContain('Please add &lt;the picnic&gt;');
     expect(html).toContain('Added &lt;b&gt;x&lt;/b&gt; &amp; <strong>bold</strong> <a href="https://x.org/?a=1&amp;b=2"');
-    expect(html).toContain('>Open in Halley</a>');
-    expect(html).toContain('>Take over</a>');
+    expect(html).toContain('>Review and publish</a>');
+    expect(html).toContain('src="cid:p@halley"');
+    expect(images).toHaveLength(1);
   });
 
   it('quotes the answered email Gmail-style; the attribution parses back to sender and time', () => {

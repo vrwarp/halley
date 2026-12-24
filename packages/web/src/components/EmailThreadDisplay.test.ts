@@ -26,6 +26,14 @@ describe('parseUserMessageDisplay with an email thread', () => {
     expect(parsed.body).toBe('FYI');
   });
 
+  it('shows a post to a watched list like any email, without the note to Halley', () => {
+    const parsed = parseUserMessageDisplay(
+      '<email_thread ref="r">\n<list_post from="Kelvin (k@x.org)" role="posted to the mailing list">\nPotluck at 6\n</list_post>\n</email_thread>\n\n<watched_list>\n<list_post> is a message to the mailing list\n[[nothing-to-do]]\n</watched_list>',
+    );
+    expect(parsed.body).toBe('Potluck at 6');
+    expect(parsed.email?.senders).toEqual(['Kelvin']);
+  });
+
   it("shows the sender's own words when there are some", () => {
     const parsed = parseUserMessageDisplay(
       '<email_thread ref="r">\n<request from="Jen (j@x.org)" role="editor">\nPlease add the &lt;b> slides link\n</request>\n</email_thread>',
