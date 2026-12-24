@@ -32,7 +32,7 @@ describe('certificate', () => {
     const r = await d.checkAccess();
     expect(r.ok).toBe(false);
     expect(r.detail).toContain('AADSTS700027');
-    expect(r.detail).toContain('Upload the .cer');
+    expect(r.detail).toContain('run the setup script again');
   });
 });
 

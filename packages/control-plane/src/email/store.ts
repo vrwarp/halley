@@ -309,6 +309,14 @@ export class EmailStore {
     return row.n;
   }
 
+  /** When the newest post of each mailing list arrived. */
+  lastListPosts(): Record<string, string> {
+    const rows = this.db
+      .prepared('SELECT list_address, MAX(received_at) AS at FROM inbound_emails WHERE list_address IS NOT NULL GROUP BY list_address')
+      .all() as Array<{ list_address: string; at: string }>;
+    return Object.fromEntries(rows.map((r) => [r.list_address, r.at]));
+  }
+
   setThreadMuted(rootSessionId: string, muted: boolean): void {
     this.touchThread(rootSessionId);
     this.db.prepared('UPDATE email_threads SET muted = ? WHERE root_session_id = ?').run(muted ? 1 : 0, rootSessionId);

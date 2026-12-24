@@ -63,7 +63,7 @@ describe('Graph diagnostics', () => {
     const access = await driver.checkAccess();
     expect(access.ok).toBe(false);
     expect(access.detail).toContain('AADSTS700027');
-    expect(access.detail).toContain('the certificate is not uploaded');
+    expect(access.detail).toContain('the certificate is not on the app');
     expect(access.detail).toContain('request-id trace-1');
     expect(access.detail).toContain('client-request-id corr-1');
     expect(calls[0]).toMatchObject({ status: 401, requestId: 'trace-1', clientRequestId: 'corr-1', errorCodes: [700027], error: 'AADSTS700027' });
@@ -83,6 +83,18 @@ describe('Graph diagnostics', () => {
 });
 
 describe('email diagnostics log and bundle', () => {
+  it('does not list the refusal it wants from the canary mailbox as a problem', async () => {
+    const { cp } = await setup();
+    cp.email.updateSettings({ canaryMailbox: 'office@church.org' });
+    const f = fakeFetch(() => Response.json({ error: { code: 'ErrorAccessDenied', message: 'no' } }, { status: 403 }));
+    const email = cp.email as unknown as { injectedDriver: unknown; onGraphCall: (e: DriverCallEvent) => void };
+    const driver = new GraphMailDriver(creds, { fetch: f.fetchImpl, clock: realClock, ...bases, onCall: email.onGraphCall });
+    expect((await driver.checkCanary('office@church.org')).ok).toBe(true);
+    expect(cp.email.listEvents({ kinds: ['graph'] })).toEqual([]);
+    await driver.checkAccess(); // the same refusal on Halley's own mailbox is one
+    expect(cp.email.listEvents({ kinds: ['graph'] }).map((e) => e.level)).toEqual(['error']);
+  });
+
   it('records poll failures and recovery, subscription failures, rejected notifications, and builds a bundle without secrets', async () => {
     const { cp, users } = await setup();
     let fail = true;

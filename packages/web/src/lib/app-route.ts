@@ -4,6 +4,7 @@
  *   /                          dashboard (drafts tab)
  *   /?tab=history              dashboard, published-history tab
  *   /?view=admin[&section=NAME] admin, one tab of it (/?view=optimize: the site readiness advisor)
+ *   /?view=admin&section=email[&part=NAME] the email tab, one part of it (`EmailPart`)
  *   /?session=ID[&page=/about] editor, with the preview page
  *   /?view=help[&case=ID]      My help: the person's help cases (the list, or one case)
  *   /?view=help-admin          everyone's help cases, for editors and admins
@@ -12,6 +13,9 @@ export type DashboardTab = 'drafts' | 'chats' | 'history';
 
 export const ADMIN_SECTIONS = ['overview', 'people', 'budget', 'sessions', 'email', 'help', 'site'] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
+
+const EMAIL_PARTS = ['mail', 'settings', 'connection', 'setup', 'renew'] as const;
+export type EmailPart = (typeof EMAIL_PARTS)[number];
 
 export interface AppRoute {
   screen: 'dashboard' | 'admin' | 'editor' | 'help' | 'help-admin';
@@ -22,6 +26,8 @@ export interface AppRoute {
   focusOptimize: boolean;
   /** `/?view=admin&section=NAME`: the open tab of admin (`/?view=optimize` is `site`). */
   adminSection: AdminSection;
+  /** The part of admin's email tab; null opens the one that fits (the mail, or the setup). */
+  emailPart: EmailPart | null;
   /** `/?view=help&case=ID`: the help case that is open. */
   caseId: string | null;
 }
@@ -54,6 +60,7 @@ export function parseAppRoute(href: string): AppRoute {
         : view === 'admin' && (ADMIN_SECTIONS as readonly string[]).includes(rawSection)
           ? (rawSection as AdminSection)
           : 'overview',
+    emailPart: EMAIL_PARTS.find((p) => p === params.get('part')) ?? null,
     caseId: view === 'help' ? params.get('case') || null : null,
   };
 }
@@ -66,8 +73,9 @@ export function dashboardUrl(tab: DashboardTab = 'drafts'): string {
   return '/';
 }
 
-export function adminUrl(focusOptimize = false, section?: AdminSection): string {
+export function adminUrl(focusOptimize = false, section?: AdminSection, emailPart?: EmailPart | null): string {
   if (focusOptimize) return '/?view=optimize';
+  if (section === 'email' && emailPart) return `/?view=admin&section=email&part=${emailPart}`;
   return section && section !== 'overview' ? `/?view=admin&section=${section}` : '/?view=admin';
 }
 
@@ -118,7 +126,7 @@ export function appRouteTemplate(route: AppRoute): string {
     case 'editor':
       return route.page && route.page !== '/' ? '/?session=:x&page=:x' : '/?session=:x';
     case 'admin':
-      return adminUrl(route.focusOptimize, route.adminSection);
+      return adminUrl(route.focusOptimize, route.adminSection, route.emailPart);
     case 'help':
       return route.caseId ? '/?view=help&case=:x' : '/?view=help';
     case 'help-admin':

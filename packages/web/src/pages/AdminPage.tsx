@@ -1,23 +1,28 @@
 import type { AllowlistEntryDto, EditorSessionDto, UserDto } from '@halley/shared';
 import { ArrowLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api.js';
 import { AdminModelsPanel } from '../components/AdminModelsPanel.js';
 import { AdminSessionsPanel } from '../components/AdminSessionsPanel.js';
-import { EmailAdminPanel } from '../components/EmailAdminPanel.js';
 import { OptimizeAstroPanel } from '../components/OptimizeAstroPanel.js';
+import { EmailAdminTab } from '../email/EmailAdminTab.js';
+import { emailOverview, MonthlyBudget, useEmailSummary } from '../email/EmailSummary.js';
 import { helpApi } from '../help/api.js';
 import { HelpBoard } from '../help/pages/HelpBoard.js';
 import { AdminHelpPanel } from '../help/pages/HelpPages.js';
-import type { AdminSection } from '../lib/app-route.js';
+import type { AdminSection, EmailPart } from '../lib/app-route.js';
 
 interface Props {
   onBack: () => void;
-  onOpenSession: (id: string) => void;
+  onOpenSession: (id: string, opts?: { openEmailReview?: boolean }) => void;
+  user: UserDto;
   focusOptimize?: boolean;
   /** The open tab, from the address. Without `onSection` the page keeps the open tab itself. */
   section?: AdminSection;
   onSection?: (section: AdminSection) => void;
+  /** The open part of the email tab, from the address. */
+  emailPart?: EmailPart | null;
+  onEmailPart?: (part: EmailPart) => void;
   onOpenHelpCase?: (id: string) => void;
 }
 
@@ -34,7 +39,7 @@ export const ADMIN_TABS: Array<{ id: AdminSection; label: string; about: string 
     about: "The daily AI allowance, today's spend, and which AI models Halley uses.",
   },
   { id: 'sessions', label: 'Sessions', about: "Everyone's drafts and chats: open them, put them to sleep or delete them." },
-  { id: 'email', label: 'Email requests', about: 'Let people start drafts by email: setup, held mail and the mail log.' },
+  { id: 'email', label: 'Email requests', about: 'Requests that staff send by email: the mail, its settings and the Microsoft 365 connection.' },
   { id: 'help', label: 'Help', about: "The Help board with every help report, and Help's own settings." },
   {
     id: 'site',
@@ -43,7 +48,7 @@ export const ADMIN_TABS: Array<{ id: AdminSection; label: string; about: string 
   },
 ];
 
-function OverviewCard({ id, stats, onOpen }: { id: AdminSection; stats: ReactNode[]; onOpen: (id: AdminSection) => void }) {
+function OverviewCard({ id, stats, alert, onOpen }: { id: AdminSection; stats: ReactNode[]; alert?: string; onOpen: (id: AdminSection) => void }) {
   const tab = ADMIN_TABS.find((t) => t.id === id)!;
   return (
     <button
@@ -63,6 +68,7 @@ function OverviewCard({ id, stats, onOpen }: { id: AdminSection; stats: ReactNod
             {stat}
           </span>
         ))}
+        {alert && <span className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">{alert}</span>}
       </span>
     </button>
   );
@@ -70,7 +76,7 @@ function OverviewCard({ id, stats, onOpen }: { id: AdminSection; stats: ReactNod
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSection, onOpenHelpCase }: Props) {
+export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section, onSection, emailPart, onEmailPart, onOpenHelpCase }: Props) {
   const [ownSection, setOwnSection] = useState<AdminSection>(section ?? (focusOptimize ? 'site' : 'overview'));
   const active = onSection ? (section ?? 'overview') : ownSection;
   const openSection = onSection ?? setOwnSection;
@@ -81,10 +87,11 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
     setVisited((prev) => (prev.has(active) ? prev : new Set(prev).add(active)));
   }, [active]);
   // Figures only the overview shows
-  const [emailMode, setEmailMode] = useState<'off' | 'dry_run' | 'on' | null>(null);
-  const [emailWarnings, setEmailWarnings] = useState(0);
   const [readinessScore, setReadinessScore] = useState<number | null | undefined>(undefined);
   const [helpCounts, setHelpCounts] = useState<{ reports: number; waiting: number } | null>(null);
+  const email = useEmailSummary(active === 'overview' || active === 'budget');
+  const emailCard = emailOverview(email.summary);
+  const openEmail = (part?: EmailPart) => (part && onEmailPart ? onEmailPart(part) : openSection('email'));
   const [allowlist, setAllowlist] = useState<AllowlistEntryDto[]>([]);
   const [capInput, setCapInput] = useState('10');
   const [todaySpend, setTodaySpend] = useState<
@@ -128,13 +135,6 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
     if (active !== 'overview') return;
     // Read again on each return to the overview (a panel may have changed them). A card simply
     // shows less when its figure cannot be read.
-    api.emailStatus().then(
-      (st) => {
-        setEmailMode(st.mode);
-        setEmailWarnings(st.warnings.length);
-      },
-      () => {},
-    );
     api.adminOptimizeLatest().then(
       (r) => setReadinessScore(r.report ? r.report.score : null),
       () => {},
@@ -159,6 +159,19 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
       }
     };
     tick();
+  };
+
+  /** From the email settings: the people tab, at the access levels below the allowlist. */
+  const teamRef = useRef<HTMLElement>(null);
+  const toTeam = useRef(false);
+  useEffect(() => {
+    if (active !== 'people' || !toTeam.current) return;
+    toTeam.current = false;
+    teamRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [active]);
+  const openTeamAccess = () => {
+    toTeam.current = true;
+    openSection('people');
   };
 
   const panel = (id: AdminSection, children: ReactNode) =>
@@ -265,11 +278,9 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
             />
             <OverviewCard
               id="email"
-              onOpen={openSection}
-              stats={[
-                emailMode && (emailMode === 'on' ? 'On' : emailMode === 'dry_run' ? 'Dry run' : 'Off'),
-                emailWarnings > 0 && plural(emailWarnings, 'warning'),
-              ]}
+              onOpen={() => openEmail(emailCard.part)}
+              stats={emailCard.stats}
+              alert={emailCard.alert}
             />
             <OverviewCard
               id="help"
@@ -388,7 +399,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
         </section>
 
         {/* Team Access Levels */}
-        <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
+        <section ref={teamRef} className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
           <h2 className="text-base font-semibold text-stone-900">Team Access Levels</h2>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
             <strong>Contributors</strong> can only see their own drafts and submit proposals for review.{' '}
@@ -538,6 +549,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
               ))}
             </p>
           )}
+          <MonthlyBudget summary={email.summary} error={email.error} onSaved={email.reload} />
         </section>
 
         <AdminModelsPanel />
@@ -576,7 +588,7 @@ export function AdminPage({ onBack, onOpenSession, focusOptimize, section, onSec
 
         {panel(
           'email',
-          <EmailAdminPanel users={users} onOpenSession={onOpenSession} onUsersChanged={() => void load()} />,
+          <EmailAdminTab part={active === 'email' ? (emailPart ?? null) : null} active={active === 'email'} user={user} onOpen={(part) => onEmailPart?.(part)} onOpenSession={onOpenSession} onOpenTeamAccess={openTeamAccess} />,
         )}
 
         {panel(

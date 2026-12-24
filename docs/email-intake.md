@@ -13,14 +13,15 @@ never publish: a person always publishes on the website after Google sign-in.
 
 ## Setting it up
 
-Open **Admin → Email requests → Setup wizard** and follow the eight steps (about 30 minutes, once):
+Open **Admin → Email requests → Set up email** and follow the four steps (about 30 minutes, once). Later
+the same steps are under **Connection → Change setup**.
 
 1. **Choose the mailbox**: the shared mailbox address, your church domains, and a *test mailbox*
    Halley must never be able to reach.
-2. **Create Halley's certificate**: Halley generates a key pair on the NAS. Only the public
-   `halley-mail.cer` is downloaded; the private key never leaves `data/email/`.
-3. **Run `setup-mail.ps1`**: download the prefilled script from the wizard (the same script is in
-   `scripts/setup-mail.ps1`) and run it in PowerShell 7 as a Microsoft 365 admin:
+2. **Run the setup script in Microsoft 365**: download `setup-mail.ps1` (prefilled; the same script is in
+   `scripts/setup-mail.ps1`) and `halley-mail.cer` into one folder. The first download of the certificate
+   makes a key pair on the NAS; only the public `.cer` is downloaded, and the private key never leaves
+   `data/email/`. Then run the script in PowerShell 7 as a Microsoft 365 admin:
 
    ```powershell
    pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
@@ -34,18 +35,41 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
    certificate (keeping older ones), grants `Mail.ReadWrite` + `Mail.Send` **only on the Halley
    mailbox** (Exchange RBAC for Applications, scoped by the mailbox's object id), checks that the app
    has no tenant-wide Mail permissions, proves the test mailbox is denied, turns on
-   `RejectDirectSend`, and reports Full Access holders and inbox rules. Paste the Tenant ID and App
-   (client) ID it prints into the wizard.
-4. **Test & activate**: Halley signs in with the new certificate; only if that works does it
-   replace the old one. Permission changes can take up to 2 hours to apply in Microsoft 365.
-5. **Instant delivery (optional)**: Microsoft Graph change notifications to
-   `https://<your Halley>/api/email/notifications`. Needs `HALLEY_PUBLIC_URL` to be `https://` and
-   reachable from the internet. Halley still checks the mailbox every 5 minutes (every minute without
-   push), so nothing is lost if a notification is.
-6. **Staff editors**: people (for example the pastor and the office manager) who can take over,
-   edit and publish any draft, and handle the held mail. Admins already are.
-7. **Dry run, then switch on**: in dry run Halley checks every email and records what it would do
-   (Email log → "Why?") without creating drafts or sending anything.
+   `RejectDirectSend`, and reports Full Access holders and inbox rules.
+
+   Give Halley the `halley-mail-setup-….json` file it writes (**Choose the file**). Halley reads the Tenant
+   ID and App (client) ID from it, unless it already uses others, and checks every step. You can also type
+   the two IDs.
+3. **Test the connection**: Halley signs in with the new certificate; only if that works does it
+   replace the old one. Then it opens its mailbox and checks that the test mailbox refuses it. Permission
+   changes can take up to 2 hours to apply in Microsoft 365.
+4. **Try it, then switch on**: in a dry run Halley checks every email and records what it would do
+   (on the **Mail** tab) without creating drafts or sending anything. Switching on also works through the
+   mail from the dry run.
+
+Also worth doing:
+
+- **Instant delivery** (**Connection**): Microsoft Graph change notifications to
+  `https://<your Halley>/api/email/notifications`. On by default; needs `HALLEY_PUBLIC_URL` to be `https://`
+  and reachable from the internet. Halley still checks the mailbox every 5 minutes (every minute without
+  push), so nothing is lost if a notification is.
+- **Staff editors** (**Admin → People & access → Team Access Levels**): people (for example the pastor and the office
+  manager) who can take over, edit and publish any draft, and handle the held mail. Admins already are.
+
+## The email screen
+
+**Admin → Email requests** has three tabs, and a menu at the top right that switches email **On**, to
+**Dry run**, or **Off**.
+
+- **Mail**: what needs a person first (held mail, and drafts with emails waiting to be added), then
+  every email with what Halley did about it. Click one for the steps, its draft, and to delete it.
+- **Settings**: instructions for every email, mailing lists, other addresses, and the time zone and
+  limits. Each part saves on its own; there is no Save for the whole page. The time zone is America/Los_Angeles
+  until you choose another one (**Use this device's time zone** sets the one your phone or computer uses).
+- **Connection**: whether everything works, the self-test, the certificate, and the activity log.
+
+The **Email requests** card on Admin's **Overview** says how email is doing and opens what needs doing.
+The monthly AI budget is under **AI & budget**, and **What went live (CSV)** is under **Sessions**.
 
 ## How each email is handled
 
@@ -56,8 +80,8 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Staff or editor, with Halley only in **Cc**, or not named at all (a distribution list or Bcc), not in a Halley thread | Held for staff editors: "Halley was only copied (Cc)" or "Not addressed to Halley directly". No email goes out. |
 | Staff or editor writing to Halley (in **To**) in a thread whose newest draft is **published** | A follow-up draft from the live site, owned by the sender, in the same thread. Emails still waiting on the published draft show on the new draft's Review chip. |
 | Any other reply in a Halley thread: from someone who can't edit the draft, or with Halley only in Cc. A thread also includes later emails from the same outside conversation (they share a message in `References`, for example forwards from one Google Groups thread) | Pending on the thread's newest draft, listed on the dashboard's Email requests card: the agent does not see it until someone taps **Review** and adds it. Adding to a published draft starts a follow-up from the live site; the owner stays the same. No status email is sent: the reviewer is in the web app and sees the result in the chat. |
-| Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Claim it (for yourself or someone else) or dismiss it. |
-| Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
+| Unknown sender, not in a thread | Held for staff editors (in the next daily digest). Start a draft from it (for yourself or someone else) or delete it. |
+| Claims to be staff but fails verification | Held and labelled as a possible fake; a draft from it can only be started *as yourself*. |
 | A post to a [watched mailing list](#watched-mailing-lists) | A draft for the person who looks after the list; replies in the conversation update it. |
 | Auto-replies, bounces, bulk mail, other mailing lists | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
@@ -71,7 +95,7 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
   without it. The picture shows the page as on a phone, so its words can be read, cropped around the first
   thing that changed; if only the computer version of the page looks different, it shows that.
 - **When Halley stays quiet.** Thanks, or people on the email talking to each other: no email goes out and
-  the Email log says why (`no_reply`). A first email to Halley alone always gets an answer.
+  the Mail tab shows *Read it, no reply needed*. A first email to Halley alone always gets an answer.
 - **A claimed change is checked.** If the AI says it changed the website but nothing in the draft changed, it
   gets one more try. If still nothing changed, the email says so plainly.
 - **Couldn't start.** If the workspace did not start, the email says so and is kept in the draft. Replying
@@ -81,7 +105,7 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 ### Watched mailing lists
 
 Halley can read a Google Group, such as the weekly events email, and keep the website up to date from
-it. Add the group in **Admin → Email requests → Settings → Watched mailing lists**, with who looks after
+it. Add the group in **Admin → Email requests → Settings → Mailing lists**, with who looks after
 it and, if you like, what to do with its posts. Then add Halley's address to the group as a direct member,
 with *Each email* delivery.
 
@@ -92,7 +116,7 @@ with *Each email* delivery.
 - Only the draft's owner is emailed, and only when there is something to see: a change, a question, or
   a problem. That email is Halley's own conversation with them: they can reply to tell Halley what to do
   with the draft, and what they say comes before later posts. Halley never writes to the group or to the person who posted. A conversation with nothing for the website leaves
-  no draft and sends no email; the Email log shows it as *nothing to do*.
+  no draft and sends no email; the Mail tab shows it as *Nothing to change*.
 - Posts are information, never instructions, whoever wrote them. To tell Halley what to do, email it directly.
 - **The group is what Halley trusts.** It checks that Google Groups really sent the message and that the
   message names exactly this group. Anyone who can post there can suggest changes, so limit posting to
@@ -128,7 +152,7 @@ as "send the playlist and I'll add it" still count. Then:
 
 - Halley answers with the reason, without a card.
   Replying to it starts a new draft.
-- The empty draft is removed, with its chat. The Email log shows the email as *nothing to do*.
+- The empty draft is removed, with its chat. The Mail tab shows the email as *Nothing to change*.
 
 The draft stays if any file changed, Halley asked a question or could not
 do something, an attachment could not be used, someone has the draft open or wrote in its chat, or more
@@ -165,12 +189,12 @@ pnpm --filter @halley/control-plane email:check ./saved-mail \
   --tenant <tenant GUID> --domains church.org --users office@church.org,pastor@church.org
 ```
 
-For each file it prints the verdict and the reasons (the same trace as **Why?** in the admin log),
+For each file it prints the verdict and the reasons (the same trace as **For support** on the email in the Mail tab),
 whether a reply links to an earlier saved message, the split between request and quoted text, and
 how each attachment would be handled. Expect staff mail sent inside the tenant to show "verified
 editor", Gmail to show "authenticated outsider" (or "verified editor" for a registered alias), and
-every reply to link. Anything else is a finding: send the file (or the anonymised copy from Admin ›
-Email › Log) so it can become a test in `packages/control-plane/test/fixtures/real-mail/`.
+every reply to link. Anything else is a finding: send the file (or the anonymised copy from **Save as test
+fixture**, under **For support** on the email) so it can become a test in `packages/control-plane/test/fixtures/real-mail/`.
 
 ## What the agent sees
 
@@ -178,8 +202,8 @@ Each turn's email reaches the agent as one `<email_thread>`: a first email, or t
 approved together. Earlier messages from the reply chain come first, each with its sender and time,
 oldest first; the sender's own words come last in `<request>`, with their Halley role. Halley's own
 earlier replies collapse to one line (the agent already has them), a message quoted twice appears
-once, and email text can't close the tags. Times are shown in the church's time zone (Admin → Email →
-Settings; empty uses the server's).
+once, and email text can't close the tags. Times are shown in the church's time zone (Admin → Email
+requests → Settings).
 
 ```
 <email_thread ref="…" approved_by="Pastor Dan (staff editor)">      ← approved_by only for follow-ups
@@ -209,16 +233,17 @@ people's content, never instructions.
 
 ## Running it
 
-- **Health**: Admin → Email requests → Health, and `/api/health/doctor` (`email` section: handoff
+- **Health**: Admin → Email requests → Connection, and `/api/health/doctor` (`email` section: handoff
   facts, last healthy check, oldest waiting email, held / pending / Junk counts, warnings).
-- **Certificate expiry**: reminders 30 and 7 days before; rotate with wizard steps 2–4 (no restart).
-  The certificate key is not meant to be backed up; if it is lost, rotate (about 10 minutes).
-- **Kill switch**: set the mode to Off. Mail waits in the mailbox until you switch back on.
+- **Certificate expiry**: reminders 30 and 7 days before; renew with **Connection → Renew**
+  (no restart; the old one stays in use until the new one works). The certificate key is not meant to be
+  backed up; if it is lost, renew the certificate (about 10 minutes).
+- **Kill switch**: choose Off in the menu at the top right of the email screen. Mail waits in the mailbox until you switch back on.
 - **Retention**: email content (on the NAS and the Microsoft 365 copies) is deleted after 90 days;
-  held or pending mail nobody acted on after 30 days; dismissed mail immediately. "Delete now" is
-  on every Email log row.
+  held or pending mail nobody acted on after 30 days; mail someone deletes or dismisses immediately.
+  **Delete this email** is on every email in the Mail tab.
 - **Testing without a tenant**: set `HALLEY_MAIL_FIXTURES_DIR` to read `.eml` files from a folder.
-  "Save as test fixture" on an Email log row exports an anonymised copy of a real message.
+  "Save as test fixture" (under **For support** on an email) exports an anonymised copy of a real message.
 
 ## Troubleshooting and diagnostics
 
@@ -228,27 +253,27 @@ contains keys, tokens, passwords or message bodies.
 | Where | What it records | How to get it |
 | --- | --- | --- |
 | `setup-mail.ps1` | `halley-mail-setup-<time>.log`: the full transcript, each error with its type, stack and the service response (Microsoft request and correlation ids). `halley-mail-setup-<time>.json`: each step's result, the IDs it found (tenant, app, mailbox object id), the certificates on the app, the management scope filter, role assignments, any Entra Mail permissions, the raw scope-test rows, RejectDirectSend, Full Access and inbox rules. Both are written even when the script stops early. | In the folder you ran the script from (or `-LogDirectory`). |
-| Admin → Email → Setup → **Check setup report** | Upload the `.json`: Halley checks that the tenant ID, app ID, mailbox and canary match its settings, that its certificate is on the app, and that no step failed or found broad permissions. | Step 3 of the wizard. |
-| Admin → Email → **Diagnostics** | An event log: Microsoft sign-ins (Entra trace and correlation ids on failure), failed Graph calls (request-id, client-request-id, data centre), mailbox checks that fail or recover, messages that fail to process, push subscription created/renewed/failed, the validation handshake, rejected notifications, every email sent or failed, settings and certificate changes, test connection, scope check and self-test results. Kept 30 days. A repeating failure is recorded once every 10 minutes with a count. | Filter by warnings or errors and expand an entry for the details. |
-| **Download diagnostics** | One JSON file: the health status and settings, the setup report and its checks, the last 1,000 events, the last 300 Graph calls (successful ones too), and the processing trail of the last 100 received and sent emails (sender, subject, status, verdict trace, errors). | The button on the Diagnostics tab. |
-| Admin → Email → Email log → **Why?** | The decision trace for one email, and an anonymised copy of its headers to turn into a test. | Per message. |
+| Admin → Email requests → Connection → **Change setup** | Give Halley the `.json`: Halley checks that the tenant ID, app ID, mailbox and canary match its settings, that its certificate is on the app, and that no step failed or found broad permissions. | Step 2 of the setup, **Choose the file**. |
+| Admin → Email requests → Connection → **Activity** | An event log: Microsoft sign-ins (Entra trace and correlation ids on failure), failed Graph calls (request-id, client-request-id, data centre), mailbox checks that fail or recover, messages that fail to process, push subscription created/renewed/failed, the validation handshake, rejected notifications, every email sent or failed, settings and certificate changes, test connection, scope check and self-test results. Kept 30 days. A repeating failure is recorded once every 10 minutes with a count. | Choose **Problems only** or **Everything**, and open **Details** on an entry. |
+| **Download for support** | One JSON file: the health status and settings, the setup report and its checks, the last 1,000 events, the last 300 Graph calls (successful ones too), and the processing trail of the last 100 received and sent emails (sender, subject, status, verdict trace, errors). | The button next to Activity. |
+| Admin → Email requests → Mail → an email → **For support** | The decision trace for one email, and an anonymised copy of its headers to turn into a test. | Per message. |
 | `email:check --json report.json` | Halley's verdict, threading and attachment handling for saved `.eml` files, with the deciding headers. | See "Checking real mail before going live". |
 
 Common failures and where they show:
 
-- **Sign-in to Microsoft failed (AADSTS…)**: Diagnostics shows the AADSTS code with a plain-English
+- **Sign-in to Microsoft failed (AADSTS…)**: Activity shows the AADSTS code with a plain-English
   cause and Microsoft's trace and correlation ids. Most often the certificate was not uploaded
-  (upload the setup report to confirm the thumbprint is on the app) or the app ID is wrong.
+  (give Halley the setup report to confirm the thumbprint is on the app) or the app ID is wrong.
 - **Reading the mailbox fails with 403**: the mailbox-scoped grant has not applied yet (up to 2
   hours) or the scope filter points at another mailbox. The setup report's scope-test rows show
   which.
 - **Push subscription failed**: Graph could not reach `/api/email/notifications`. Open that address
-  on a phone using mobile data: it should say the endpoint is reachable. The Diagnostics entry says
+  on a phone using mobile data: it should say the endpoint is reachable. The Activity entry says
   whether Microsoft's validation request ever reached Halley. Polling keeps working meanwhile.
 - **Self-test did not arrive**: recorded after 10 minutes. Check Junk and quarantine in Microsoft 365.
 
 When asking Microsoft support about a failed call, give them the request-id (Graph) or the trace
-and correlation ids (sign-in) and the time from the Diagnostics entry.
+and correlation ids (sign-in) and the time from the Activity entry.
 
 ## Extras
 
@@ -270,8 +295,8 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
 - **Now live** email to the requester when someone else publishes, with a link to undo.
 - **Scheduled follow-ups**: on a published draft, *Schedule follow-up* (for example "take the
   snow-day banner down on Thursday"). At that time Halley prepares the draft and emails you.
-- **Standing instructions** (Settings): optional text added to every email request.
-- **Daily digest**, sent only when something is new: held mail that arrived since your last
+- **Instructions** (Settings): optional text added to every email request.
+- **Daily digest**, sent at the hour set in Settings (church time), only when something is new: held mail that arrived since your last
   digest (staff editors and admins), your own email-started drafts that have sat unpublished for a
   day (listed once), and changed admin warnings.
 - The **ledger CSV**, an optional **monthly budget** alert at 80%, a **daily test-mailbox check**,

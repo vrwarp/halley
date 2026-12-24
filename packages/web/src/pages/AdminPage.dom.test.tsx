@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { UserDto } from '@halley/shared';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminSection } from '../lib/app-route.js';
+import type { AdminSection, EmailPart } from '../lib/app-route.js';
 import { AdminPage } from './AdminPage.js';
 
 const original = globalThis.fetch;
@@ -45,14 +46,45 @@ const routes: Record<string, unknown> = {
   },
   '/api/help/board': { cases: [], outbox: [], repo: 'vrwarp/halley' },
   '/api/help/settings': { helpDailyCapUsd: 0.5, developerName: null, model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', helpCapMb: 2048 },
-  '/api/admin/email/status': { mode: 'dry_run', warnings: ['The certificate expires soon.'] },
+  '/api/admin/email/status': {
+    configured: true,
+    mode: 'dry_run',
+    heldCount: 1,
+    warnings: [],
+    issues: [{ kind: 'certificate', severity: 'problem', text: 'The certificate expires in 9 days.' }],
+    cert: { active: { thumbprint: 'A', notAfter: '2027-01-01T00:00:00Z', daysLeft: 9 }, pending: null },
+    settings: { mode: 'dry_run', mailbox: 'halley@church.example', internalDomains: ['church.example'], canaryMailbox: '', tenantId: 't', clientId: 'c', webhookEnabled: false, orgMonthlyBudgetUsd: 50, watchedLists: [], timeZone: 'America/Los_Angeles', digestHour: 6, maxSessionsPerUserPerDay: 15, standingInstructions: '' },
+    staffEditors: [{ id: 'sam', name: 'Sam Lee', email: 'sam@church.example', isAdmin: true }],
+    alertRecipients: [],
+    lastListPosts: {},
+    lastPollOkAt: null,
+    lastError: null,
+    webhook: { enabled: false, subscriptionId: null, expiresAt: null, lastNotificationAt: null, lastValidationAt: null, url: '', error: null },
+    canary: null,
+    selfTest: null,
+    selfTestSentAt: null,
+  },
+  '/api/email/waiting': { waiting: [{ sessionId: 's1', title: 'Picnic', count: 1 }] },
+  '/api/email/people': { users: [] },
+  '/api/admin/email/aliases': { aliases: [] },
+  '/api/admin/email/events': { events: [] },
   '/api/admin/optimize/latest': { report: null, defaultModelId: 'm', escalationModelId: 'm', aiCeilingUsd: 1 },
 };
 
 /** The page with the open tab kept the way the app keeps it: outside, from the address. */
-function Routed({ start = 'overview' as AdminSection }) {
-  const [section, setSection] = useState<AdminSection>(start);
-  return <AdminPage onBack={() => {}} onOpenSession={() => {}} section={section} onSection={setSection} />;
+function Routed({ start = 'overview' as AdminSection, part = null as EmailPart | null }) {
+  const [at, setAt] = useState<{ section: AdminSection; part: EmailPart | null }>({ section: start, part });
+  return (
+    <AdminPage
+      onBack={() => {}}
+      onOpenSession={() => {}}
+      user={user('sam', 'Sam Lee', { isAdmin: true }) as UserDto}
+      section={at.section}
+      onSection={(section) => setAt({ section, part: null })}
+      emailPart={at.part}
+      onEmailPart={(p) => setAt({ section: 'email', part: p })}
+    />
+  );
 }
 
 const selectedTab = () => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent;
@@ -75,7 +107,8 @@ describe('the admin page', () => {
     expect(within(overview).getByText('1 allowed email or domain')).toBeTruthy();
     expect(within(overview).getByText('$1.75 spent today')).toBeTruthy();
     expect(await within(overview).findByText('Dry run')).toBeTruthy();
-    expect(within(overview).getByText('1 warning')).toBeTruthy();
+    expect(within(overview).getByText('2 emails need you')).toBeTruthy();
+    expect(within(overview).getByText('Certificate expires in 9 days')).toBeTruthy();
     expect(within(overview).getByText('Not checked yet')).toBeTruthy();
     expect(within(overview).getByText('0 reports')).toBeTruthy();
     // Nothing of the other areas is on the page yet
@@ -97,6 +130,29 @@ describe('the admin page', () => {
     expect(within(screen.getByRole('tabpanel')).getByText('Daily AI Spend & Budget')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'People & access' }));
     expect((screen.getByPlaceholderText('editor@thecrossing.website') as HTMLInputElement).value).toBe('new@church.example');
+  });
+
+  it('opens email at what needs attention, and goes from its settings to the access levels', async () => {
+    const scrolled: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.querySelector('h2')?.textContent ?? '');
+    };
+    render(<Routed />);
+    await screen.findByText('Certificate expires in 9 days');
+    fireEvent.click(screen.getByTestId('admin-overview-email'));
+    expect(selectedTab()).toBe('Email requests');
+    const parts = await screen.findByRole('navigation', { name: 'Email sections' });
+    expect(within(parts).getByRole('button', { name: /Connection/ }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(parts).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this in Team Access Levels' }));
+    expect(selectedTab()).toBe('People & access');
+    expect(scrolled).toEqual(['Team Access Levels']);
+  });
+
+  it('has the monthly AI budget with the daily one', async () => {
+    render(<Routed start="budget" />);
+    const budget = screen.getByRole('tabpanel');
+    await waitFor(() => expect((within(budget).getByPlaceholderText('No limit') as HTMLInputElement).value).toBe('50'));
   });
 
   it('has the Help board and Help settings together on the Help tab', async () => {
