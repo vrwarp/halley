@@ -2,7 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Edit this page, Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: 1a6f605
+reviewed: de4a635
 sources:
   - packages/workspace-runner/src/fonts.ts
   - packages/workspace-runner/src/font-skill.ts
@@ -35,7 +35,7 @@ The preview works in one of two ways. In *Browse* it behaves like the real site:
 
 On a computer the button **Edit this page** is above the preview, just after the page name and **Reload preview** (tooltip **Edit page directly (E)**). Click it to turn Edit on. The button then reads **Done editing** and is filled amber (tooltip **Stop editing so links work again (Esc)**), and the preview gets an amber outline. Click **Done editing** to go back to Browse. In a narrow window the same button reads only *Edit* or *Done*. There is no separate **Browse** button on a computer.
 
-The preview always starts in Browse. On a computer, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). In Edit mode on a computer, hold Ctrl or Cmd while clicking a link to follow it.
+The preview always starts in Browse. On a computer, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). If the page list, the visibility choices or the **Change page URL** panel is open, Esc closes that first and Edit stays on. In Edit mode on a computer, hold Ctrl or Cmd while clicking a link to follow it.
 
 - **Phone**: the top bar has a two-button switch, **Browse** and **Edit**, only on drafts you can edit. **Edit** turns amber with a dot while it is on.
 - **Browse & Ask** conversations (computer): clicking **Edit this page** (tooltip **Start an edit to switch to Edit mode**) opens the start-an-edit prompt with the note **Start an edit to edit text directly on the page.** Once the edit is started, the preview switches to Edit.
