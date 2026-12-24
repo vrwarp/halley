@@ -29,6 +29,8 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
   const uploadTexts: string[] = [];
   /** Runner endpoints in the order they were called (to check what reached the agent before a prompt). */
   const calls: string[] = [];
+  /** Set `noChange` to make the agent answer this and change nothing. */
+  const agent: { noChange: string | null } = { noChange: null };
   const entries: Array<{ id: string; kind: string; role: string; text: string }> = [];
   let head = 1;
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -47,8 +49,8 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
       const body = JSON.parse(String(init?.body)) as { text: string; attachments: unknown[] };
       prompts.push(body);
       entries.push({ id: `u${entries.length}`, kind: 'user', role: 'user', text: body.text });
-      head++;
-      entries.push({ id: `a${entries.length}`, kind: 'assistant', role: 'assistant', text: 'Updated the Events page: brunch at 10:30.' });
+      if (agent.noChange === null) head++;
+      entries.push({ id: `a${entries.length}`, kind: 'assistant', role: 'assistant', text: agent.noChange ?? 'Updated the Events page: brunch at 10:30.' });
       return Response.json({ ok: true });
     }
     if (p === '/internal/transcript') {
@@ -59,7 +61,7 @@ export function fakeRunner(extra?: (url: string, init?: RequestInit) => Promise<
     }
     return Response.json({ ok: true });
   };
-  return { fetchImpl, prompts, uploads, uploadTexts, calls };
+  return { fetchImpl, prompts, uploads, uploadTexts, calls, agent };
 }
 
 export function eml(h: Record<string, string>, body: string, attachments: Array<{ name: string; type: string; data: Buffer }> = []): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEmailForDisplay } from './email-text.js';
+import { cleanEmailForDisplay, splitNothingToDo } from './email-text.js';
 
 describe('cleanEmailForDisplay (emails stored before the clean-up)', () => {
   it('drops quote marks, rejoins wrapped lines and link brackets', () => {
@@ -18,5 +18,14 @@ describe('cleanEmailForDisplay (emails stored before the clean-up)', () => {
 
   it('leaves a short, unwrapped message as it is', () => {
     expect(cleanEmailForDisplay('Please add the picnic.\nThanks!')).toBe('Please add the picnic.\nThanks!');
+  });
+});
+
+describe('splitNothingToDo', () => {
+  it('takes the mark off only when it is the last line', () => {
+    expect(splitNothingToDo('Already done.\n\n[[nothing-to-do]]\n')).toEqual({ text: 'Already done.', nothingToDo: true });
+    expect(splitNothingToDo('Already done.\n`[[nothing-to-do]]`')).toEqual({ text: 'Already done.', nothingToDo: true });
+    expect(splitNothingToDo('I did not write [[nothing-to-do]]').nothingToDo).toBe(false);
+    expect(splitNothingToDo('[[nothing-to-do]]\nWhich page?').nothingToDo).toBe(false);
   });
 });

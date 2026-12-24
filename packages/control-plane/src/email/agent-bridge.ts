@@ -2,7 +2,7 @@
  * Hands email content to a session's agent: stages attachments, submits the [Email] block, waits
  * for the turn to finish, and reports what happened (ready / question / no change / couldn't run).
  */
-import type { StagedAttachment, TranscriptEntryDto } from '@halley/shared';
+import { splitNothingToDo, type StagedAttachment, type TranscriptEntryDto } from '@halley/shared';
 import type { Clock } from '../clock.js';
 import { ignore } from '../log.js';
 import type { MailAttachment, ParsedMail } from './mime.js';
@@ -189,7 +189,8 @@ export function quotedSenders(mail: ParsedMail): string[] {
 export type TurnOutcome =
   | { status: 'ready'; summary: string }
   | { status: 'question'; summary: string }
-  | { status: 'no_change'; summary: string }
+  /** `nothingToDo`: the agent said the email needs no change to the website (not a question or a refusal). */
+  | { status: 'no_change'; summary: string; nothingToDo?: boolean }
   /** `notDelivered`: the agent never received the request (the workspace did not start or refused it). */
   | { status: 'failed'; summary: string; notDelivered?: boolean };
 
@@ -307,8 +308,10 @@ export async function submitAndWait(
     }
     const after2 = await headSha(deps, runnerUrl);
     const changed = before !== null && after2 !== null ? before !== after2 : true;
-    const summary = reply.text.trim();
+    const { text: summary, nothingToDo } = splitNothingToDo(reply.text.trim());
     if (changed) return { status: 'ready', summary };
+    // Only when nobody else has written in the chat since: then the conversation is more than this email
+    if (nothingToDo && summary && !after.some((e) => e.role === 'user')) return { status: 'no_change', summary, nothingToDo: true };
     if (/\?\s*$/.test(summary.split('\n').filter(Boolean).pop() ?? '')) return { status: 'question', summary };
     return { status: 'no_change', summary };
   }

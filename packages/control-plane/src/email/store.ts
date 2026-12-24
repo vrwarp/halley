@@ -7,6 +7,8 @@ export type InboundStatus =
   | 'processing'
   | 'session_created'
   | 'delivered'
+  /** Run, and Halley found nothing to change: the sender was told and the draft was removed. */
+  | 'nothing_to_do'
   | 'pending_review'
   | 'added'
   | 'held'
@@ -215,7 +217,7 @@ export class EmailStore {
 
   countSessionsCreatedToday(userId: string, dayPrefix: string): number {
     const row = this.db
-      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created', 'delivered') AND created_at LIKE ?")
+      .prepared("SELECT COUNT(*) AS n FROM inbound_emails WHERE user_id = ? AND status IN ('session_created', 'delivered', 'nothing_to_do') AND created_at LIKE ?")
       .get(userId, `${dayPrefix}%`) as { n: number };
     return row.n;
   }
@@ -269,6 +271,12 @@ export class EmailStore {
   setThreadMuted(rootSessionId: string, muted: boolean): void {
     this.touchThread(rootSessionId);
     this.db.prepared('UPDATE email_threads SET muted = ? WHERE root_session_id = ?').run(muted ? 1 : 0, rootSessionId);
+  }
+
+  /** Forgets a thread whose only draft is being removed: a later reply then starts a new one. */
+  forgetThread(rootSessionId: string): void {
+    this.db.prepared('DELETE FROM thread_messages WHERE root_session_id = ?').run(rootSessionId);
+    this.db.prepared('DELETE FROM email_threads WHERE root_session_id = ?').run(rootSessionId);
   }
 
   /** Newest session in a thread chain (pending mail attaches here). */

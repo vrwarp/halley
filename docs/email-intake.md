@@ -3,7 +3,8 @@
 Staff email a shared Microsoft 365 mailbox (for example `halley@church.org`), with Halley in **To**
 (Cc'd, distribution-list and Bcc copies never start anything). The first email in
 a thread starts a draft and Halley sends **one email** about it: what it did or asks, with a button to
-open the session. Everything after that happens in Halley: every later email in the thread, even your
+open the session. If the email needs no change to the website, the sender gets a short email saying why
+and no draft is left behind (see [Nothing to do](#nothing-to-do)). Everything after that happens in Halley: every later email in the thread, even your
 own reply, waits behind a **Review** chip in the draft until someone who can edit it adds it, and no
 further email goes out about it. The dashboard's Email requests card lists every session with emails
 waiting, published ones included. Once a draft is published, an editor writing to Halley in that
@@ -58,6 +59,20 @@ Open **Admin → Email requests → Setup wizard** and follow the eight steps (a
 | Claims to be staff but fails verification | Held and labelled; can only be claimed *as yourself*. |
 | Auto-replies, bounces, bulk mail | Dropped and logged. |
 | Landed in Junk | Acted on only if it is verified staff mail or a reply in a Halley thread. |
+
+### Nothing to do
+
+When a thread's first email needs no change (it is already done, or only for information), Halley
+says so by ending its reply with a mark (`[[nothing-to-do]]`, which nobody sees). Optional offers such
+as "send the playlist and I'll add it" still count. Then:
+
+- **Only the sender** gets one email, `[Halley: Nothing to do]`, with Halley's reason and no buttons.
+  Replying to it starts a new draft.
+- The empty draft is removed, with its chat. The Email log shows the email as *nothing to do*.
+
+The draft stays, with the usual status email, if any file changed, Halley asked a question or could not
+do something, an attachment could not be used, someone has the draft open or wrote in its chat, or more
+emails of the thread are waiting in it. If the short email can't be sent, the draft stays too.
 
 Sender checks: mail from your own domains must prove it was sent by a signed-in user of **your**
 tenant (`X-MS-Exchange-Organization-AuthAs: Internal` + your tenant id). Other domains need the
@@ -189,6 +204,7 @@ and correlation ids (sign-in) and the time from the Diagnostics entry.
   corners. Halley's Markdown is converted (plain text, or simple HTML); links to site pages become
   their text, since the draft is not live.
 - **Status tags** in subjects (`[Halley: Ready]`, `[Halley: Question]`, `[Halley: No change]`,
+  `[Halley: Nothing to do]`,
   `[Halley: Couldn't run]`, `[Halley: Live]`) for mail rules.
 - **Now live** email to the requester when someone else publishes, with a link to undo.
 - **Scheduled follow-ups**: on a published draft, *Schedule follow-up* (for example "take the

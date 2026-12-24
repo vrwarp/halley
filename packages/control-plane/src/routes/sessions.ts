@@ -27,7 +27,7 @@ import { ignore, logger, orDefault } from '../log.js';
 import { buildUndoHandoffSummary } from '../handoff.js';
 import { hashWorkspaceToken } from '../proxy/llm-proxy.js';
 import { slugify, type App, type ControlPlaneContext, type PendingRevert } from '../control-plane-context.js';
-import { createSessionForUser, duplicateSessionForUser } from '../session-factory.js';
+import { createSessionForUser, duplicateSessionForUser, removeSession } from '../session-factory.js';
 
 /** Registers the session lifecycle routes (CRUD, wake/restart/duplicate, Undo drafts, history, delete). */
 export function register(app: App, ctx: ControlPlaneContext) {
@@ -925,9 +925,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ error: 'Cannot delete a draft while publishing is in progress.' }, 409);
     }
     try {
-      await driver.destroy(s);
+      await removeSession(ctx, s);
     } catch (err) {
-      // Keep the row: deleting it would orphan a workspace volume nobody can find again.
       logger.error('deleting session: workspace destroy failed', { code: 'SESSION_DELETE_DESTROY_FAILED', sessionId: s.id, err });
       return c.json(
         {
@@ -936,17 +935,6 @@ export function register(app: App, ctx: ControlPlaneContext) {
         502,
       );
     }
-    db.deleteSession(s.id);
-    ctx.sessionSafety.forget(s.id);
-    // The draft is gone: its backed-up branch has no further use in the control plane's mirror
-    void driver
-      .removeSessionBranchBackup?.(s)
-      .catch((err) => ignore(err, 'deleting session: removing its branch from the mirror failed', { sessionId: s.id }));
-    void publishSnapshots
-      .remove(s.id)
-      .catch((err) => ignore(err, 'deleting session: removing publish snapshot failed', { sessionId: s.id }));
-    for (const ws of browserWsBySession.get(s.id) ?? []) ws.close(1000, 'Session deleted');
-    browserWsBySession.delete(s.id);
     return c.json({ ok: true });
   });
   return { resumePendingRevert };

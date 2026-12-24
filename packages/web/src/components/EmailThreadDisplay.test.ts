@@ -19,6 +19,13 @@ describe('parseUserMessageDisplay with an email thread', () => {
     );
   });
 
+  it('hides the note telling Halley how to say there is nothing to do', () => {
+    const parsed = parseUserMessageDisplay(
+      '<email_thread ref="r">\n<request from="Jen (j@x.org)" role="editor">\nFYI\n</request>\n</email_thread>\n\n<if_nothing_to_do>\nReply [[nothing-to-do]]\n</if_nothing_to_do>',
+    );
+    expect(parsed.body).toBe('FYI');
+  });
+
   it("shows the sender's own words when there are some", () => {
     const parsed = parseUserMessageDisplay(
       '<email_thread ref="r">\n<request from="Jen (j@x.org)" role="editor">\nPlease add the &lt;b> slides link\n</request>\n</email_thread>',

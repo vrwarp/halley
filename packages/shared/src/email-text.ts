@@ -90,3 +90,16 @@ export function cleanEmailForDisplay(text: string): string {
   }
   return tidyEmailText(t);
 }
+
+/**
+ * The agent ends its reply with this line when an email needs no change to the website. The control
+ * plane then closes the request (a short email to the sender, no draft); people never see the mark.
+ */
+export const NOTHING_TO_DO_MARK = '[[nothing-to-do]]';
+const NOTHING_TO_DO_LAST_LINE = /(?:^|\n)[ \t]*[`*]*\[\[nothing-to-do\]\][`*]*\s*$/i;
+
+/** Splits the mark off a reply. Only a last line of its own counts. */
+export function splitNothingToDo(reply: string): { text: string; nothingToDo: boolean } {
+  const text = reply.replace(NOTHING_TO_DO_LAST_LINE, '');
+  return text === reply ? { text: reply, nothingToDo: false } : { text: text.trimEnd(), nothingToDo: true };
+}
