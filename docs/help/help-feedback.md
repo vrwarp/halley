@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 24dd397
+reviewed: 3e12a05
 sources:
   - packages/web/src/help/replay/ReplayView.tsx
   - packages/control-plane/src/help/replay.ts
@@ -167,7 +167,9 @@ failed or that Halley's server noted a problem for), everything the person did a
 **Copy everything for my coding agent**. The brief also says how to replay the problem on the
 developer's own copy of Halley (the typed words are left out), except when there is nothing to
 replay. The brief then says why instead: a failure from in front of Halley (*no replay check (in
-front of Halley)*), a case from a device where nothing failed (*no replay check (nothing failed on
+front of Halley)*), an assistant that couldn't answer because the AI service refused Halley's key
+(*no replay check (the AI service refused Halley's key)*; an admin has to put in a working key on
+Halley's server, there is nothing to fix in Halley's code), a case from a device where nothing failed (*no replay check (nothing failed on
 this device)*), a case an email made (*no replay check (no device came with it)*), or a stuck case
 (*no replay check (nothing broke)*).
 
