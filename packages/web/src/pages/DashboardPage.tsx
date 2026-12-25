@@ -1156,6 +1156,7 @@ export function DashboardPage({
 
       <PromoteToEditModal
         open={Boolean(promoteTarget)}
+        contributor={isContributor}
         initialTitle={
           promoteTarget && promoteTarget.title !== 'Browse & Ask' ? promoteTarget.title : ''
         }

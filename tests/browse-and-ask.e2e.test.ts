@@ -383,10 +383,10 @@ describe('Browse & Ask E2E', () => {
       await dialog.waitFor({ state: 'detached' });
 
       // Clicking "Start editing & apply" on inline EditProposalCard pre-fills suggestedTitle and promotes with applyPrompt
-      await page.getByText('Ready to make this edit').waitFor();
+      await page.getByText('Edit plan', { exact: true }).waitFor();
       await page.getByRole('button', { name: /Start editing & apply/i }).click();
       await dialog.waitFor();
-      await dialog.getByRole('heading', { name: 'Start editing & apply' }).waitFor();
+      await dialog.getByRole('heading', { name: 'Name this edit' }).waitFor();
       const titleInput = dialog.locator('#promote-title-input');
       expect(await titleInput.inputValue()).toBe(PROPOSAL.suggestedTitle);
 

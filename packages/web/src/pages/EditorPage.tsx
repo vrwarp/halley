@@ -4379,6 +4379,7 @@ export function EditorPage({
 
       <PromoteToEditModal
         open={Boolean(promoteModal)}
+        contributor={isContributorViewer}
         initialTitle={promoteModal?.initialTitle ?? ''}
         contextMessage={promoteModal?.contextMessage}
         isApply={promoteModal?.isApply}

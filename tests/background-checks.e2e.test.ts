@@ -236,6 +236,13 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
   };
   const waitNotice = (page: Page, text: string | RegExp, timeout = 60_000) =>
     notice(page).filter({ hasText: text }).waitFor({ state: 'visible', timeout });
+  /** A repair has started. The chat says so; the row above the message box stays silent meanwhile. */
+  const waitRepairStarted = (page: Page, timeout = 60_000) =>
+    page
+      .locator('aside')
+      .getByText('Halley found a problem with the last change and is fixing it.')
+      .last()
+      .waitFor({ state: 'visible', timeout });
   /** Failure shown, no countdown running, waiting for the user. */
   const waitHeld = (page: Page, timeout = 60_000) =>
     notice(page)
@@ -313,7 +320,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       expect(await notice(page).getByRole('button', { name: 'Fix it' }).count()).toBe(1);
       expect(await notice(page).getByRole('button', { name: 'Not now' }).count()).toBe(1);
       // nobody touches anything
-      await waitNotice(page, 'Halley is fixing a problem', AUTOFIX_DELAY_MS + 15_000);
+      await waitRepairStarted(page, AUTOFIX_DELAY_MS + 15_000);
       await page.locator('aside').getByText('Halley found a problem with the last change and is fixing it.').waitFor();
       await shot(page, '05b-auto-fix-started');
       await reply(page, 'Sorted. The new Volunteer link pointed to a page');
@@ -352,7 +359,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       expect(await page.locator('aside').getByText('is fixing it').count()).toBe(0);
       expect(await page.locator('textarea').first().inputValue()).toBe('Actually, can you also');
       await notice(page).getByRole('button', { name: 'Fix it' }).click();
-      await waitNotice(page, 'Halley is fixing a problem');
+      await waitRepairStarted(page);
       await reply(page, 'Sorted. The new Volunteer link pointed to a page');
       await waitNoNotice(page);
       expect(await page.locator('textarea').first().inputValue()).toBe('Actually, can you also');
@@ -461,7 +468,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       await send(page, 'Add a volunteer link for patient people to the I\'m New page');
       await waitNotice(page, /Halley will fix it in \d+s/);
       await notice(page).getByRole('button', { name: 'Fix it' }).click();
-      await waitNotice(page, 'Halley is fixing a problem');
+      await waitRepairStarted(page);
       await send(page, 'What are the service times?');
       await page.locator('[aria-label="Queued messages"]').waitFor({ timeout: 10_000 });
       await shot(page, '12a-message-queued-during-fix');
@@ -484,7 +491,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       const left = Number((await notice(page).innerText()).match(/in (\d+)s/)?.[1]);
       expect(left).toBeLessThanOrEqual(AUTOFIX_DELAY_MS / 1000 - 3);
       await shot(page, '13a-countdown-restored-after-reload');
-      await waitNotice(page, 'Halley is fixing a problem', AUTOFIX_DELAY_MS + 10_000);
+      await waitRepairStarted(page, AUTOFIX_DELAY_MS + 10_000);
     });
   });
 
@@ -515,7 +522,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       await send(page, 'Add a volunteer link for patient people to the I\'m New page');
       await waitNotice(page, /Halley will fix it in \d+s/);
       await notice(page).getByRole('button', { name: 'Fix it' }).click();
-      await waitNotice(page, 'Halley is fixing a problem');
+      await waitRepairStarted(page);
       await page.locator('aside').getByRole('button', { name: 'Stop' }).first().click();
       await waitNotice(page, /Found a problem with the last change/, 60_000);
       await shot(page, '15a-stopped-fix-problem-still-shown');
