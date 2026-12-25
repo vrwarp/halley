@@ -155,7 +155,9 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       // 7. Publish via Modal -> fake GitHub PR + squash merge
       await page.click('button:has-text("Publish")');
       await page.click('button:has-text("Publish to Live Site")');
-      await page.waitForSelector('button:has-text("Start new edit")', { timeout: 30_000 });
+      // Publishing waits for the full site checks (type check and build), which share the machine's cores
+      // with the other suites: 30 s was not always enough on CI
+      await page.waitForSelector('button:has-text("Start new edit")', { timeout: 90_000 });
 
       expect(fakeGitHub.getPrCount()).toBe(1);
       expect(fakeGitHub.isMerged()).toBe(true);

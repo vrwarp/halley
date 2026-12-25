@@ -359,12 +359,13 @@ export default {
     expect(await diskText('p1')).toBe('First paragraph of text.');
     expect(await domText(b, '#p1')).toBe('First paragraph of text.');
 
-    // A still remembers a step the server no longer has: it must resync rather than keep stale text
+    // A notices the change and reloads by itself. Wait for that: a click just before it would be lost
+    await previewReady(a, 2);
+    await waitFor('tab A shows the undone text', async () => (await domText(a, '#p1')) === 'First paragraph of text.');
     await focusPreview(a, '#h');
     await a.page.keyboard.press('Control+z');
-    await previewReady(a, 2);
+    await waitFor('toast', async () => (await toast(a)).text === 'Nothing to undo');
     expect(await domText(a, '#p1')).toBe('First paragraph of text.');
-    expect((await toast(a)).text).toBe('Nothing to undo');
   });
 
   it('Ctrl+Z works right after clicking into the next piece of text', async () => {

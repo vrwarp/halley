@@ -203,6 +203,9 @@ export function buildHotClientScript(previewBase: string): string {
           stale.set(result.file, { hash: result.hash, at: Date.now(), minor: false, asked: true });
           schedule();
         }
+        // An earlier change still waiting for its reload: that reload shows this edit as well
+        const waitingFor = stale.get(result.file);
+        if (waitingFor) waitingFor.hash = result.hash;
         shown.set(result.file, result.hash);
         if (!own.has(result.file)) own.set(result.file, []);
         own.get(result.file).push(result.hash);
