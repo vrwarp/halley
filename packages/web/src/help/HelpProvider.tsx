@@ -205,7 +205,8 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Who the person is to Help (and how the developer is named); refreshed on sign-in and sign-out
+  // Who the person is to Help (and how the developer is named); refreshed on sign-in and sign-out,
+  // and on every move to another screen, so the dot on My help goes once a report has been read
   useEffect(() => {
     let cancelled = false;
     helpApi
@@ -217,7 +218,7 @@ export function HelpProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [place.signedIn, place.sessionId]);
+  }, [place.signedIn, place.sessionId, place.screen]);
 
   // A tap on a greyed-out control: its answer, beside it
   useEffect(() => installDisabledTaps((answer, at) => setNote({ answer, ...at })), []);

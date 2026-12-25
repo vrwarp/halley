@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 733e57d
+reviewed: 0d6a47f
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/error-card/words.ts
@@ -180,7 +180,7 @@ Until email is connected, the screen shows **Set up email requests** instead: fo
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; on a narrow screen such as a phone, **Daily AI budget** and, for admins, **Admin** (on a wide screen both are in the header beside the menu, so the menu leaves them out); **Help** and **My help** (the topic `halley-help` covers these); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; on a narrow screen such as a phone, **Daily AI budget** and, for admins, **Admin** (on a wide screen both are in the header beside the menu, so the menu leaves them out); **Help** and **My help** (the topic `halley-help` covers these; an amber dot on your initials, and beside **My help**, means a report you sent to Help has something new to read); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 
