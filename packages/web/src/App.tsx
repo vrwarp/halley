@@ -5,9 +5,8 @@ import { LoadErrorScreen } from './components/ErrorBoundary.js';
 import { PwaUpdateToast } from './components/PwaUpdateToast.js';
 import { getAppHistory, useAppHref } from './lib/app-history.js';
 import { useHelp, useHelpPlace } from './help/HelpProvider.js';
-import { openReplayNext } from './help/replay/ReplayView.js';
 import { HelpAdminPage, HelpCasePage, MyHelpPage } from './help/pages/HelpPages.js';
-import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
+import { adminUrl, appRouteTemplate, dashboardUrl, editorUrl, helpAdminUrl, myHelpUrl, parseAppRoute } from './lib/app-route.js';
 import { getRecorder } from './help/instance.js';
 import { recordScreen } from './help/instrument.js';
 import { backoffDelayMs, errorMessage, reportIgnored } from './lib/retry.js';
@@ -76,6 +75,9 @@ export function App() {
   const [loadError, setLoadError] = useState<{ message: string; retryInMs: number | null } | null>(
     null,
   );
+  // A failed sign-out is not a load failure: it has its own bar, whose button signs out again
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const refreshGenRef = useRef(0);
   const retryAttemptRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -117,6 +119,22 @@ export function App() {
     }
   };
 
+  const signOut = async (): Promise<void> => {
+    setSigningOut(true);
+    try {
+      await api.logout();
+    } catch (err) {
+      console.warn('[halley] sign out failed', err);
+      setSignOutError(`Sign out failed: ${errorMessage(err)}`);
+      return;
+    } finally {
+      setSigningOut(false);
+    }
+    setSignOutError(null);
+    getAppHistory().navigate(dashboardUrl(), { replace: true });
+    await refresh();
+  };
+
   // Halley Help's flight recorder: which screen, as a template (no ids, no page names)
   const screenTemplate = appRouteTemplate(route);
   useEffect(() => {
@@ -131,15 +149,13 @@ export function App() {
     sessionId: activeSessionId,
     signedIn,
   });
+  // Signed out some other way (the sign-in screen is showing): nothing left to try again
+  useEffect(() => {
+    if (!signedIn) setSignOutError(null);
+  }, [signedIn]);
   const help = useHelp();
   useEffect(() => {
-    help.setNavigator({
-      openMyHelp: () => getAppHistory().navigate(myHelpUrl(), { fromRoot: true }),
-      openCase: (idOrCode) => {
-        openReplayNext(idOrCode);
-        getAppHistory().navigate(myHelpUrl(idOrCode), { fromRoot: true });
-      },
-    });
+    help.setNavigator({ openMyHelp: () => getAppHistory().navigate(myHelpUrl(), { fromRoot: true }) });
     return () => help.setNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [help.setNavigator]);
@@ -159,12 +175,13 @@ export function App() {
     };
   }, []);
 
+  // The red bars at the top sit in one column (see `errorBars`), so two at once never overlap
+  const barClass =
+    'pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 shadow';
+
   const loadErrorBanner =
     loadError && auth ? (
-      <div
-        role="alert"
-        className="fixed inset-x-0 top-2 z-[100] mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 shadow"
-      >
+      <div role="alert" className={barClass}>
         {/* Plain words; the technical message stays in the tooltip (fix round 1: no "HTTP 502" up front) */}
         <span className="min-w-0 break-words" title={loadError.message} data-testid="load-error-bar-line">
           Something didn't load. Halley will try again by itself.
@@ -195,6 +212,40 @@ export function App() {
         >
           ×
         </button>
+      </div>
+    ) : null;
+
+  const signOutErrorBanner =
+    signOutError && signedIn ? (
+      <div role="alert" className={barClass}>
+        {/* Plain words; the technical message stays in the tooltip, as on the bar above */}
+        <span className="min-w-0 break-words" title={signOutError} data-testid="sign-out-error-bar-line">
+          Signing out didn't work.
+        </span>
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => void signOut()}
+          className="shrink-0 rounded-md bg-red-700 px-2 py-0.5 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+        >
+          Try again
+        </button>
+        <button
+          type="button"
+          aria-label="Dismiss"
+          onClick={() => setSignOutError(null)}
+          className="shrink-0 px-1 text-red-700 hover:text-red-950"
+        >
+          ×
+        </button>
+      </div>
+    ) : null;
+
+  const errorBars =
+    loadErrorBanner || signOutErrorBanner ? (
+      <div className="pointer-events-none fixed inset-x-4 top-2 z-[100] flex flex-col items-center gap-2">
+        {loadErrorBanner}
+        {signOutErrorBanner}
       </div>
     ) : null;
 
@@ -229,12 +280,11 @@ export function App() {
   } else if (route.screen === 'admin' && auth.user.isAdmin) {
     view = (
       <AdminPage
-        focusOptimize={route.focusOptimize}
         section={route.adminSection}
         // Changing tabs replaces the address instead of piling up Back steps
-        onSection={(section) => getAppHistory().navigate(adminUrl(false, section), { replace: true })}
+        onSection={(section) => getAppHistory().navigate(adminUrl(section), { replace: true })}
         emailPart={route.emailPart}
-        onEmailPart={(part) => getAppHistory().navigate(adminUrl(false, 'email', part), { replace: true })}
+        onEmailPart={(part) => getAppHistory().navigate(adminUrl('email', part), { replace: true })}
         user={auth.user}
         onOpenHelpCase={(id) => getAppHistory().navigate(myHelpUrl(id), { fromRoot: true })}
         onBack={goToDashboard}
@@ -275,19 +325,9 @@ export function App() {
         tab={route.tab}
         onTabChange={(tab) => getAppHistory().navigate(dashboardUrl(tab))}
         onOpenSession={(id, opts) => openSession(id, opts)}
-        onOpenAdmin={() => getAppHistory().navigate(adminUrl(false), { fromRoot: true })}
-        onOpenOptimize={() => getAppHistory().navigate(adminUrl(true), { fromRoot: true })}
+        onOpenAdmin={() => getAppHistory().navigate(adminUrl(), { fromRoot: true })}
         onRefresh={refresh}
-        onLogout={async () => {
-          try {
-            await api.logout();
-          } catch (err) {
-            setLoadError({ message: `Sign out failed: ${errorMessage(err)}`, retryInMs: null });
-            return;
-          }
-          getAppHistory().navigate(dashboardUrl(), { replace: true });
-          await refresh();
-        }}
+        onLogout={signOut}
       />
     );
     const upToDashboard = (isTarget: (h: string) => boolean = () => true) => getAppHistory().up(dashboardUrl(), isTarget);
@@ -302,7 +342,15 @@ export function App() {
             onOpenSession={(id) => openSession(id)}
           />
         ) : (
-          <MyHelpPage onBack={() => upToDashboard()} onOpenCase={openCase} />
+          <MyHelpPage
+            onBack={() => upToDashboard()}
+            onOpenCase={openCase}
+            onOpenBoard={
+              auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor'
+                ? () => getAppHistory().navigate(helpAdminUrl(), { fromRoot: true })
+                : undefined
+            }
+          />
         )
       ) : route.screen === 'help-admin' && (auth.user.isAdmin || auth.user.isStaffEditor || auth.user.role !== 'contributor') ? (
         <HelpAdminPage onBack={() => upToDashboard()} onOpenCase={openCase} />
@@ -313,7 +361,7 @@ export function App() {
 
   return (
     <>
-      {loadErrorBanner}
+      {errorBars}
       {view}
       <PwaUpdateToast />
     </>

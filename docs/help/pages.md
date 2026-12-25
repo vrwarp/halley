@@ -2,7 +2,7 @@
 topic: pages
 title: Creating pages and page visibility
 summary: How to add a new page, what each New Page option means, Public/Unlisted/Hidden visibility, renaming a page URL, switching pages, and page errors.
-reviewed: d551b26
+reviewed: 4f277dc
 sources:
   - packages/web/src/components/NewPageModal.tsx
   - packages/web/src/components/NewPageCard.tsx
@@ -81,10 +81,10 @@ Shown in a red box under the URL. Choose a different URL ending or section.
 
 If something goes wrong the card shows one of:
 
-- **Daily AI budget reached — page created, content will need to be added later or ask an admin**. The starter page exists but Halley has not written it.
+- **Daily AI budget reached. The page is created; Halley can write its content once there is budget again.** The starter page exists but Halley has not written it.
 - **Halley could not finish writing this page**, or a specific reason such as **Workspace restarted before finishing this page.**
 
-In both cases, people who can edit the draft get two buttons on the card: **Retry writing content** (disabled while your daily AI budget is still used up) and **Delete page**, which removes the page and returns the preview to the home page if you were on it. On a phone, a notice **Page "…" needs attention** with a **Review** button opens these cards.
+In both cases, people who can edit the draft get two buttons on the card: **Retry writing content** (disabled while your daily AI budget is still used up) and **Delete page**, which asks **Delete this page?** first; **Delete page** then removes the page and returns the preview to the home page if you were on it, and **Keep** leaves it. On a phone the card is in the chat when the new page was your latest request; otherwise a notice **Page "…" needs attention** with a **Review** button opens these cards.
 
 ## Visibility: Public, Unlisted, Hidden
 

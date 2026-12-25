@@ -16,7 +16,6 @@ interface Props {
   onBack: () => void;
   onOpenSession: (id: string, opts?: { openEmailReview?: boolean }) => void;
   user: UserDto;
-  focusOptimize?: boolean;
   /** The open tab, from the address. Without `onSection` the page keeps the open tab itself. */
   section?: AdminSection;
   onSection?: (section: AdminSection) => void;
@@ -38,7 +37,8 @@ export const ADMIN_TABS: Array<{ id: AdminSection; label: string; about: string 
     label: 'AI & budget',
     about: "The daily AI allowance, today's spend, and which AI models Halley uses.",
   },
-  { id: 'sessions', label: 'Sessions', about: "Everyone's drafts and chats: open them, put them to sleep or delete them." },
+  // Staff see "draft" everywhere else; the id (and so the address) stays `sessions`
+  { id: 'sessions', label: 'Drafts', about: "Everyone's drafts and chats: open them, put them to sleep or delete them." },
   { id: 'email', label: 'Email requests', about: 'Requests that staff send by email: the mail, its settings and the Microsoft 365 connection.' },
   { id: 'help', label: 'Help', about: "The Help board with every help report, and Help's own settings." },
   {
@@ -76,8 +76,8 @@ function OverviewCard({ id, stats, alert, onOpen }: { id: AdminSection; stats: R
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section, onSection, emailPart, onEmailPart, onOpenHelpCase }: Props) {
-  const [ownSection, setOwnSection] = useState<AdminSection>(section ?? (focusOptimize ? 'site' : 'overview'));
+export function AdminPage({ onBack, onOpenSession, user, section, onSection, emailPart, onEmailPart, onOpenHelpCase }: Props) {
+  const [ownSection, setOwnSection] = useState<AdminSection>(section ?? 'overview');
   const active = onSection ? (section ?? 'overview') : ownSection;
   const openSection = onSection ?? setOwnSection;
   // A panel is created the first time its tab is opened and then kept (hidden), so work in
@@ -144,22 +144,6 @@ export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section,
       () => {},
     );
   }, [active]);
-
-  /** Help's model is picked with the other models, on another tab: go there and put the cursor in it. */
-  const changeHelpModel = () => {
-    openSection('budget');
-    let tries = 0;
-    const tick = () => {
-      const el = document.getElementById('admin-help-model');
-      if (el && !el.closest('[hidden]')) {
-        el.scrollIntoView?.({ block: 'center' });
-        el.focus();
-      } else if (tries++ < 40) {
-        window.setTimeout(tick, 75);
-      }
-    };
-    tick();
-  };
 
   /** From the email settings: the people tab, at the access levels below the allowlist. */
   const teamRef = useRef<HTMLElement>(null);
@@ -274,7 +258,7 @@ export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section,
             <OverviewCard
               id="sessions"
               onOpen={openSection}
-              stats={[plural(sessions.length, 'session'), awake > 0 && `${awake} awake now`]}
+              stats={[plural(sessions.length, 'draft or chat', 'drafts and chats'), awake > 0 && `${awake} awake now`]}
             />
             <OverviewCard
               id="email"
@@ -315,7 +299,7 @@ export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section,
               <h2 className="mb-3 text-base font-semibold text-stone-900">Help board</h2>
               <HelpBoard onOpenCase={(id) => onOpenHelpCase?.(id)} />
             </section>
-            <AdminHelpPanel onChangeModel={changeHelpModel} />
+            <AdminHelpPanel />
           </>,
         )}
 
@@ -562,7 +546,6 @@ export function AdminPage({ onBack, onOpenSession, user, focusOptimize, section,
         <OptimizeAstroPanel
           onOpenSession={onOpenSession}
           onSpendChanged={() => void load()}
-          autoFocus={focusOptimize}
         />
 
         {/* Server logs: for an admin who cannot reach the server itself */}

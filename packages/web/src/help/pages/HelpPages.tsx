@@ -2,11 +2,13 @@
  * My help: each case with its reference code and one line saying where it is (sent to the
  * developer, or how it ended). A case's page shows what happened, what the person said in Help, the
  * evidence and the replay. Editors and admins also have the Help board; admins set Help's own AI
- * allowance and how the developer is named.
+ * model and allowance and how the developer is named.
  */
-import { HELP_MOMENT_LABELS, repairLine, type HelpAnswer, type HelpCase, type HelpCaseDetail, type HelpSettings } from '@halley/shared';
+import { DEFAULT_HELP_THINKING_LEVEL, HELP_MOMENT_LABELS, repairLine, type HelpAnswer, type HelpCase, type HelpCaseDetail, type HelpSettings, type ThinkingLevel } from '@halley/shared';
 import { ArrowLeft } from 'lucide-react';
 import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { api } from '../../api.js';
+import { catalogModelRefs, ModelOptionGroups, THINKING_OPTIONS, type ModelCatalog } from '../../components/ModelOptions.js';
 import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
 import { DeveloperPanel } from './FeedbackPanels.js';
@@ -87,7 +89,8 @@ function CaseRow({ c, onOpen }: { c: HelpCase; onOpen: () => void }) {
   );
 }
 
-export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenCase: (id: string) => void }) {
+/** `onOpenBoard` is given for editors and admins only: the way from here to everyone's reports. */
+export function MyHelpPage({ onBack, onOpenCase, onOpenBoard }: { onBack: () => void; onOpenCase: (id: string) => void; onOpenBoard?: () => void }) {
   const help = useHelp();
   const { data, error } = useLoad(() => helpApi.listCases());
   return (
@@ -96,9 +99,16 @@ export function MyHelpPage({ onBack, onOpenCase }: { onBack: () => void; onOpenC
         <p className="text-sm" style={{ color: C.soft }}>
           Everything you asked Help about, newest first. Each has a code you can read out to whoever helps you.
         </p>
-        <button type="button" onClick={() => help.open({ source: 'menu' })} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
-          Help
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenBoard && (
+            <button type="button" data-testid="my-help-open-board" onClick={onOpenBoard} className="min-h-11 rounded-2xl border bg-white px-4 text-sm font-semibold" style={{ borderColor: C.border, color: C.ink }}>
+              Help board
+            </button>
+          )}
+          <button type="button" onClick={() => help.open({ source: 'menu' })} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
+            Help
+          </button>
+        </div>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows here.</p>}
@@ -131,7 +141,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
   }, [caseId]);
   useEffect(load, [load]);
   return (
-    <Shell title={detail ? detail.code : 'Help'} onBack={onBack}>
+    <Shell title="Help report" onBack={onBack}>
       {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
       {detail && (
         <div className="flex flex-col gap-4" data-testid="help-case-page">
@@ -230,15 +240,24 @@ export function HelpAdminPage({ onBack, onOpenCase }: { onBack: () => void; onOp
 }
 
 /**
- * Admin screen: Help's own daily AI allowance and how messages name the developer (decision 1).
+ * Admin screen: Help's own AI model and daily AI allowance, and how messages name the developer
+ * (decision 1). Everything here is saved by the one button, in one request, so that no other
+ * screen's save can put an old allowance or name back (Help's model was once saved from the AI
+ * models panel, with a copy of the rest).
  * Without `onOpenCases` the Help board is right beside it (admin's Help tab), so no button to it.
- * `onChangeModel` goes to the model picker when it is not on the page with this panel.
  */
-export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: () => void; onChangeModel?: () => void }) {
+export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
   const [settings, setSettings] = useState<HelpSettings | null>(null);
   const [cap, setCap] = useState('');
   const [name, setName] = useState('');
   const [repo, setRepo] = useState('');
+  // Help's own AI model as `provider/modelId`; empty follows the install
+  const [model, setModel] = useState('');
+  // How much that model thinks before it answers
+  const [thinking, setThinking] = useState<ThinkingLevel>(DEFAULT_HELP_THINKING_LEVEL);
+  // The models to pick from: the same list as the editing models on the AI & budget tab
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
   const [diskCap, setDiskCap] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -249,9 +268,19 @@ export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: (
         setCap(String(s.helpDailyCapUsd));
         setName(s.developerName ?? '');
         setRepo(s.repo ?? '');
+        setModel(s.model ?? '');
+        setThinking(s.thinkingLevel);
         setDiskCap(String(s.helpCapMb));
       })
       .catch((err) => setNotice(plainHelpError(err)));
+    api
+      .adminGetModels()
+      .then((m) => setCatalog(m.providers))
+      .catch((err) => {
+        // The other settings still work; the picker then keeps the model it has
+        console.warn('[halley] admin: the list of AI models could not be read', err);
+        setCatalogFailed(true);
+      });
   }, []);
   const save = async () => {
     try {
@@ -259,10 +288,14 @@ export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: (
         helpDailyCapUsd: Math.max(0, Number(cap) || 0),
         developerName: name.trim() || null,
         repo: repo.trim() || null,
+        model: model || null,
+        thinkingLevel: thinking,
         // Decision 64: the one disk cap, saved with the other settings
         ...(Number(diskCap) >= 100 ? { helpCapMb: Math.round(Number(diskCap)) } : {}),
       });
       setSettings(s);
+      setModel(s.model ?? '');
+      setThinking(s.thinkingLevel);
       setNotice('Saved.');
     } catch (err) {
       setNotice(plainHelpError(err));
@@ -274,7 +307,7 @@ export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: (
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-stone-900">{onOpenCases ? 'Halley Help' : 'Help settings'}</h2>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
-            {onOpenCases ? "Every help report, and Help's own settings." : "Help's own AI allowance, where its reports go, and how much it keeps."}
+            {onOpenCases ? "Every help report, and Help's own settings." : "Help's own AI model and allowance, where its reports go, and how much it keeps."}
           </p>
         </div>
         {onOpenCases && (
@@ -297,22 +330,28 @@ export function AdminHelpPanel({ onOpenCases, onChangeModel }: { onOpenCases?: (
             Help issues go to (GitHub repository; empty for {settings.repoInUse})
             <input value={repo} placeholder={settings.repoInUse} onChange={(e) => setRepo(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
-          {/* Help's settings in one place (fix round 1 leftover): the model is picked with the other models; a link takes you there */}
-          <p className="text-xs font-medium text-stone-700 sm:col-span-2" data-testid="admin-help-model-link">
-            Help's AI model: <span className="font-mono">{settings.modelInUse}</span>.{' '}
-            <button
-              type="button"
-              className="underline underline-offset-2"
-              onClick={() => {
-                if (onChangeModel) return onChangeModel();
-                const el = document.getElementById('admin-help-model');
-                el?.scrollIntoView?.({ block: 'center' });
-                el?.focus();
-              }}
-            >
-              Change Help's model
-            </button>
-          </p>
+          {/* Help's settings in one place: its model is picked here and saved with the rest */}
+          <label className="text-xs font-medium text-stone-700" data-testid="admin-help-model">
+            Help's AI model
+            <select id="admin-help-model" value={model} onChange={(e) => setModel(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm">
+              <option value="">Follow the install (now: {settings.modelInUse === 'none' ? 'no AI, simple mode' : settings.modelInUse})</option>
+              {/* A saved model the list does not have (yet) stays shown and stays saved */}
+              {model && !catalogModelRefs(catalog).has(model) && <option value={model}>{model} (current)</option>}
+              {catalog && <ModelOptionGroups catalog={catalog} />}
+            </select>
+            {catalogFailed && <span className="mt-1 block font-normal text-stone-500">The list of AI models didn't load. Reload the page to choose a different one.</span>}
+          </label>
+          <label className="text-xs font-medium text-stone-700" data-testid="admin-help-thinking">
+            Help Thinking
+            <select id="admin-help-thinking" value={thinking} onChange={(e) => setThinking(e.target.value as ThinkingLevel)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm">
+              {THINKING_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block font-normal text-stone-500">More thinking uses more of Help's allowance, and answers take longer.</span>
+          </label>
           <label className="text-xs font-medium text-stone-700" data-testid="admin-help-disk-cap">
             Help's disk cap (MB; the oldest goes first)
             <input type="number" min={100} step={100} value={diskCap} onChange={(e) => setDiskCap(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />

@@ -212,7 +212,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
                   ? 'You can still browse the site exactly as it was published.'
                   : 'Screenshots are recorded for edits published from now on. You can still browse the site exactly as it was published.'}
               </p>
-              <div className="mt-4 flex justify-center">{browseButton}</div>
+              {/* "Browse this version" is in the header of this same screen: not repeated here. */}
             </div>
           )}
 
@@ -230,7 +230,6 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
                 targetRoutes={state.snapshot.routes}
                 isUndoMode={false}
                 excludedPaths={{}}
-                screenshotsEnabled
                 screenshotViewport={viewport}
                 onSelectScreenshotViewport={setViewport}
                 labels={ARCHIVE_REVIEW_LABELS}

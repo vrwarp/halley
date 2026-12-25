@@ -234,9 +234,7 @@ export function EmailDashboardCard({
                   <span>
                     {a.address}
                     {a.status !== "confirmed" && (
-                      <span className="ml-1.5 text-amber-800">
-                        {a.status === "pending" ? "Pending confirmation" : a.status}
-                      </span>
+                      <span className="ml-1.5 text-amber-800">Pending confirmation</span>
                     )}
                   </span>
                   <button

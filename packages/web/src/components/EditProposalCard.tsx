@@ -7,11 +7,12 @@ export interface EditProposalCardProps {
   onStartEditing?: (proposal: EditProposalMetadata) => void;
 }
 
+/** Halley's plan for a change asked for in a Browse & Ask chat: offered first, then kept as the record once the edit has started. */
 export function EditProposalCard({ proposal, isBrowseOnly, onStartEditing }: EditProposalCardProps) {
   if (!isBrowseOnly) {
     return (
       <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-600 space-y-2">
-        <span className="block font-semibold text-stone-700">Ready to make this edit</span>
+        <span className="block font-semibold text-stone-700">Edit plan</span>
         <p className="leading-relaxed text-stone-500">{proposal.summary}</p>
         {proposal.files.length > 0 && (
           <p className="text-[11px] text-stone-500">
@@ -28,7 +29,7 @@ export function EditProposalCard({ proposal, isBrowseOnly, onStartEditing }: Edi
 
   return (
     <div className="rounded-xl border border-stone-200 bg-white p-3.5 text-xs text-stone-800 space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-      <span className="block font-semibold text-stone-900">Ready to make this edit</span>
+      <span className="block font-semibold text-stone-900">Edit plan</span>
       <p className="leading-relaxed text-stone-600">{proposal.summary}</p>
       {proposal.files.length > 0 && (
         <p className="text-[11px] text-stone-500">

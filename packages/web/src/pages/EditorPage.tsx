@@ -15,6 +15,7 @@ import {
 import {
   Activity,
   AlertTriangle,
+  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   Camera,
@@ -40,7 +41,6 @@ import {
   Sparkles,
   Undo2,
   X,
-  Zap,
 } from 'lucide-react';
 import { elementKey } from '@halley/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -51,6 +51,16 @@ import { ErrorNoticeBanner, WsConnectionIndicator } from '../components/EditorSt
 import { fixPagePrompt, type PreviewPageError } from '../lib/preview-error.js';
 import { errorMessage, reportIgnored, useStableCallback } from '../lib/retry.js';
 import { errorFrameText } from '../lib/client-frames.js';
+import {
+  attachmentLabel,
+  budgetUsedLine,
+  chatStarters,
+  newerUpdatesNotice,
+  OVERLAP_ACTION,
+  overlapNotice,
+  plainChangeSummary,
+  RUN_FAILED_LABEL,
+} from '../lib/copy.js';
 import type { ResyncReason } from '../lib/ws-sequencer.js';
 import { chipKeyOf, chipLabelOf, useComposer } from '../hooks/useComposer.js';
 import { useChatSocket } from '../hooks/useChatSocket.js';
@@ -65,6 +75,9 @@ import { CapturePrimerModal } from '../components/CapturePrimerModal.js';
 import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
+import { EditProposalCard } from '../components/EditProposalCard.js';
+import { OpenHelpCard } from '../components/OpenHelpCard.js';
+import { UndoPublicationDialog } from '../components/UndoPublicationDialog.js';
 import { DebugTraceDrawer } from '../components/DebugTraceDrawer.js';
 import { DesktopComposer } from '../components/DesktopComposer.js';
 import { EditableSessionTitle } from '../components/EditableSessionTitle.js';
@@ -315,8 +328,6 @@ export function EditorPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showProposalThread, reviewPanelMode]);
   const [showUndoPubModal, setShowUndoPubModal] = useState(false);
-  const [undoPubReason, setUndoPubReason] = useState('');
-  const [undoPubBusy, setUndoPubBusy] = useState(false);
   const [showBranchOffModal, setShowBranchOffModal] = useState(false);
   const [showCapturePrimer, setShowCapturePrimer] = useState(false);
   const [capturePrimerHint, setCapturePrimerHint] = useState<string | null>(null);
@@ -568,10 +579,29 @@ export function EditorPage({
   useBackDismiss(showBranchOffModal && 'branch-off', () => {
     if (!branchOffBusy) setShowBranchOffModal(false);
   });
-  useBackDismiss(showUndoPubModal && 'undo-publication', () => {
-    if (!undoPubBusy) setShowUndoPubModal(false);
-  });
   useBackDismiss(showHistory && 'version-history', () => setShowHistory(false));
+  // The version history list closes like any menu: on Esc, on a click elsewhere, and when the
+  // preview takes the focus (the preview is a separate frame, so a click in it never reaches
+  // this page as a click)
+  const historyMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showHistory) return;
+    const close = () => setShowHistory(false);
+    const onPointerDown = (e: PointerEvent) => {
+      if (!historyMenuRef.current?.contains(e.target as Node)) close();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', close);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', close);
+    };
+  }, [showHistory]);
   useBackDismiss(browsingArchive && 'archive-browse', () => setBrowsingArchive(false));
   useBackDismiss(showPageSwitcher && 'page-switcher', () => setShowPageSwitcher(false));
 
@@ -1369,7 +1399,7 @@ export function EditorPage({
     if (!session?.canEdit || checkpoints.length < 1) return;
     const result = await api.undoLast(sessionId);
     if (result.nothingToUndo) {
-      setSyncToast('Nothing left to undo.');
+      setSyncToast('Nothing to undo.');
       return;
     }
     clearStaleFailedPublish();
@@ -1499,6 +1529,23 @@ export function EditorPage({
   const failedPageRequest = Object.values(pageRequestsMap).find(
     (pr) => pr.status === 'failed' || pr.status === 'capped',
   );
+  // The phone chat card shows the new-page card of the latest turn. When that is the page that
+  // failed, its card (with Retry and Delete) is already on screen and needs no notice above it.
+  const latestTurnPageRequestId = (() => {
+    let lastUser = -1;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i]!.role === 'user') {
+        lastUser = i;
+        break;
+      }
+    }
+    let id = lastUser >= 0 ? (entries[lastUser]!.pageRequest?.pageRequestId ?? null) : null;
+    for (let i = lastUser + 1; i < entries.length; i++) {
+      const e = entries[i]!;
+      if (e.role === 'tool' && e.pageRequest) id = e.pageRequest.pageRequestId;
+    }
+    return id;
+  })();
   const needsMobileAttention = Boolean(
     syncReview?.status === 'needs_choices' ||
       syncReview?.status === 'ready_for_review' ||
@@ -1527,21 +1574,21 @@ export function EditorPage({
     }
     if (upstreamNotice?.heldOverlap) {
       return {
-        text: `Live site update overlaps ${upstreamNotice.heldOverlap} file${upstreamNotice.heldOverlap === 1 ? '' : 's'}`,
-        actionLabel: syncing ? 'Syncing…' : 'Review',
+        text: overlapNotice(upstreamNotice.heldOverlap),
+        actionLabel: syncing ? 'Combining…' : OVERLAP_ACTION,
         onAction: () => void handleManualSync(),
         tone: 'amber',
       };
     }
-    if (upstreamNotice?.behind) {
+    if (upstreamNotice?.behind && !isBrowseOnly) {
       return {
-        text: `Live site has ${upstreamNotice.newerCount} newer update${upstreamNotice.newerCount === 1 ? '' : 's'}`,
+        text: newerUpdatesNotice(upstreamNotice.newerCount),
         actionLabel: syncing ? 'Updating…' : 'Get latest',
         onAction: () => void handleManualSync(),
         tone: 'amber',
       };
     }
-    if (failedPageRequest) {
+    if (failedPageRequest && failedPageRequest.pageRequestId !== latestTurnPageRequestId) {
       return {
         text: `Page "${failedPageRequest.title}" needs attention`,
         actionLabel: 'Review',
@@ -1571,25 +1618,6 @@ export function EditorPage({
     }
     return null;
   })();
-
-  const handleConfirmUndoPublication = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!session.mergedSha || !undoPubReason.trim() || undoPubBusy) return;
-    setUndoPubBusy(true);
-    try {
-      const { session: rev } = await api.revertPublication({
-        sessionId: session.id,
-        sha: session.mergedSha,
-        reason: undoPubReason.trim(),
-        title: session.title,
-      });
-      setShowUndoPubModal(false);
-      setUndoPubReason('');
-      onOpenSession(rev.id, { openPublish: true });
-    } finally {
-      setUndoPubBusy(false);
-    }
-  };
 
   const handleConfirmBranchOff = async (newTitle: string) => {
     if (branchOffBusy) return;
@@ -1887,8 +1915,6 @@ export function EditorPage({
                 <AlertTriangle className="h-3.5 w-3.5 text-amber-200" />
                 Review
               </>
-            ) : session.canReviewProposal ? (
-              <>Approve{changedCount > 0 ? ` · ${changedCount}` : ''}</>
             ) : (
               <>Publish{changedCount > 0 ? ` · ${changedCount}` : ''}</>
             )}
@@ -1962,7 +1988,7 @@ export function EditorPage({
           {isBrowseOnly && (
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
               <Eye className="h-3.5 w-3.5 text-stone-500" />
-              Browse &amp; Ask · Read-only
+              Read-only
             </span>
           )}
           {session.activeModelLabel && (
@@ -1973,13 +1999,11 @@ export function EditorPage({
               Site optimization in progress
             </span>
           )}
-          {!session.canEdit && !isBrowseOnly && (
+          {/* Not on your own proposal while it waits for review (the strip below says why editing
+              is paused), and not while the live site updates (the button on the right says so) */}
+          {!session.canEdit && !isBrowseOnly && !session.lockedForReview && session.status !== 'merged' && (
             <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
-              {session.status === 'published'
-                ? 'Published archive'
-                : session.status === 'merged'
-                  ? 'Updating live site…'
-                  : `Read-only (${session.ownerName})`}
+              {session.status === 'published' ? 'Published archive' : `Read-only (${session.ownerName})`}
             </span>
           )}
         </div>
@@ -2022,7 +2046,6 @@ export function EditorPage({
                 <button
                   type="button"
                   onClick={() => {
-                    setUndoPubReason('');
                     setShowUndoPubModal(true);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:border-red-300 hover:text-red-700"
@@ -2071,18 +2094,6 @@ export function EditorPage({
                 <Copy className="h-3.5 w-3.5" />
                 Duplicate into my edit
               </button>
-              {(session.canTakeOver ?? user.isAdmin) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api.takeoverSession(session.id);
-                    await loadSessionMeta();
-                  }}
-                  className="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-stone-800"
-                >
-                  Take over
-                </button>
-              )}
             </>
           )}
 
@@ -2105,8 +2116,7 @@ export function EditorPage({
 
           {session.canEdit && (
             <>
-              {/* Under 768 px there is no room for its label, and the icon alone looks just like
-                  "Reload preview" below it, so there it moves into the … menu. */}
+              {/* Under 768 px there is no room for its label, so there it moves into the … menu. */}
               <button
                 type="button"
                 disabled={syncing || live.busy}
@@ -2115,21 +2125,23 @@ export function EditorPage({
                 title="Bring in the latest live website updates"
                 className="hidden md:inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                {syncing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
                 <span>{syncing ? 'Updating…' : 'Get latest'}</span>
               </button>
 
-              <div className="relative flex items-center">
+              <div ref={historyMenuRef} className="relative flex items-center">
                 <button
                   type="button"
                   disabled={checkpoints.length < 1}
                   data-help-id="chat.undo"
                   onClick={handleUndoLast}
                   title="Undo last change"
+                  aria-label="Undo last change"
                   className="inline-flex items-center gap-1 rounded-l-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
-                  Undo
+                  <span className="xl:hidden">Undo</span>
+                  <span className="hidden xl:inline">Undo last change</span>
                 </button>
                 <button
                   type="button"
@@ -2161,7 +2173,7 @@ export function EditorPage({
                             )}
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-stone-800">{c.summary}</p>
+                                <p className="truncate font-medium text-stone-800">{plainChangeSummary(c.summary, persona)}</p>
                                 <p className="text-[11px] text-stone-400">
                                   {new Date(c.timestamp).toLocaleTimeString()}
                                 </p>
@@ -2226,7 +2238,11 @@ export function EditorPage({
                       }}
                       className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-stone-100 disabled:opacity-40"
                     >
-                      <RefreshCw className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600 ${syncing ? 'animate-spin' : ''}`} />
+                      {syncing ? (
+                        <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-stone-600" />
+                      ) : (
+                        <ArrowDownToLine className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                      )}
                       <span className="min-w-0">
                         <span className="block text-xs font-semibold text-stone-900">
                           {syncing ? 'Updating…' : 'Get latest'}
@@ -2322,12 +2338,12 @@ export function EditorPage({
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-45"
             >
               <Send className="h-3.5 w-3.5" />
-              {session.proposalStatus === 'changes_requested' ? 'Resubmit for review' : 'Send for review'}
+              {session.proposalStatus === 'changes_requested' ? 'Review & resend…' : 'Review & send…'}
             </button>
           ) : session.canWithdrawProposal ? (
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-medium text-slate-800">
-                <Clock className="h-3.5 w-3.5" /> Pending review
+                <Clock className="h-3.5 w-3.5" /> Submitted for review
               </span>
               <button
                 type="button"
@@ -2350,6 +2366,18 @@ export function EditorPage({
             </div>
           ) : session.canReviewProposal ? (
             <div className="flex items-center gap-2">
+              {/* Back to the before/after review screen, as a published edit has. A reviewer's
+                  top bar is the fullest one, so below xl only the icon shows. */}
+              <button
+                type="button"
+                onClick={() => setBrowsingProposalEditor(false)}
+                title="What changed"
+                aria-label="What changed"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 xl:px-3"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">What changed</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowRequestChanges(true)}
@@ -2368,7 +2396,7 @@ export function EditorPage({
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Approve &amp; Publish{changedCount > 0 ? ` · ${changedCount}` : ''}
+                Review &amp; publish{changedCount > 0 ? ` · ${changedCount}` : ''}
               </button>
             </div>
           ) : (session.canPublish ?? session.canEdit) ? (
@@ -2422,13 +2450,16 @@ export function EditorPage({
                   {' — edits are paused so editors see a stable preview.'}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowProposalThread(true)}
-                className="shrink-0 font-semibold text-slate-800 underline decoration-slate-400/60 underline-offset-2 hover:text-slate-950"
-              >
-                Open notes →
-              </button>
+              {/* On a computer the top bar's Review notes button opens the same panel */}
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setShowProposalThread(true)}
+                  className="shrink-0 font-semibold text-slate-800 underline decoration-slate-400/60 underline-offset-2 hover:text-slate-950"
+                >
+                  Open notes →
+                </button>
+              )}
             </div>
           )}
 
@@ -2452,13 +2483,16 @@ export function EditorPage({
                   </>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowProposalThread(true)}
-                className="shrink-0 font-semibold text-amber-900 underline decoration-amber-700/40 underline-offset-2 hover:text-amber-950"
-              >
-                Open notes →
-              </button>
+              {/* On a computer the top bar's Review notes button opens the same panel */}
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setShowProposalThread(true)}
+                  className="shrink-0 font-semibold text-amber-900 underline decoration-amber-700/40 underline-offset-2 hover:text-amber-950"
+                >
+                  Open notes →
+                </button>
+              )}
             </div>
           )}
 
@@ -2481,13 +2515,16 @@ export function EditorPage({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowProposalThread(true)}
-                  className="font-semibold text-stone-800 underline decoration-stone-400/60 underline-offset-2 hover:text-stone-950"
-                >
-                  Open notes →
-                </button>
+                {/* On a computer the top bar's Review notes button opens the same panel */}
+                {isMobile && (
+                  <button
+                    type="button"
+                    onClick={() => setShowProposalThread(true)}
+                    className="font-semibold text-stone-800 underline decoration-stone-400/60 underline-offset-2 hover:text-stone-950"
+                  >
+                    Open notes →
+                  </button>
+                )}
                 {isMobile && (
                   <button
                     type="button"
@@ -2504,13 +2541,16 @@ export function EditorPage({
           {isWithdrawnWithThread && (
             <div className="flex items-center justify-between gap-3 border-b border-[#E7E5E4] bg-stone-50 px-4 py-2 text-xs text-stone-700">
               <span className="truncate">Prior review notes are saved while you revise this draft.</span>
-              <button
-                type="button"
-                onClick={() => setShowProposalThread(true)}
-                className="shrink-0 font-semibold text-stone-800 underline decoration-stone-400/60 underline-offset-2 hover:text-stone-950"
-              >
-                Open notes →
-              </button>
+              {/* On a computer the top bar's Review notes button opens the same panel */}
+              {isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setShowProposalThread(true)}
+                  className="shrink-0 font-semibold text-stone-800 underline decoration-stone-400/60 underline-offset-2 hover:text-stone-950"
+                >
+                  Open notes →
+                </button>
+              )}
             </div>
           )}
         </>
@@ -2574,37 +2614,26 @@ export function EditorPage({
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5">
                 {upstreamNotice.heldOverlap ? (
                   <div className="flex items-center justify-between gap-2">
-                    <span>
-                      An update from the live site overlaps your edits on {upstreamNotice.heldOverlap} page
-                      {upstreamNotice.heldOverlap === 1 ? '' : 's'}.
-                    </span>
+                    <span>{overlapNotice(upstreamNotice.heldOverlap)}</span>
                     <button
                       type="button"
                       disabled={syncing}
                       onClick={() => void handleManualSync()}
                       className="shrink-0 rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-stone-800"
                     >
-                      Combine now
+                      {OVERLAP_ACTION}
                     </button>
                   </div>
                 ) : upstreamNotice.behind ? (
                   <div className="flex items-center justify-between gap-2">
-                    <span>
-                      {isBrowseOnly
-                        ? `Live site was updated — ${upstreamNotice.newerCount} newer update${upstreamNotice.newerCount === 1 ? '' : 's'} published.`
-                        : `The live site has ${upstreamNotice.newerCount} newer update${upstreamNotice.newerCount === 1 ? '' : 's'}.`}
-                    </span>
+                    <span>{newerUpdatesNotice(upstreamNotice.newerCount)}</span>
                     <button
                       type="button"
-                      disabled={isBrowseOnly ? refreshingBrowse || live.busy : syncing}
-                      onClick={() => void (isBrowseOnly ? handleRefreshBrowse() : handleManualSync())}
+                      disabled={syncing}
+                      onClick={() => void handleManualSync()}
                       className="shrink-0 rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
                     >
-                      {isBrowseOnly
-                        ? refreshingBrowse
-                          ? 'Refreshing…'
-                          : 'Refresh preview'
-                        : 'Get latest'}
+                      Get latest
                     </button>
                   </div>
                 ) : null}
@@ -2645,6 +2674,7 @@ export function EditorPage({
                 syncReview.records.length > 0) && (
                 <ConflictCards
                   sessionId={session.id}
+                  persona={persona}
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);
@@ -2717,7 +2747,10 @@ export function EditorPage({
                   </p>
                   <p className="text-xs leading-relaxed text-stone-600">
                     All changes from this update are currently undone in the preview
-                    {session.revertReason ? ` (Reason: “${session.revertReason}”)` : ''}. Click{' '}
+                    {session.revertReason && !(priorThread && priorThread.entries.length > 0)
+                      ? ` (Reason: “${session.revertReason}”)`
+                      : ''}
+                    . Click{' '}
                     <strong>Publish</strong> to undo everything, or tell Halley here if you only
                     want to undo a specific part and keep the rest.
                   </p>
@@ -2774,11 +2807,7 @@ export function EditorPage({
                       <FilePlus className="h-3 w-3" />
                       Add a new page
                     </button>
-                    {[
-                      `What's on this page (${currentRoute})?`,
-                      'Add a new upcoming event',
-                      'Check this page on desktop and mobile',
-                    ].map((starter) => (
+                    {Object.values(chatStarters(currentRoute)).map((starter) => (
                       <button
                         key={starter}
                         type="button"
@@ -2870,7 +2899,7 @@ export function EditorPage({
             {live.runFailure && (
               <div className="flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
                 <div>
-                  <strong>Couldn&apos;t complete request:</strong>{' '}
+                  <strong>{RUN_FAILED_LABEL}</strong>{' '}
                   {formatRunFailureMessage(live.runFailure.detail || live.runFailure.reason)}
                 </div>
                 {canChat && !spend.capped && !live.busy && live.runFailure.reason !== 'nothing_to_answer' && (
@@ -2909,8 +2938,7 @@ export function EditorPage({
             <div className="border-t border-stone-200 p-3 space-y-2 bg-white">
               {!spend.capped && spendPct >= 75 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                  Daily AI budget {Math.round(spendPct)}% used (${spend.spentTodayUsd.toFixed(2)} / $
-                  {(spend.dailyCapUsd + spend.extraGrantedUsd).toFixed(2)})
+                  {budgetUsedLine(spendPct, spend.spentTodayUsd, spend.dailyCapUsd + spend.extraGrantedUsd)}
                 </div>
               )}
 
@@ -2920,13 +2948,15 @@ export function EditorPage({
                     <span>
                       {chips.length} {chips.length === 1 ? 'selection' : 'selections'} attached
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setChips([])}
-                      className="font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 hover:text-red-700"
-                    >
-                      Clear all
-                    </button>
+                    {chips.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setChips([])}
+                        className="font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 hover:text-red-700"
+                      >
+                        Clear all
+                      </button>
+                    )}
                   </div>
                   <div ref={chipRowRef} className="flex flex-wrap gap-1.5">
                     {chips.map((c) => {
@@ -3032,7 +3062,7 @@ export function EditorPage({
                           title={a.filename}
                           className="flex h-9 max-w-[180px] items-center rounded-lg border border-stone-200 bg-[#FAF9F7] px-2.5 pr-3 text-[11px] font-medium text-stone-700"
                         >
-                          <span className="truncate">{a.filename}</span>
+                          <span className="truncate">{attachmentLabel(a.filename)}</span>
                         </div>
                       )}
                       <button
@@ -3052,8 +3082,8 @@ export function EditorPage({
                       type="button"
                       disabled={uploading || capturingScreenshot || isPreviewPaused}
                       onClick={handleScreenshotClick}
-                      title="Take another preview screenshot"
-                      aria-label="Take another preview screenshot"
+                      title="Add a preview screenshot"
+                      aria-label="Add a preview screenshot"
                       className="flex h-12 w-10 flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-stone-300 bg-[#FAF9F7] text-stone-500 transition hover:border-stone-400 hover:text-stone-800 disabled:opacity-40"
                     >
                       <Camera className="h-3.5 w-3.5" />
@@ -3382,7 +3412,6 @@ export function EditorPage({
             busy={live.busy}
             chipCount={chips.length}
             needsAttention={needsMobileAttention}
-            entryPulse={entries.length === 0 && !live.busy}
             completionToast={mobileCompletionToast}
             onTapToast={() => {
               setMobileCompletionToast(null);
@@ -3628,6 +3657,26 @@ export function EditorPage({
                   );
                 }
                 if (entry.role === 'tool') {
+                  // The same cards as the computer chat: an offer of Help, and an edit plan
+                  if (entry.helpOffer) return <OpenHelpCard key={`m-${entry.id}`} summary={entry.helpOffer.summary} />;
+                  if (entry.editProposal) {
+                    return (
+                      <EditProposalCard
+                        key={`m-${entry.id}`}
+                        proposal={entry.editProposal}
+                        isBrowseOnly={isBrowseOnly}
+                        onStartEditing={(proposal) => {
+                          setMobileSheet(null);
+                          openPromoteModal({
+                            initialTitle: proposal.suggestedTitle,
+                            contextMessage: proposal.summary,
+                            applyPrompt: proposal.applyPrompt,
+                            isApply: true,
+                          });
+                        }}
+                      />
+                    );
+                  }
                   if (entry.pageRequest) {
                     const livePr = pageRequestsMap[entry.pageRequest.pageRequestId] ?? entry.pageRequest;
                     return (
@@ -3688,6 +3737,7 @@ export function EditorPage({
                 syncReview.records.length > 0) && (
                 <ConflictCards
                   sessionId={session.id}
+                  persona={persona}
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);
@@ -3793,8 +3843,8 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'menu' && (
         <MobileFullSheet
-          title={session.title}
-          subtitle={`Page: ${currentRoute}`}
+          title="Draft menu"
+          subtitle={session.canEdit ? `Page: ${currentRoute}` : `${session.title} · Page: ${currentRoute}`}
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
@@ -3824,7 +3874,6 @@ export function EditorPage({
                   currentRouteEntry={siteRoutes.find((r) => r.route === currentRoute)}
                   canEdit={session.canEdit}
                   viewport={shownViewport}
-                  inlineMobile
                   onVisibilityChanged={async () => {
                     await loadSessionMeta();
                     reloadPreview(true, 'page_action');
@@ -3881,7 +3930,11 @@ export function EditorPage({
                     }}
                     className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800 disabled:opacity-40"
                   >
-                    <RefreshCw className={`h-4 w-4 text-stone-500 ${syncing ? 'animate-spin' : ''}`} />
+                    {syncing ? (
+                      <RefreshCw className="h-4 w-4 animate-spin text-stone-500" />
+                    ) : (
+                      <ArrowDownToLine className="h-4 w-4 text-stone-500" />
+                    )}
                     {syncing ? 'Updating from live site…' : 'Get latest from live site'}
                   </button>
                   <button
@@ -3947,12 +4000,25 @@ export function EditorPage({
                 </span>
               </button>
 
+              {session.canReviewProposal && session.status !== 'published' && session.status !== 'merged' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheet(null);
+                    setBrowsingProposalEditor(false);
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
+                >
+                  <Camera className="h-4 w-4 text-stone-500" />
+                  What changed
+                </button>
+              )}
+
               {(session.status === 'published' || session.status === 'merged') && session.mergedSha && (
                 <button
                   type="button"
                   onClick={() => {
                     setMobileSheet(null);
-                    setUndoPubReason('');
                     setShowUndoPubModal(true);
                   }}
                   className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-red-700"
@@ -3977,34 +4043,40 @@ export function EditorPage({
                 </button>
               )}
 
+              {session.canTakeOver && session.canEdit && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setMobileSheet(null);
+                    await api.takeoverSession(session.id);
+                    setTakeoverPrompt(false);
+                    await loadSessionMeta();
+                  }}
+                  className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-stone-800"
+                >
+                  <PenLine className="h-4 w-4 shrink-0 text-stone-500" />
+                  <span>
+                    <span className="block">Take over draft</span>
+                    <span className="block text-xs font-normal text-stone-500">
+                      From {session.ownerName}: it becomes yours to finish and publish
+                    </span>
+                  </span>
+                </button>
+              )}
+
               {!session.canEdit && !isBrowseOnly && session.status !== 'published' && session.status !== 'merged' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileSheet(null);
-                      setBranchOffError(null);
-                      setShowBranchOffModal(true);
-                    }}
-                    className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
-                  >
-                    <Copy className="h-4 w-4 text-stone-500" />
-                    Copy to my drafts…
-                  </button>
-                  {(session.canTakeOver ?? user.isAdmin) && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setMobileSheet(null);
-                        await api.takeoverSession(session.id);
-                        await loadSessionMeta();
-                      }}
-                      className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-semibold text-stone-900"
-                    >
-                      Take over draft
-                    </button>
-                  )}
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheet(null);
+                    setBranchOffError(null);
+                    setShowBranchOffModal(true);
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-800"
+                >
+                  <Copy className="h-4 w-4 text-stone-500" />
+                  Copy to my drafts…
+                </button>
               )}
 
               <button
@@ -4054,7 +4126,7 @@ export function EditorPage({
                   )}
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-medium text-stone-900">{c.summary}</p>
+                      <p className="font-medium text-stone-900">{plainChangeSummary(c.summary, persona)}</p>
                       <p className="mt-0.5 text-[11px] text-stone-400">
                         {new Date(c.timestamp).toLocaleTimeString()}
                       </p>
@@ -4106,7 +4178,6 @@ export function EditorPage({
           onUndo={
             session.mergedSha
               ? () => {
-                  setUndoPubReason('');
                   setShowUndoPubModal(true);
                 }
               : undefined
@@ -4114,51 +4185,21 @@ export function EditorPage({
         />
       )}
 
-      {showUndoPubModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 p-4 backdrop-blur-[2px]">
-          <form
-            onSubmit={handleConfirmUndoPublication}
-            className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-5 shadow-xl space-y-4 sm:p-6"
-          >
-            <div>
-              <h3 className="text-base font-semibold text-stone-900">
-                Undo &ldquo;{session.title}&rdquo;?
-              </h3>
-              <p className="mt-1 text-xs text-stone-500">
-                Prepare an undo draft on top of the latest live site so you can review before publishing.
-              </p>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-stone-700">
-                Reason for undoing (required)
-              </label>
-              <input
-                type="text"
-                required
-                value={undoPubReason}
-                onChange={(e) => setUndoPubReason(e.target.value)}
-                placeholder='e.g. "Wrong service time listed"'
-                className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-stone-900 focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowUndoPubModal(false)}
-                className="min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!undoPubReason.trim() || undoPubBusy}
-                className="min-h-[40px] rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
-              >
-                {undoPubBusy ? 'Preparing undo…' : 'Review & undo'}
-              </button>
-            </div>
-          </form>
-        </div>
+      {/* The same dialog as Published History on the dashboard */}
+      {showUndoPubModal && session.mergedSha && (
+        <UndoPublicationDialog
+          target={{
+            title: session.title,
+            sha: session.mergedSha,
+            sessionId: session.id,
+            putBack: session.kind === 'revert',
+          }}
+          onCancel={() => setShowUndoPubModal(false)}
+          onPrepared={(id) => {
+            setShowUndoPubModal(false);
+            onOpenSession(id, { openPublish: true });
+          }}
+        />
       )}
 
       {showNewPageModal && (
@@ -4338,6 +4379,7 @@ export function EditorPage({
 
       <PromoteToEditModal
         open={Boolean(promoteModal)}
+        contributor={isContributorViewer}
         initialTitle={promoteModal?.initialTitle ?? ''}
         contextMessage={promoteModal?.contextMessage}
         isApply={promoteModal?.isApply}

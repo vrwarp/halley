@@ -30,6 +30,14 @@ export type ParsedGoogleUrl =
       message: string;
     };
 
+/**
+ * A Drive folder link is refused. Where the link was typed, the one-sentence `message` of the
+ * parse result is shown next to the field. A pasted link has no such place, so the message box
+ * shows a notice with this heading and body.
+ */
+export const DRIVE_FOLDER_NOTICE_TITLE = "Google Drive folders aren't supported";
+export const DRIVE_FOLDER_NOTICE_BODY = 'Paste a link to a single file instead.';
+
 const GOOGLE_ID_RE = /^[a-zA-Z0-9_-]{8,200}$/;
 const FORMS_SHORT_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 
@@ -184,7 +192,7 @@ export function parseGoogleUrl(raw: string): ParsedGoogleUrl | null {
         supported: false,
         reason: 'drive_folder',
         originalUrl: trimmed,
-        message: "Google Drive folders aren't supported — please paste a link to a single file instead.",
+        message: `${DRIVE_FOLDER_NOTICE_TITLE} — please paste a link to a single file instead.`,
       };
     }
 

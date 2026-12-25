@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface Props {
   pageRequest: PageRequestMetadata;
@@ -40,7 +40,7 @@ export function pageStatusText(status: PageRequestMetadata['status']): string {
     case 'done':
       return 'Page ready';
     case 'capped':
-      return 'Daily AI budget reached — page created, content will need to be added later or ask an admin';
+      return 'Daily AI budget reached. The page is created; Halley can write its content once there is budget again.';
     case 'failed':
       return 'Halley could not finish writing this page';
   }
@@ -58,6 +58,12 @@ export function NewPageCard({
 }: Props) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [busyAction, setBusyAction] = useState<'retry' | 'delete' | null>(null);
+  /** "Delete page" was pressed: the buttons give way to the question, so a slip does not delete a page. */
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // The question belongs to the state it was asked in: if the page moves on (a retry started
+  // elsewhere), it must not be waiting there when the page fails again.
+  useEffect(() => setConfirmingDelete(false), [pageRequest.status]);
+  const canRecover = canEdit && (pageRequest.status === 'failed' || pageRequest.status === 'capped');
 
   const visibility = liveVisibility ?? entryVisibility(pageRequest);
   const isUnlisted = visibility !== 'public';
@@ -146,7 +152,41 @@ export function NewPageCard({
       )}
 
       {/* Recovery actions on failed or capped */}
-      {canEdit && (pageRequest.status === 'failed' || pageRequest.status === 'capped') && (
+      {canRecover && confirmingDelete && (
+        <div role="group" aria-label="Delete this page?" className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="mr-0.5 text-[11px] font-semibold text-stone-900">Delete this page?</span>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={async () => {
+              setBusyAction('delete');
+              try {
+                await onDelete(pageRequest.route);
+              } finally {
+                setBusyAction(null);
+                setConfirmingDelete(false);
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+          >
+            {busyAction === 'delete' ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Trash2 className="h-3 w-3" />
+            )}
+            Delete page
+          </button>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => setConfirmingDelete(false)}
+            className="inline-flex items-center rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
+          >
+            Keep
+          </button>
+        </div>
+      )}
+      {canRecover && !confirmingDelete && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           <button
             type="button"
@@ -172,21 +212,10 @@ export function NewPageCard({
           <button
             type="button"
             disabled={busyAction !== null}
-            onClick={async () => {
-              setBusyAction('delete');
-              try {
-                await onDelete(pageRequest.route);
-              } finally {
-                setBusyAction(null);
-              }
-            }}
+            onClick={() => setConfirmingDelete(true)}
             className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
           >
-            {busyAction === 'delete' ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Trash2 className="h-3 w-3" />
-            )}
+            <Trash2 className="h-3 w-3" />
             Delete page
           </button>
         </div>

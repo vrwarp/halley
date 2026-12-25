@@ -2,7 +2,7 @@
 topic: publishing
 title: Publishing, site checks and going live
 summary: What Publish does step by step, why it is blocked or slow, site checks, overlapping edits, waiting for the live site, undoing, sending for review.
-reviewed: 49815fe
+reviewed: 4f277dc
 sources:
   - packages/web/src/help/error-card/words.ts
   - packages/web/src/components/PublishModal.tsx
@@ -17,6 +17,8 @@ sources:
   - packages/web/src/components/ProposalReviewView.tsx
   - packages/workspace-runner/src/verify.ts
   - packages/control-plane/src/db.ts
+  - packages/web/src/components/UndoPublicationDialog.tsx
+  - packages/web/src/lib/copy.ts
 ---
 
 # Publishing, site checks and going live
@@ -35,16 +37,16 @@ The button is at the top right of the editor. It reads **Publish**, or **Publish
 
 Three things near this button are easily mistaken for it:
 
-- A grey pill with a clock reading **Pending review** is not a button. It means this draft is a proposal that has been sent for review and is waiting for an editor; **Withdraw to edit** beside it takes it back.
+- A grey pill with a clock reading **Submitted for review** is not a button. It means this draft is a proposal that has been sent for review and is waiting for an editor; **Withdraw to edit** beside it takes it back.
 - **Publish · Needs review** has nothing to do with sending for review. It means the last publish attempt needs a look; click it to see why. Usually a check stopped it and nothing went live (**Couldn't publish just yet**). Sometimes the changes were already saved and only the live site has not been confirmed (**Waiting for Your Website to Update**, with **Check again**). The window says which. The amber state also clears by itself after **Ask Halley to fix** runs or after you make a new edit in the draft.
 - An update that is already published has no **Publish** button at all. To change something in it, click **Continue editing** (which starts a new draft from the live site), make the change and publish that; or use **Undo publication**. An old published update cannot be published a second time, and there is no way to put the whole site back to how it was on a given date: **Undo publication** takes back that one update only. If the live site still shows the old version after a publish, publishing again is not the fix (with nothing changed there is nothing to publish); check in the **Review & Publish Changes** window whether the publish finished, then reload the live page.
 
 Clicking it opens the **Review & Publish Changes** window. Nothing goes live until you click **Publish to Live Site** there.
 
-This top button is never greyed out: it can always be clicked and only changes its wording and colour. When someone says "Publish is grey", they mean either **Publish to Live Site** inside the window (see the next section for why) or, for a contributor, **Send for review**. To tell whether a publish happened, read the top button: **Publish** or **Publish · 3** means the changes are still only in the draft; **Publishing…** or **Updating live site…** means it is under way; **Published** means it is done.
+This top button is never greyed out: it can always be clicked and only changes its wording and colour. When someone says "Publish is grey", they mean either **Publish to Live Site** inside the window (see the next section for why) or, for a contributor, **Review & send…**. To tell whether a publish happened, read the top button: **Publish** or **Publish · 3** means the changes are still only in the draft; **Publishing…** or **Updating live site…** means it is under way; **Published** means it is done.
 
 - *Editors and admins* see **Publish**.
-- **Contributors** can never publish, even their own drafts. They see **Send for review** (**Submit** on a phone). See "Sending for review" below.
+- **Contributors** can never publish, even their own drafts. They see **Review & send…** (**Submit** on a phone). See "Sending for review" below.
 - In **Browse & Ask** mode there is nothing to publish; the button is **Start editing**.
 - On someone else's draft that you cannot edit there is no Publish button. The badge reads **Read-only (owner's name)**; use **Duplicate into my edit**.
 
@@ -52,11 +54,11 @@ This top button is never greyed out: it can always be clicked and only changes i
 
 - **Update title** — a short name for this update.
 - **Live vs Draft** — one picture per changed page that compares the live site with your draft. Drag across the picture to wipe between the two (**Drag to wipe**), or use **50/50** and **Highlights**; with **Mobile** / **Desktop** and **Cropped** / **Full page** switches.
-- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Undo** on a line (tooltip **Discard changes to this file**) takes out everything you changed in that file, not just one word; it can be brought back from **Version history**. A font you added is one line however many files it has, and has no **Undo** there; ask Halley to take it out.
+- **What changed (N)** — one plain-language line per change. Words highlighted in green were added; words in red with a line through them were removed. **Discard** on a line (tooltip **Discard changes to this file**) asks **Discard these changes?** first; **Discard** then takes out everything you changed in that file, not just one word, and **Keep** leaves it. What was discarded can be brought back from **Version history**. A font you added is one line however many files it has, and has no **Discard** there; ask Halley to take it out.
 
 To back out without publishing, click **Close** or the X. Your changes stay in the draft.
 
-Publishing sends only what this draft changed, and nothing else on the site is touched: it never changes the site's web address (domain), and the logo, colours or menu change only if this draft changed them. Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Undo** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Undo** works on a whole page or file: it takes every change in it out of the draft (a restore point is saved first, so **Version history** can bring it back), so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work handy for later, you can first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
+Publishing sends only what this draft changed, and nothing else on the site is touched: it never changes the site's web address (domain), and the logo, colours or menu change only if this draft changed them. Publishing sends everything in the draft; there are no tick boxes for publishing only some of it. To hold something back, take it out of the draft first: use **Discard** on its line under **What changed**, or ask Halley in the chat to put that part back as it is on the live site. **Discard** works on a whole page or file: it takes every change in it out of the draft (a restore point is saved first, so **Version history** can bring it back), so it cannot separate two changes made on the same page; for that, ask Halley. To keep the held-back work handy for later, you can first close the window and use **Make a copy…** (in the **…** menu beside **Publish**, or on the dashboard card) so the copy still has it, then remove it from the draft you publish.
 
 **Publish to Live Site** is greyed out when there are no changes (**No file changes selected yet.**), when a **Your choice needed** card is waiting (see "When someone else changed the same thing"), or while a publish is already running. Tapping it while it is greyed out shows the reason in one line beside it.
 
@@ -92,7 +94,8 @@ Publish always runs these checks itself, so nothing unchecked can go live. They 
 *When a check fails during Publish.* Nothing is published and your draft is untouched. The window keeps its **Review & Publish Changes** title; inside it, an amber box is headed **Couldn't publish just yet** with a box for each failed check. Each box names the check and prints what it found, which is where you read the exact page, link or file it objects to.
 
 - **Ask Halley to fix** — closes the window and sends the failure details to Halley in the chat. Publish again when it is done.
-- **Try publishing again** — runs everything again. This uses none of your daily AI budget; **Ask Halley to fix** is a request to Halley and does.
+- **Try publishing again** — runs everything again. This uses none of your daily AI budget; **Ask Halley to fix** is a request to Halley and does. While the amber box shows, this is the button that publishes; the bottom of the window has only **Close**.
+- **Get help** — opens Halley Help already knowing that publishing failed.
 - **The draft changed while publish checks were running. Click Publish again to check and publish the latest version.** — an edit landed mid-check; Halley will not publish something it has not checked.
 - **Blocked: protected .github/\*\* files were modified** — the draft touched the website's protected automation files, which Halley will not publish.
 
@@ -107,7 +110,7 @@ An amber card appears at the top of the window: **Your draft and the live site b
 - **Choose what to keep…** — have a stronger AI model redo the combine. You see a cost estimate before **Retry combining**, then pick **Keep first** or **Use second pass** and click **Apply selected results**. Unavailable when you see **Not enough daily budget remaining. Ask an admin to grant extra allowance.**
 - **Undo update** — takes the other person's update back out of your draft, returning it to how it was before.
 
-When Halley cannot decide, a **Your choice needed** card (the word "version" on it means your wording or your colleague's wording for that one spot; it is not an undo and has nothing to do with **Version history**) explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. Each option shows a short preview of the wording it would keep, so you can read the other person's version before choosing. Then click **Apply choices & combine**. Choosing your own version does not erase the other person's work: it stays in **Published History** as the update they published, and can be read or brought back from there. Nothing is live at this point, and **Undo update** on the amber card puts your draft back to how it was before their update was brought in. Until you do, you see **Resolve the overlapping changes above, then click Publish to Live Site.**
+When Halley cannot decide, a **Your choice needed** card (the word "version" on it means your wording or your colleague's wording for that one spot; it is not an undo and has nothing to do with **Version history**) explains the overlap and offers up to three options (one may be marked **Recommended**), such as **Keep your version**, **Keep (name)'s version (date)** or **Combine both updates**; for a deleted file, **Keep your edited file** / **Accept removal** or **Keep (name)'s updated file** / **Remove the file**. **Something else…** lets you describe what you want. With **Developer** wording each option also shows the start of that version's source. Then click **Apply choices & combine**. Choosing your own version does not erase the other person's work: it stays in **Published History** as the update they published, and can be read or brought back from there. Nothing is live at this point, and **Undo update** on the amber card puts your draft back to how it was before their update was brought in. Until you do, you see **Resolve the overlapping changes above, then try publishing again.**
 
 A contributor meets the same cards in **Review & Send Proposal**; what they choose goes into the proposal an editor then reviews.
 
@@ -119,9 +122,9 @@ When the button and the window say **Published**, Halley has already confirmed t
 
 - Halley re-checks on its own after 2, 5, 10 and 15 minutes, then hourly for a day.
 - **Check again** checks now. Where the site is set up for it, this also asks GitHub to run the rebuild again.
-- The dashboard shows a **Waiting for your website to update** card (**Checking now…** while checking) with its own **Check again**.
+- The dashboard shows a **Waiting for your website to update** card with its own **Check again**. In the window and on the card, **Update details** holds any error and **View on GitHub**.
 - On a phone, **Check website update** in the **…** menu does the same.
-- On a computer, the opened update shows **Updating live site…** and a **Check live update** button. They do the same as **Check again**.
+- On a computer, the opened update has an **Updating live site…** button while Halley is still checking, and **Check live update** once it has stopped. **Check live update** does the same as **Check again**.
 - A later publish also settles it, because each rebuild publishes the whole site.
 
 ## When GitHub has problems
@@ -138,16 +141,16 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 - The update becomes a read-only **Published archive**, opening on **Before vs After** screenshots. Its chat is kept.
 - There is no way to make a draft publish by itself at a set date and time. **Schedule follow-up** on a published update (computer only) has Halley prepare a new draft at a time you choose and email you; a person still publishes it. The `chat-and-editor` topic describes it.
 - **Start new edit** returns you to the dashboard. **Continue editing** (phone: **Continue**) starts a new draft that follows on from this one.
-- **Undo publication** asks for a **Reason for undoing (required)** and prepares an undo draft on top of the latest live site. Nothing changes for visitors until you review it and click **Publish Undo to Live Site**. Untick files you want to keep (the button becomes **Publish Selected Changes**), or use **Edit / partial undo in chat** to undo part of a page. A font has no tick box: the undo always takes back the font change, so to keep the font, use **Edit / partial undo in chat** and ask Halley to leave it in. When the published update was simply wrong (a wrong time or number), publishing a corrected draft is just as quick as undoing and leaves the rest of the update in place. Either way the fix reaches visitors only when its own publish finishes, usually 1–2 minutes.
+- **Undo publication** asks for a **Reason for undoing (required)** and prepares an undo draft on top of the latest live site. Nothing changes for visitors until you review it and click **Publish Undo to Live Site**. Untick files you want to keep (the button becomes **Publish Selected Changes**). To undo only part of a page, click **Close** and tell Halley in the chat what to keep. A font has no tick box: the undo always takes back the font change, so to keep the font, close the window and ask Halley to leave it in. When the published update was simply wrong (a wrong time or number), publishing a corrected draft is just as quick as undoing and leaves the rest of the update in place. Either way the fix reaches visitors only when its own publish finishes, usually 1–2 minutes.
 
 ## Sending for review (contributors)
 
-- **Send for review** opens **Review & Send Proposal**, with the same screenshots and an optional **Note for reviewers**. It runs the same checks as publishing and will not send if one fails (**Couldn't send for review just yet**; use **Ask Halley to fix** or **Try again**). The button is disabled when there are no changes (**Make at least one change before submitting for review**) or Halley is working (**Wait for Halley to finish**).
+- **Review & send…** (**Submit** on a phone) opens **Review & Send Proposal**, with the same screenshots and an optional **Note for reviewers**; **Send for review** in that window sends it. While it is being sent the window's close button reads **Continue in background**; keep the draft open until its top bar says **Submitted for review**. It runs the same checks as publishing and will not send if one fails (**Couldn't send for review just yet**; use **Ask Halley to fix** or **Try again**). The button is disabled when there are no changes (**Make at least one change before submitting for review**) or Halley is working (**Wait for Halley to finish**).
 - Once sent, the draft is paused: **Submitted for review … — edits are paused so editors see a stable preview.** **Withdraw to edit** (phone: **Withdraw**) unlocks it. The pause applies to the contributor only: a reviewing editor can still change the proposal (**Browse & edit**, including asking Halley). The contributor is not notified of such edits; to tell them something, use **Request changes** or **Review notes**.
 - A draft only becomes **Pending review** when its own author clicks **Send for review**; nobody else can send it, and the author can take it back with **Withdraw to edit**.
-- An editor sees it as **Pending review**. The three buttons are together at the top of the open proposal (not on its dashboard card). The editor can **Approve & Publish** (opens the normal publish window; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**; no email is sent, for this or for an approval, so the contributor has to look at their dashboard to see the outcome; the contributor sees **Changes requested** there, and for the editor the proposal moves from **Proposals to review** to **Team drafts (read-only)** marked **Waiting on … to revise**), or **Browse & edit** it themselves.
-- After **Changes requested**, the contributor edits and clicks **Resubmit for review**. Both sides can talk in **Review notes**, which are **not sent to Halley AI**. The notes are not private between two people: every editor who can open the proposal can read them.
-- Editors, staff editors and admins publish their own drafts directly and never see **Pending review** on them. If one of them opens a draft marked **Pending review**, it is a contributor's proposal: use **Approve & Publish** or **Request changes**; **Withdraw to edit** is only for the contributor who sent it.
+- An editor finds it under **Proposals to review** on the dashboard. The three buttons are together at the top of the open proposal (not on its dashboard card). The editor can **Review & publish…** (opens the normal publish window, where **Publish to Live Site** is the step that publishes; greyed out with **No file changes to publish** when the proposal changed nothing), **Request changes** (a note is required, then **Send back for changes**; no email is sent, for this or for an approval, so the contributor has to look at their dashboard to see the outcome; the contributor sees **Changes requested** there, and for the editor the proposal moves from **Proposals to review** to **Team drafts (read-only)** marked **Waiting on … to revise**), or **Browse & edit** it themselves; **What changed** in the top bar then goes back to the comparison.
+- After **Changes requested**, the contributor edits, clicks **Review & resend…** and then **Resubmit for review** in the window. Both sides can talk in **Review notes**, which are **not sent to Halley AI**. The notes are not private between two people: every editor who can open the proposal can read them.
+- Editors, staff editors and admins publish their own drafts directly and never see **Pending review** on them. If one of them opens a proposal from **Proposals to review**, it is a contributor's: use **Review & publish…** or **Request changes**; **Withdraw to edit** is only for the contributor who sent it.
 
 ## Common questions
 
@@ -177,7 +180,7 @@ GitHub is sometimes slow or loses track of work, for minutes or occasionally hou
 
 ## Technical notes (only for users who ask)
 
-- Publishing never pushes straight to the branch that deploys. It pushes the draft to its own branch, opens a pull request against the site's base branch, waits for its CI, squash-merges it, then watches the deploy workflow. If the repository requires checks or reviews that are not satisfied, the merge is refused and nothing goes live. **Technical details** in the window shows the branch and a **View on GitHub** link.
+- Publishing never pushes straight to the branch that deploys. It pushes the draft to its own branch, opens a pull request against the site's base branch, waits for its CI, squash-merges it, then watches the deploy workflow. If the repository requires checks or reviews that are not satisfied, the merge is refused and nothing goes live. **GitHub details** in the window shows the branch and a **View on GitHub** link.
 - When GitHub ran no CI, the merge commit message records "GitHub ran no checks for this change".
 - Re-running a failed deploy from Halley needs the `HALLEY_ACTIONS_GITHUB_TOKEN` setting; without it, re-run the deploy from the Actions tab on GitHub and Halley notices.
 - A pending background-check failure can be lost if the workspace restarts; Publish still blocks on the same failure.

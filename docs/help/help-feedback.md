@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 0d0cf6c
+reviewed: 733e57d
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/replay/ReplayView.tsx
@@ -129,8 +129,8 @@ them nothing by email and sends nothing back about it.
 
 ## For editors and admins: the Help board
 
-**Help cases** in the account menu opens the **Help board** (admins also have it on the **Admin**
-screen, under the **Help** tab). It shows:
+Open **My help** from the account menu and click **Help board** at the top (admins also have it on
+the **Admin** screen, under the **Help** tab). It shows:
 
 - One line about Halley, checked by itself when the board opens (*Checking Halley…* while it runs):
   whether Halley's server, the assistant, email and the link to the developer all answered, for
@@ -176,14 +176,13 @@ this device)*), a case an email made (*no replay check (no device came with it)*
 
 On the **Admin** screen, the **Help** tab has **Help settings** below the board: Help's own small
 daily AI allowance (separate from the editing allowance), the name messages use for the developer,
-where help issues go on GitHub, the model Help uses now with **Change Help's model** (it takes you
-to the **AI & budget** tab, to **Halley Help Model** in the AI models section), and *Help's disk
-cap (MB; the oldest goes first)*, saved with the other settings. The AI models section has
-**Halley Help Model**: the AI Help's own agent uses, from any
-provider Halley is set up with (or follow the install). Next to it, **Help Thinking** sets how much
-that AI thinks before it answers: *Off*, *Low*, *Medium* or *High* (Medium unless an admin changes
-it). More thinking uses more of Help's allowance, and answers take longer. Help always uses its own
-small daily allowance.
+where help issues go on GitHub, **Help's AI model** (the AI Help's own agent uses, from any
+provider Halley is set up with; **Follow the install (now: …)** leaves the choice to the server's
+own setting), **Help Thinking** (how much that AI thinks before it answers: *Off*, *Low*, *Medium*
+or *High*, Medium unless an admin changes it; more thinking uses more of Help's allowance, and
+answers take longer), and *Help's disk cap (MB; the oldest goes first)*. **Save Help settings**
+saves all of them together. Help's model and its thinking are chosen only here; the **AI & budget**
+tab has the models used for editing. Help always uses its own small daily allowance.
 
 The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days, and one
 replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin changes

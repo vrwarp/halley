@@ -1,4 +1,4 @@
-import type { GoogleResourceAttachment } from '@halley/shared';
+import { DRIVE_FOLDER_NOTICE_BODY, type GoogleResourceAttachment } from '@halley/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { parseUserMessageDisplay } from './ChatMessageContent.js';
@@ -109,6 +109,28 @@ describe('GoogleResourceChips', () => {
     expect(html).toContain('Keep private and add a sign-in link button instead');
   });
 
+  it('phone inspector: a private link has "Open in Google" once, next to the steps; other links keep it in the footer', () => {
+    const count = (html: string) => html.split('Open in Google').length - 1;
+    const inspector = (resource: GoogleResourceAttachment) =>
+      renderToStaticMarkup(
+        <GoogleResourceInspector
+          chip={{ status: 'ready', canonicalKey: resource.canonicalKey, resource }}
+          currentRoute="/resources"
+          onChangeIntent={() => {}}
+          onRecheck={() => {}}
+          onClose={() => {}}
+          variant="mobile"
+        />,
+      );
+    const privateHtml = inspector(privateDoc);
+    expect(privateHtml).toContain('How to make it visible on your website:');
+    expect(count(privateHtml)).toBe(1);
+    expect(privateHtml).toContain('Done');
+    expect(count(inspector(publicForm))).toBe(1);
+    // a private link that came without steps still needs its way to Google
+    expect(count(inspector({ ...privateDoc, fixSteps: [] }))).toBe(1);
+  });
+
   it('renders AddGoogleLinkPopover and GoogleFolderNotice', () => {
     const addHtml = renderToStaticMarkup(
       <AddGoogleLinkPopover onSubmitUrl={() => null} onClose={() => {}} />,
@@ -117,12 +139,12 @@ describe('GoogleResourceChips', () => {
     expect(addHtml).toContain('Supports Google Docs, Sheets, Slides, Forms');
 
     const folderHtml = renderToStaticMarkup(
-      <GoogleFolderNotice
-        message="Please paste a link to a single file instead."
-        onDismiss={() => {}}
-      />,
+      <GoogleFolderNotice message={DRIVE_FOLDER_NOTICE_BODY} onDismiss={() => {}} />,
     );
-    expect(folderHtml).toContain("Google Drive folders aren&#x27;t supported");
+    // a heading and a body that say different things
+    expect(folderHtml).toContain("Google Drive folders aren&#x27;t supported</div>");
+    expect(folderHtml).toContain('Paste a link to a single file instead.</div>');
+    expect(folderHtml.split('supported').length - 1).toBe(1);
   });
 
   it('maps type-specific plain-English intent labels', () => {

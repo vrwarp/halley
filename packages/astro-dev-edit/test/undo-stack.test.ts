@@ -108,4 +108,26 @@ describe('EditUndoStack pairing and concurrency', () => {
       await fs.rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it('refuses to undo a file that changed afterwards, and points to Version history by its name in the app', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-undo-stale-'));
+    try {
+      const rel = 'src/pages/stale.astro';
+      const abs = path.join(tmp, rel);
+      await fs.mkdir(path.dirname(abs), { recursive: true });
+      const stack = new EditUndoStack();
+      stack.record({ relFile: rel, summary: 'edit', beforeSource: '<p>0</p>\n', afterSource: '<p>1</p>\n' });
+      await fs.writeFile(abs, '<p>changed by something else</p>\n');
+
+      const undone = await stack.undo(tmp, new PerFileMutex());
+      expect(undone.ok).toBe(false);
+      if (!undone.ok) {
+        expect(undone.code).toBe(409);
+        expect(undone.error).toBe('File was modified since this edit. Use Version history to restore an earlier version.');
+      }
+      expect(await fs.readFile(abs, 'utf8')).toBe('<p>changed by something else</p>\n');
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

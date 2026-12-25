@@ -163,14 +163,15 @@ export const HelpSettingsSchema = z.object({
   /** Decision 1: messages name the developer by first name, or say "the developer". */
   developerName: z.string().trim().max(40).nullable(),
   /**
-   * The model Help's agent runs on (`haiku-latest`, `opencode-go/<id>`), picked in Admin → Models.
+   * The model Help's agent runs on (`haiku-latest`, `opencode-go/<id>`), picked in Admin → Help,
+   * under Help settings.
    * Null: follow the install (a small Anthropic model when the assistant runs on Anthropic, the
    * assistant's own model otherwise).
    */
   model: z.string().trim().max(160).nullable().default(null),
   /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (Help then shows its plain form). */
   modelInUse: z.string().default('none'),
-  /** How much Help's agent thinks before it answers, picked in Admin → Models. */
+  /** How much Help's agent thinks before it answers, picked in Admin → Help, under Help settings. */
   thinkingLevel: ThinkingLevelSchema.default(DEFAULT_HELP_THINKING_LEVEL),
   /** Where help issues go (decision 7: Halley's own code repository, `vrwarp/halley`). Null: the default. */
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().default(null),

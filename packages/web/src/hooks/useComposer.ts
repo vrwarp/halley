@@ -6,6 +6,7 @@ import type {
   StagedAttachment,
 } from '@halley/shared';
 import {
+  DRIVE_FOLDER_NOTICE_BODY,
   elementKey,
   extractGoogleUrlsFromText,
   friendlyElementKind,
@@ -53,6 +54,33 @@ export function isAttachable(file: { name: string; type: string }): boolean {
 /** What the file picker offers; the same kinds `isAttachable` accepts. */
 export const ATTACH_ACCEPT = `image/*,application/pdf,.docx,${DOCX_TYPE},.woff2,.woff,.ttf,.otf`;
 
+/**
+ * The message that is sent when Send is pressed with nothing typed. The phone shows this same
+ * text in its instant bubble, so what appears there is what Halley receives.
+ */
+export function defaultPromptFor(draft: {
+  chipCount: number;
+  attachments: ReadonlyArray<{ mimeType: string }>;
+  /** Titles of the Google links that are ready to send. */
+  googleTitles: readonly string[];
+}): string {
+  const { chipCount, attachments, googleTitles } = draft;
+  if (googleTitles.length > 0 && chipCount === 0 && attachments.length === 0) {
+    return googleTitles.length === 1
+      ? `Please add "${googleTitles[0]}" to this page using my selected mode.`
+      : 'Please add these attached Google resources to this page.';
+  }
+  if (attachments.length > 0 && chipCount === 0) {
+    // "photo" only when every attachment is one: a PDF, Word document or font is a file
+    return attachments.every((a) => a.mimeType.startsWith('image/'))
+      ? 'Please use the attached photo.'
+      : 'Please use the attached file.';
+  }
+  return chipCount === 1
+    ? 'What is this section on the page and how could I update or improve it?'
+    : 'How could I update or improve these selected sections?';
+}
+
 /** The chat composer draft: text, attached element chips, staged image uploads, Google resources and sending. */
 export function useComposer({ sessionId, canEdit, editorContext, dispatch }: UseComposerOptions) {
   // The unsent prompt text survives leaving the editor (Back, reload, the PWA being killed).
@@ -69,6 +97,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
   const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
   const [googleChips, setGoogleChips] = useState<GoogleChipState[]>([]);
   const [activeGoogleKey, setActiveGoogleKey] = useState<string | null>(null);
+  /** Body of the notice for a refused Drive folder link that has no field of its own to report in (a pasted link). */
   const [folderNotice, setFolderNotice] = useState<string | null>(null);
   /** Names of dropped or picked files that were left out because Halley can't read their type. */
   const [skippedFiles, setSkippedFiles] = useState<string | null>(null);
@@ -86,7 +115,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
   /**
    * Inspects a Google Docs/Sheets/Slides/Forms/Drive-file URL via the control plane
    * (without calling the LLM agent) and attaches it as a smart chip.
-   * Returns a synchronous validation error string if invalid/folder, or `null` if accepted.
+   * Returns a synchronous validation error string if invalid/folder, or `null` if accepted. The
+   * caller (the "Attach a Google link" field) shows that error itself, so no notice is raised here.
    */
   const attachGoogleUrl = (rawUrl: string): string | null => {
     if (!canEdit) return 'Session is read-only.';
@@ -94,10 +124,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     if (!parsed) {
       return 'Please paste a Google Docs, Sheets, Slides, Forms, or Drive file link.';
     }
-    if (!parsed.supported) {
-      setFolderNotice(parsed.message);
-      return parsed.message;
-    }
+    if (!parsed.supported) return parsed.message;
 
     const key = parsed.canonicalKey;
     setFolderNotice(null);
@@ -138,7 +165,8 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
       .catch((err) => {
         const msg = errorMessage(err);
         if (/folder/i.test(msg)) {
-          setFolderNotice(msg);
+          // Found to be a folder only after the link field had closed: the notice is all there is.
+          setFolderNotice(DRIVE_FOLDER_NOTICE_BODY);
           setGoogleChips((prev) => prev.filter((c) => c.canonicalKey !== key));
           return;
         }
@@ -237,11 +265,12 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     if (extracted.supported.length === 0 && extracted.rejectedFolders.length === 0) {
       return false;
     }
-    if (extracted.rejectedFolders.length > 0) {
-      setFolderNotice(extracted.rejectedFolders[0]!.message);
-    }
     for (const item of extracted.supported) {
       attachGoogleUrl(item.originalUrl);
+    }
+    // after the links above, each of which clears the notice when it is accepted
+    if (extracted.rejectedFolders.length > 0) {
+      setFolderNotice(DRIVE_FOLDER_NOTICE_BODY);
     }
     return extracted.isOnlyGoogleUrls;
   };
@@ -254,16 +283,11 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
       .map((c) => c.resource);
     const sentGoogleKeys = new Set(readyGoogleResources.map((r) => r.canonicalKey));
 
-    const defaultEmptyPrompt =
-      readyGoogleResources.length > 0 && chips.length === 0 && attachments.length === 0
-        ? readyGoogleResources.length === 1
-          ? `Please add "${readyGoogleResources[0]!.title}" to this page using my selected mode.`
-          : 'Please add these attached Google resources to this page.'
-        : attachments.length > 0 && chips.length === 0
-          ? 'Please use the attached photo.'
-          : chips.length === 1
-            ? 'What is this section on the page and how could I update or improve it?'
-            : 'How could I update or improve these selected sections?';
+    const defaultEmptyPrompt = defaultPromptFor({
+      chipCount: chips.length,
+      attachments,
+      googleTitles: readyGoogleResources.map((r) => r.title),
+    });
     return sendPromptDraft({
       draft: { input, chips, attachments },
       overrideText,

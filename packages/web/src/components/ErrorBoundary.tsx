@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { ErrorCard, type ErrorCardSafety } from '../help/error-card/ErrorCard.js';
+import { ErrorCard } from '../help/error-card/ErrorCard.js';
 import { HELP_OFF, HelpContext, type HelpApi } from '../help/HelpProvider.js';
 import { getRecorder } from '../help/instance.js';
 import { recordError } from '../help/instrument.js';
@@ -42,12 +42,11 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     const { error, code, failedTries } = this.state;
     if (!error) return this.props.children;
-    const safety: ErrorCardSafety = 'server_kept';
     return (
       <ErrorCard
         fullScreen
         code={code}
-        safety={safety}
+        safety="server_kept"
         failedTries={failedTries}
         onTryAgain={() => {
           this.tries += 1;
@@ -78,7 +77,6 @@ export function LoadErrorScreen({
   onRetry,
   onCarryOn,
   carryOnLabel,
-  safety = 'server_kept',
 }: {
   message: string;
   /** The technical words, folded under "Technical details" on the card. */
@@ -87,7 +85,6 @@ export function LoadErrorScreen({
   onRetry: () => void;
   onCarryOn?: () => void;
   carryOnLabel?: string;
-  safety?: ErrorCardSafety;
 }) {
   return (
     <HelpContext.Consumer>
@@ -100,7 +97,7 @@ export function LoadErrorScreen({
             fullScreen
             testId="load-error"
             code={code}
-            safety={safety}
+            safety="server_kept"
             what={message}
             details={details}
             onTryAgain={onRetry}

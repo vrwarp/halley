@@ -17,7 +17,6 @@ interface VisibilityPopoverProps {
   visibility: PageVisibility;
   viewport?: 'desktop' | 'tablet' | 'mobile';
   inline?: boolean;
-  className?: string;
   onClose: () => void;
   onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
 }
@@ -28,7 +27,6 @@ export function PageVisibilityPopover({
   visibility,
   viewport,
   inline = false,
-  className,
   onClose,
   onVisibilityChanged,
 }: VisibilityPopoverProps) {
@@ -56,10 +54,9 @@ export function PageVisibilityPopover({
   return (
     <div
       className={
-        className ??
-        (inline
+        inline
           ? 'rounded-xl border border-stone-200 bg-white p-3 space-y-2.5'
-          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]')
+          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]'
       }
     >
       <p className="text-xs font-semibold text-stone-900">
@@ -121,7 +118,6 @@ interface RenamePopoverProps {
   sessionId: string;
   currentRoute: string;
   inline?: boolean;
-  className?: string;
   onClose: () => void;
   onRenamed: (newRoute: string) => Promise<void>;
 }
@@ -130,7 +126,6 @@ export function PageRenamePopover({
   sessionId,
   currentRoute,
   inline = false,
-  className,
   onClose,
   onRenamed,
 }: RenamePopoverProps) {
@@ -221,10 +216,9 @@ export function PageRenamePopover({
     <form
       onSubmit={handleRenameSubmit}
       className={
-        className ??
-        (inline
+        inline
           ? 'rounded-xl border border-stone-200 bg-white p-3 space-y-2.5'
-          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]')
+          : 'absolute left-0 top-9 z-40 w-80 max-w-[calc(100cqw-74px)] rounded-xl border border-stone-200 bg-white p-3 shadow-lg space-y-2.5 @[408px]:max-w-[calc(100cqw-110px)]'
       }
     >
       <p className="text-xs font-semibold text-stone-900">Change page URL</p>
@@ -298,18 +292,17 @@ interface Props {
   currentRouteEntry?: SiteRouteEntryDto;
   canEdit: boolean;
   viewport?: 'desktop' | 'tablet' | 'mobile';
-  inlineMobile?: boolean;
   onVisibilityChanged: (route: string, visibility: PageVisibility) => Promise<void>;
   onRenamed: (newRoute: string) => Promise<void>;
 }
 
+/** The current page's visibility and address, as shown in the phone's draft menu. */
 export function PageToolbarControls({
   sessionId,
   currentRoute,
   currentRouteEntry,
   canEdit,
   viewport,
-  inlineMobile = false,
   onVisibilityChanged,
   onRenamed,
 }: Props) {
@@ -328,7 +321,7 @@ export function PageToolbarControls({
   }
 
   return (
-    <div className={inlineMobile ? 'space-y-2.5' : 'relative flex items-center gap-1'}>
+    <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5">
         {/* 1. Change hidden / unlisted status */}
         <button
@@ -339,12 +332,10 @@ export function PageToolbarControls({
             isUnlisted
               ? 'border-stone-300 bg-[#EFECE7] text-stone-800 hover:bg-stone-200/80'
               : 'border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:text-stone-900'
-          } ${inlineMobile ? 'min-h-[38px]' : 'px-2 py-1 text-[11px]'}`}
+          } min-h-[38px]`}
         >
           {isUnlisted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          <span className={inlineMobile ? '' : 'hidden md:inline'}>
-            {VISIBILITY_LABEL[visibility]}
-          </span>
+          <span>{VISIBILITY_LABEL[visibility]}</span>
         </button>
 
         {/* 2. Change page URL / path */}
@@ -357,10 +348,10 @@ export function PageToolbarControls({
             openPopover === 'rename'
               ? 'border-stone-400 bg-stone-100 text-stone-900'
               : 'border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:text-stone-900'
-          } ${inlineMobile ? 'min-h-[38px]' : 'px-2 py-1 text-[11px]'}`}
+          } min-h-[38px]`}
         >
           <Pencil className="h-3.5 w-3.5" />
-          <span className={inlineMobile ? '' : 'hidden lg:inline'}>Rename URL</span>
+          <span>Rename URL</span>
         </button>
       </div>
 
@@ -370,7 +361,7 @@ export function PageToolbarControls({
           currentRoute={currentRoute}
           visibility={visibility}
           viewport={viewport}
-          inline={inlineMobile}
+          inline
           onClose={() => setOpenPopover(null)}
           onVisibilityChanged={onVisibilityChanged}
         />
@@ -380,7 +371,7 @@ export function PageToolbarControls({
         <PageRenamePopover
           sessionId={sessionId}
           currentRoute={currentRoute}
-          inline={inlineMobile}
+          inline
           onClose={() => setOpenPopover(null)}
           onRenamed={onRenamed}
         />

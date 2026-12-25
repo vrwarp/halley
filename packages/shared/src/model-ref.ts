@@ -202,11 +202,12 @@ export function formatRunFailureMessage(raw: string | null | undefined): string 
   ) {
     return 'OpenCode Go quota exceeded (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin → Models.';
   }
-  if (lower.includes('daily ai editing budget')) {
+  // "Daily AI editing budget" is how servers before this wording put it
+  if (lower.includes('daily ai budget') || lower.includes('daily ai editing budget')) {
     // Preserve the dollar figure if present in a clean sentence
-    const budgetMatch = trimmed.match(/Daily AI editing budget[^"\n}]*/i);
+    const budgetMatch = trimmed.match(/Daily AI (?:editing )?budget[^"\n}]*/i);
     if (budgetMatch) return budgetMatch[0].trim();
-    return 'Daily AI editing budget reached for today. Ask an admin to grant extra allowance.';
+    return 'Daily AI budget reached. Ask an admin to grant extra allowance to keep sending requests.';
   }
 
   // Try extracting nested JSON `error.message` from SDK wrappers like `429: {"type":"error","error":{"message":"..."}}`

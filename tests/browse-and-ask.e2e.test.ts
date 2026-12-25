@@ -5,7 +5,7 @@
  * via Playwright request routing. Verifies:
  *  1. Dashboard split hero ("Browse & Ask" + "Start a new website edit") and private "Browse & Ask"
  *     tab with `lastSummary` snippet and 10-day `Expiring soon · Xd left` warning badge.
- *  2. One-click Browse & Ask launch -> neutral "Browse & Ask · Read-only" header pill, "Start editing"
+ *  2. One-click Browse & Ask launch ("Start a chat") -> neutral "Read-only" header pill, "Start editing"
  *     CTA, and full-width "Live site was updated — Refresh preview" strip.
  *  3. Clicking write controls in PreviewToolbar ("Edit" mode, "+ Page") opens PromoteToEditModal.
  *  4. Inline EditProposalCard ("Start editing & apply") opens PromoteToEditModal pre-filled with
@@ -335,7 +335,7 @@ describe('Browse & Ask E2E', () => {
       await page.getByText('Expiring soon · 8d left').waitFor();
 
       // One-click Browse & Ask launch from hero
-      await page.getByRole('button', { name: /Open Browse & Ask|Browse & Ask/i }).first().click();
+      await page.getByRole('button', { name: 'Start a chat', exact: true }).click();
       await page.waitForURL(/session=b-new/);
       expect(calls.created).toEqual([{ kind: 'browse' }]);
     } finally {
@@ -349,8 +349,8 @@ describe('Browse & Ask E2E', () => {
       await page.goto(`${APP}/?session=b1`);
       await page.frameLocator('iframe').locator('#h').waitFor();
 
-      // Header shows Browse & Ask · Read-only pill and Start editing CTA (not Publish)
-      await page.getByText('Browse & Ask · Read-only').waitFor();
+      // Header shows the Read-only pill and Start editing CTA (not Publish)
+      await page.getByText('Read-only', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Start editing', exact: true }).waitFor();
       expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
 
@@ -383,10 +383,10 @@ describe('Browse & Ask E2E', () => {
       await dialog.waitFor({ state: 'detached' });
 
       // Clicking "Start editing & apply" on inline EditProposalCard pre-fills suggestedTitle and promotes with applyPrompt
-      await page.getByText('Ready to make this edit').waitFor();
+      await page.getByText('Edit plan', { exact: true }).waitFor();
       await page.getByRole('button', { name: /Start editing & apply/i }).click();
       await dialog.waitFor();
-      await dialog.getByRole('heading', { name: 'Start editing & apply' }).waitFor();
+      await dialog.getByRole('heading', { name: 'Name this edit' }).waitFor();
       const titleInput = dialog.locator('#promote-title-input');
       expect(await titleInput.inputValue()).toBe(PROPOSAL.suggestedTitle);
 
@@ -403,7 +403,7 @@ describe('Browse & Ask E2E', () => {
 
       // Editor has transitioned in-place to Active Draft
       await page.getByRole('button', { name: /^Publish/ }).waitFor();
-      expect(await page.getByText('Browse & Ask · Read-only').count()).toBe(0);
+      expect(await page.getByText('Read-only', { exact: true }).count()).toBe(0);
       await page.getByText('Edit started — full conversation carried over').waitFor();
     } finally {
       await close();

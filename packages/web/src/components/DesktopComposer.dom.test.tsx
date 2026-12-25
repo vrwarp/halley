@@ -51,7 +51,8 @@ describe('DesktopComposer (DOM)', () => {
     fireEvent.click(addBtn);
     expect(props.onCloseOtherPopovers).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('menu', { name: 'Add to message' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /Photo or PDF/i })).toBeTruthy();
+    // it also takes Word files and fonts, so the entry is not called "Photo or PDF"
+    expect(screen.getByRole('menuitem', { name: 'Photo or file A photo, PDF, Word document or font' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Screenshot preview/i })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Google link/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
@@ -144,7 +145,8 @@ describe('DesktopComposer (DOM)', () => {
   it('shows calm budget reached status when spendCapped is true', () => {
     render(<DesktopComposer {...makeProps({ spendCapped: true })} />);
     const status = screen.getByRole('status');
-    expect(status.textContent).toContain('Daily AI budget reached');
+    // the same two sentences as on a phone
+    expect(status.textContent).toBe('Daily AI budget reachedAsk an admin to grant extra allowance to keep sending requests.');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

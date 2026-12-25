@@ -64,9 +64,9 @@ describe('formatRunFailureMessage', () => {
     ).toContain('OpenCode Go quota exceeded');
     expect(
       formatRunFailureMessage(
-        '429 {"type":"error","error":{"type":"rate_limit_error","message":"Daily AI editing budget ($10.00) reached for today."}}',
+        '429 {"type":"error","error":{"type":"rate_limit_error","message":"Daily AI budget ($10.00) reached. Ask an admin to grant extra allowance to keep sending requests."}}',
       ),
-    ).toContain('Daily AI editing budget ($10.00) reached for today.');
+    ).toBe('Daily AI budget ($10.00) reached. Ask an admin to grant extra allowance to keep sending requests.');
     expect(formatRunFailureMessage('500 {"error":{"message":"Upstream overloaded"}}')).toBe('Upstream overloaded');
   });
 

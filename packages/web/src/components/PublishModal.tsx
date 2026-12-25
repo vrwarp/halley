@@ -12,7 +12,6 @@ import {
   ExternalLink,
   Loader2,
   Lock,
-  MessageSquare,
   RefreshCw,
   Send,
   Sparkles,
@@ -50,7 +49,9 @@ interface Props {
   onSubmittedProposal?: (session: EditorSessionDto) => void;
 }
 
-const STEPS: Array<{ key: string; label: string; detail: string }> = [
+// A step's detail shows only while that step is running; the last step never runs (reaching it
+// is "published"), so it has none.
+const STEPS: Array<{ key: string; label: string; detail?: string }> = [
   {
     key: 'rebasing',
     label: 'Updating with latest live site',
@@ -74,11 +75,10 @@ const STEPS: Array<{ key: string; label: string; detail: string }> = [
   {
     key: 'published',
     label: 'Live on your website',
-    detail: 'Everything is live for visitors now.',
   },
 ];
 
-const PROPOSE_STEPS: Array<{ key: string; label: string; detail: string }> = [
+const PROPOSE_STEPS: Array<{ key: string; label: string; detail?: string }> = [
   {
     key: 'syncing',
     label: 'Updating with latest live site',
@@ -151,6 +151,10 @@ export function PublishModal({
   const [loadingRoutesByViewport, setLoadingRoutesByViewport] = useState<
     Record<'mobile' | 'desktop', Record<string, boolean>>
   >({ mobile: {}, desktop: {} });
+  /** Pages whose screenshots did not arrive: the review offers "Try again" in their place. */
+  const [failedRoutesByViewport, setFailedRoutesByViewport] = useState<
+    Record<'mobile' | 'desktop', Record<string, boolean>>
+  >({ mobile: {}, desktop: {} });
   const [mergeReview, setMergeReview] = useState<MergeReviewStateDto | null>(null);
   const [excludedPaths, setExcludedPaths] = useState<Record<string, boolean>>({});
   const [loadingChanges, setLoadingChanges] = useState(true);
@@ -210,6 +214,7 @@ export function PublishModal({
     setPagesByViewport({ mobile: {}, desktop: {} });
     setFullPagesByViewport({ mobile: {}, desktop: {} });
     setLoadingRoutesByViewport({ mobile: {}, desktop: {} });
+    setFailedRoutesByViewport({ mobile: {}, desktop: {} });
   };
 
   const fetchRoutesForViewport = (vp: 'mobile' | 'desktop', routes: string[]) => {
@@ -223,6 +228,11 @@ export function PublishModal({
     setLoadingRoutesByViewport((prev) => {
       const nextVp = { ...prev[vp] };
       for (const r of routes) nextVp[r] = true;
+      return { ...prev, [vp]: nextVp };
+    });
+    setFailedRoutesByViewport((prev) => {
+      const nextVp = { ...prev[vp] };
+      for (const r of routes) delete nextVp[r];
       return { ...prev, [vp]: nextVp };
     });
 
@@ -250,11 +260,17 @@ export function PublishModal({
           }));
         })
         .catch((err) => {
-          // Aborts (modal closed / viewport switched) or a transient per-route error: that route
-          // just shows no diff.
+          // Aborts (window closed, or publishing started) are expected: not reported as failures.
           if (!(err instanceof DOMException && err.name === 'AbortError')) {
             reportIgnored(err, `screenshot diff failed for ${route}`);
           }
+          // Either way this page has no screenshots: its place in the review says so, with
+          // "Try again" (unless the review was reloaded meanwhile and no longer wants them).
+          if (generationRef.current !== gen) return;
+          setFailedRoutesByViewport((prev) => ({
+            ...prev,
+            [vp]: { ...prev[vp], [route]: true },
+          }));
         })
         .finally(() => {
           if (generationRef.current !== gen) return;
@@ -386,12 +402,15 @@ export function PublishModal({
     .slice(0, 4)
     .map((c) => (c.grouped ? c.title : c.path === '.halley.json' ? 'editor settings' : c.path).replace(/^src\/pages\//, '').replace(/^public\//, ''))
     .join(', ')}${includedCards.length > 4 ? ` and ${includedCards.length - 4} more` : ''}.`;
-  const plainSummary =
+  // Shown under the title. The file list is not: "What changed" right below lists the same
+  // changes in plain words. It is still what gets sent as the publish summary.
+  const summaryNote =
     includedCards.length === 0
       ? 'No file changes selected yet.'
       : isUndoMode && !hasExcludedFiles && session.revertReason
         ? `Undo publication: ${session.revertReason}`
-        : fileListSummary;
+        : null;
+  const plainSummary = summaryNote ?? fileListSummary;
 
   const hasPendingChoices = mergeReview?.status === 'needs_choices';
 
@@ -587,7 +606,9 @@ export function PublishModal({
   const activePages = targetRoutes
     .map((r) => activePagesMap[r])
     .filter((p): p is VisualDiffPageDto => Boolean(p));
-  const anyScreenshotsLoading = Object.values(activeLoadingRoutes).some(Boolean);
+  // A failure card (a publish or proposal that failed, or one that could not start) carries its own
+  // "try again": a second publish button in the footer would only repeat it.
+  const retryIsInCard = isFailed || (startFailed !== null && !isProposeMode);
   const vv = useVisualViewport();
   const progressPct = isPublished
     ? 100
@@ -619,11 +640,6 @@ export function PublishModal({
                       ? 'Review & Undo Publication'
                       : 'Review & Publish Changes'}
             </h2>
-            {isProposeMode && !isInFlight && (
-              <p className="mt-0.5 text-xs text-stone-500">
-                Checks your pages just like publishing, then sends your preview to an editor.
-              </p>
-            )}
           </div>
           <button
             type="button"
@@ -656,12 +672,11 @@ export function PublishModal({
                   }}
                   className="w-full rounded-xl border border-stone-300 bg-[#FAF9F7] px-3.5 py-2 text-sm text-stone-900 outline-none focus:border-amber-600 focus:bg-white"
                 />
-                <p className="mt-2 text-xs text-stone-500">{plainSummary}</p>
+                {summaryNote && <p className="mt-2 text-xs text-stone-500">{summaryNote}</p>}
                 {isUndoMode && (
                   <p className="mt-1.5 text-[11px] text-stone-500">
-                    Want to undo only part of a page? Click{' '}
-                    <strong className="font-medium text-stone-700">Edit / partial undo in chat</strong>{' '}
-                    below and tell Halley what to keep.
+                    Want to undo only part of a page? Close this window and tell Halley in the chat
+                    what to keep.
                   </p>
                 )}
               </div>
@@ -673,6 +688,7 @@ export function PublishModal({
                   <ConflictCards
                     sessionId={session.id}
                     review={mergeReview}
+                    persona={persona}
                     onUpdated={(next) => {
                       setMergeReview(next);
                       void onChangedFilesUpdated();
@@ -710,6 +726,8 @@ export function PublishModal({
                   pages={activePages}
                   targetRoutes={targetRoutes}
                   loadingRoutes={activeLoadingRoutes}
+                  failedRoutes={failedRoutesByViewport[activeViewport]}
+                  onRetryRoute={(route) => fetchRoutesForViewport(activeViewport, [route])}
                   fullPagesByRoute={activeFullPagesMap}
                   onRequestFullDiff={handleRequestFullDiff}
                   isUndoMode={isProposeMode ? false : isUndoMode}
@@ -722,11 +740,8 @@ export function PublishModal({
                           setExcludedPaths((prev) => ({ ...prev, [filePath]: !inc }))
                   }
                   onRevertFile={(filePath) => void handleRevertFile(filePath)}
-                  onRequestScreenshots={() => fetchRoutesForViewport(activeViewport, targetRoutes)}
-                  loadingScreenshots={anyScreenshotsLoading}
                   screenshotViewport={activeViewport}
                   onSelectScreenshotViewport={handleSelectViewport}
-                  screenshotsEnabled={true}
                 />
               )}
 
@@ -767,7 +782,7 @@ export function PublishModal({
                       <p className="text-sm font-semibold text-stone-900 truncate">
                         {title.trim() || (isUndoMode ? 'Undo publication' : 'Site update')}
                       </p>
-                      <p className="mt-0.5 text-xs text-stone-500">{plainSummary}</p>
+                      {summaryNote && <p className="mt-0.5 text-xs text-stone-500">{summaryNote}</p>}
                     </div>
                     {!isPublished && (
                       <span className="shrink-0 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-stone-600 tabular-nums">
@@ -845,16 +860,22 @@ export function PublishModal({
                   </div>
                 ) : (
                   <p className="text-[11px] leading-relaxed text-stone-500">
-                    Usually takes 1–2 minutes. Every page and link is checked before updating the live website.
+                    {isProposeMode
+                      ? 'Usually takes about a minute. Every page and link is checked before your proposal is sent.'
+                      : 'Usually takes 1–2 minutes. Every page and link is checked before updating the live website.'}
                   </p>
                 )}
               </div>
 
-              {/* Summary of changes going live */}
+              {/* Summary of changes going live (or, for a proposal, going to an editor) */}
               {changes.length > 0 && (
                 <div>
                   <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-stone-500">
-                    {isPublished ? `Published changes (${changes.length})` : `Changes being published (${changes.length})`}
+                    {isPublished
+                      ? `Published changes (${changes.length})`
+                      : isProposeMode
+                        ? `Changes being sent (${changes.length})`
+                        : `Changes being published (${changes.length})`}
                   </h4>
                   <div className="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
                     {changes.map((card) => (
@@ -884,7 +905,7 @@ export function PublishModal({
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/60 pt-2.5">
                 <details className="text-xs text-stone-600">
                   <summary className="cursor-pointer font-medium text-stone-500 hover:text-stone-800">
-                    Technical details
+                    Update details
                   </summary>
                   <div className="mt-2 space-y-1.5 rounded-lg bg-amber-50/80 px-3 py-2 text-[11px] text-stone-600">
                     {errorMsg && <p>{errorMsg}</p>}
@@ -956,7 +977,7 @@ export function PublishModal({
                 {!isProposeMode && state === 'failed_conflict' ? (
                   hasPendingChoices ? (
                     <p className="text-xs font-medium text-amber-950">
-                      Resolve the overlapping changes above, then click Publish to Live Site.
+                      Resolve the overlapping changes above, then try publishing again.
                     </p>
                   ) : (
                     <button
@@ -1037,6 +1058,18 @@ export function PublishModal({
                     </button>
                   </>
                 )}
+                {/* The card's own words point at Get help, so it is here, one tap away. It carries the
+                    error card's id, so Help's replay reads the tap as its own step, not the person's. */}
+                {!isProposeMode && (
+                  <button
+                    type="button"
+                    data-help-id="error-card.get-help"
+                    onClick={() => help.open({ source: 'error_card', situation: 'publish_failed' })}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CFE0D5] bg-[#F3F8F5] px-3.5 py-2 text-xs font-semibold text-[#2F5D4A] hover:bg-[#E3EEE7]"
+                  >
+                    Get help
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1048,7 +1081,7 @@ export function PublishModal({
                 onClick={() => setShowDetails(!showDetails)}
                 className="underline hover:text-stone-800"
               >
-                {showDetails ? 'Hide technical details' : 'Technical details'}
+                {showDetails ? 'Hide GitHub details' : 'GitHub details'}
               </button>
               {showDetails && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
@@ -1130,65 +1163,41 @@ export function PublishModal({
                 {retryingDeploy ? 'Checking…' : 'Check again'}
               </button>
             </>
-          ) : isProposeMode && isFailed ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
-            >
-              Close
-            </button>
           ) : (
             <>
-              {isInFlight ? (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
-                >
-                  {isProposeMode ? 'Cancel' : 'Continue in background'}
-                </button>
-              ) : isUndoMode ? (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50"
-                >
-                  <MessageSquare className="h-4 w-4 text-stone-500" />
-                  Edit / partial undo in chat
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
-                >
-                  Close
-                </button>
-              )}
+              {/* Closing while it runs does not stop it: the button says so, for a proposal too. */}
               <button
                 type="button"
-                disabled={isInFlight || changes.length === 0 || hasPendingChoices}
-                onClick={handlePublish}
-                data-help-id="publish-confirm"
-                data-help-reason={isInFlight ? 'running' : hasPendingChoices ? 'choice_needed' : changes.length === 0 ? 'no_changes' : undefined}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+                onClick={onClose}
+                className="min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100"
               >
-                {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}
-                {isProposeMode
-                  ? isInFlight
-                    ? 'Checking…'
-                    : isResubmit
-                      ? 'Resubmit for review'
-                      : 'Send for review'
-                  : isInFlight
-                    ? 'Publishing…'
-                    : isUndoMode && !hasExcludedFiles
-                      ? 'Publish Undo to Live Site'
-                      : isUndoMode && hasExcludedFiles
-                        ? 'Publish Selected Changes'
-                        : 'Publish to Live Site'}
+                {isInFlight ? 'Continue in background' : 'Close'}
               </button>
+              {!retryIsInCard && (
+                <button
+                  type="button"
+                  disabled={isInFlight || changes.length === 0 || hasPendingChoices}
+                  onClick={handlePublish}
+                  data-help-id="publish-confirm"
+                  data-help-reason={isInFlight ? 'running' : hasPendingChoices ? 'choice_needed' : changes.length === 0 ? 'no_changes' : undefined}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
+                >
+                  {isProposeMode && !isInFlight && <Send className="h-3.5 w-3.5" />}
+                  {isProposeMode
+                    ? isInFlight
+                      ? 'Checking…'
+                      : isResubmit
+                        ? 'Resubmit for review'
+                        : 'Send for review'
+                    : isInFlight
+                      ? 'Publishing…'
+                      : isUndoMode && !hasExcludedFiles
+                        ? 'Publish Undo to Live Site'
+                        : isUndoMode && hasExcludedFiles
+                          ? 'Publish Selected Changes'
+                          : 'Publish to Live Site'}
+                </button>
+              )}
             </>
           )}
         </div>

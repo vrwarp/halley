@@ -25,7 +25,10 @@ export interface UsePreviewBridgeOptions {
   onElementContext: (ctx: ElementContext, from: PreviewRect | null) => void;
   /** The user tapped/clicked inside the preview. */
   onPreviewPointerDown: () => void;
-  /** The preview asks for a mode ("Edit it" on the offer shown at a click in Browse). */
+  /**
+   * The preview asks for a mode: Edit ("Edit it" on the offer shown at a click in Browse), or
+   * Browse (Esc pressed in the page in Edit with nothing selected and no panel open).
+   */
   onRequestMode?: (mode: PreviewMode) => void;
   /** An inline edit was saved to disk by the preview bridge. */
   onPatchSaved: () => void;

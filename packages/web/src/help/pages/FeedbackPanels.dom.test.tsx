@@ -133,7 +133,12 @@ describe('the case page', () => {
         <HelpCasePage caseId={CODE} onBack={() => {}} onOpenSession={() => {}} />
       </HelpContext.Provider>,
     );
+    // The page is titled for what it is, also while it loads; the code is in the card, once
+    const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+    expect(title()).toBe('Help report');
     expect((await screen.findByTestId('help-case-line')).textContent).toBe('Sent to Sam.');
+    expect(title()).toBe('Help report');
+    expect(screen.getByTestId('help-case-page-code').textContent).toBe(CODE);
     const issue = screen.getByTestId('help-case-issue');
     expect(issue.textContent).toBe('GitHub: #42 · Open. Close the issue on GitHub to close this case.');
     expect(issue.querySelector('a')!.getAttribute('href')).toBe('https://github.com/vrwarp/halley/issues/42');

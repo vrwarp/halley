@@ -18,8 +18,8 @@ const models = (a: Record<string, unknown>) => ({
 });
 const helpSettings = { helpDailyCapUsd: 0.5, developerName: null, model: null, modelInUse: 'anthropic/haiku-latest', thinkingLevel: 'medium', repo: null, repoInUse: 'vrwarp/halley', helpCapMb: 2048 };
 
-describe('AI models: a thinking level for every model', () => {
-  it('shows conflict and Help thinking beside their models, and saves what is picked', async () => {
+describe('AI models: a thinking level for every editing model', () => {
+  it("shows conflict thinking beside its model and saves what is picked; Help's is with Help settings", async () => {
     const puts: Array<{ url: string; body: Record<string, unknown> }> = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -38,14 +38,16 @@ describe('AI models: a thinking level for every model', () => {
     // A choice saved before conflict thinking had its own setting shows the chat level (what it did then)
     const conflict = (await screen.findByLabelText('Conflict Thinking')) as HTMLSelectElement;
     expect(conflict.value).toBe('high');
-    const help = (await screen.findByLabelText('Help Thinking')) as HTMLSelectElement;
-    expect(help.value).toBe('medium');
+    // Help's model and thinking are picked with Help's other settings, on the Help tab
+    expect(screen.queryByLabelText('Help Thinking')).toBeNull();
+    expect(screen.queryByLabelText('Halley Help Model')).toBeNull();
 
     fireEvent.change(conflict, { target: { value: 'low' } });
-    fireEvent.change(help, { target: { value: 'high' } });
     fireEvent.click(screen.getByText(/Save & Apply Live/));
-    await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts.find((p) => p.url.startsWith('/api/admin/models'))!.body).toMatchObject({ thinkingLevel: 'high', conflictThinkingLevel: 'low' });
-    expect(puts.find((p) => p.url.startsWith('/api/help/settings'))!.body).toMatchObject({ model: null, thinkingLevel: 'high' });
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].url.startsWith('/api/admin/models')).toBe(true);
+    expect(puts[0].body).toMatchObject({ thinkingLevel: 'high', conflictThinkingLevel: 'low' });
+    // Saving the editing models never writes Help's settings
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([input]) => String(input).startsWith('/api/help/settings'))).toBe(false);
   });
 });

@@ -69,6 +69,15 @@ const routes: Record<string, unknown> = {
   '/api/admin/email/aliases': { aliases: [] },
   '/api/admin/email/events': { events: [] },
   '/api/admin/optimize/latest': { report: null, defaultModelId: 'm', escalationModelId: 'm', aiCeilingUsd: 1 },
+  '/api/admin/models': {
+    active: { modelProvider: 'anthropic', modelId: 'sonnet-latest', conflictModelId: 'anthropic/sonnet-latest', escalationModelId: 'anthropic/opus-latest', thinkingLevel: 'medium', escalationThinkingLevel: 'medium', configVersion: 1 },
+    envDefaults: {},
+    isOverridden: false,
+    providers: {
+      anthropic: { configured: true, models: [{ provider: 'anthropic', id: 'sonnet-latest', name: 'Sonnet', contextWindow: 200_000, cost: { input: 3, output: 15 } }] },
+      'opencode-go': { configured: false, models: [], catalogSource: 'live', fetchedAt: null },
+    },
+  },
 };
 
 /** The page with the open tab kept the way the app keeps it: outside, from the address. */
@@ -96,7 +105,7 @@ describe('the admin page', () => {
       'Overview',
       'People & access',
       'AI & budget',
-      'Sessions',
+      'Drafts',
       'Email requests',
       'Help',
       'Site & server',
@@ -111,6 +120,7 @@ describe('the admin page', () => {
     expect(within(overview).getByText('Certificate expires in 9 days')).toBeTruthy();
     expect(within(overview).getByText('Not checked yet')).toBeTruthy();
     expect(within(overview).getByText('0 reports')).toBeTruthy();
+    expect(within(overview).getByText('0 drafts and chats')).toBeTruthy();
     // Nothing of the other areas is on the page yet
     expect(screen.queryByText('Team Access Levels')).toBeNull();
 
@@ -162,8 +172,35 @@ describe('the admin page', () => {
     expect(await within(help).findByText('Save Help settings')).toBeTruthy();
     // The board is right there, so there is no button to go to it
     expect(within(help).queryByText('Open the Help board')).toBeNull();
-    // Help's model is picked with the other models, on the AI & budget tab
-    fireEvent.click(await within(help).findByText("Change Help's model"));
-    expect(selectedTab()).toBe('AI & budget');
+    // Help's model is picked here, with Help's other settings: no link to another tab
+    const picker = within(help).getByLabelText("Help's AI model") as HTMLSelectElement;
+    await waitFor(() => expect([...picker.options].map((o) => o.value)).toEqual(['', 'anthropic/sonnet-latest']));
+    expect(within(help).queryByText("Change Help's model")).toBeNull();
+    expect(selectedTab()).toBe('Help');
+    // ...and nowhere else: the AI models on the AI & budget tab are the editing ones only
+    fireEvent.click(screen.getByRole('tab', { name: 'AI & budget' }));
+    const budget = screen.getByRole('tabpanel');
+    expect(await within(budget).findByLabelText('Chat & Editing Model')).toBeTruthy();
+    expect(within(budget).queryByText('Halley Help Model')).toBeNull();
+    expect(document.querySelectorAll('#admin-help-model')).toHaveLength(1);
+  });
+
+  it('counts drafts and chats together on the overview, in plain words', async () => {
+    const overviewRoute = routes['/api/admin/overview'] as { sessions: unknown[] };
+    const none = overviewRoute.sessions;
+    overviewRoute.sessions = [{ id: 's1', title: 'Easter notice', kind: 'edit', status: 'running', ownerName: 'Linda Park', workingBranch: 'halley/easter', lastActiveAt: '2026-12-20T10:00:00Z', mergedAt: null, prNumber: null, prUrl: null }];
+    try {
+      render(<Routed />);
+      const card = await screen.findByTestId('admin-overview-sessions');
+      expect(await within(card).findByText('1 draft or chat')).toBeTruthy();
+      expect(within(card).getByText('1 awake now')).toBeTruthy();
+      expect(card.textContent).toMatch(/^Drafts/);
+      // The tab keeps its address; only the words changed
+      fireEvent.click(card);
+      expect(selectedTab()).toBe('Drafts');
+      expect(within(screen.getByRole('tabpanel')).getByRole('heading', { level: 2 }).textContent).toBe('All drafts (1)');
+    } finally {
+      overviewRoute.sessions = none;
+    }
   });
 });

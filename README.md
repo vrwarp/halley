@@ -133,8 +133,9 @@ of every screen (the sign-in screen and error screens too); it opens guided card
 a quick check of the phone, the server, the draft, its preview, the assistant, email and GitHub, and
 files a **help case** with a reference code (`HLP-7K2Q-M4XA`) that people can read out on the phone.
 Every failure screen is a calm card with **Try again**, **Get help** and **Carry on**. People follow
-their cases under **My help**; editors and admins see everyone's under **Help cases**. Cases stay on
-this Halley.
+their cases under **My help**; editors and admins see everyone's on the **Help board** (a button at
+the top of **My help**; admins also have it on the Admin screen's **Help** tab). Cases stay on this
+Halley.
 
 Cases are written to files under `<DATA_DIR>/help/cases/<code>/` first, then to the database, so a
 crash between the two loses nothing. Admins set Help's own daily AI allowance (separate from editing)

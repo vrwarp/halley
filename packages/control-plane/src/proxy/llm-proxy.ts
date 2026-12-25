@@ -443,7 +443,7 @@ export function createLlmProxyHandler(
           type: 'error',
           error: {
             type: 'rate_limit_error',
-            message: `Daily AI editing budget ($${totalAllowanceUsd.toFixed(2)}) reached for today. Ask an admin to grant extra allowance.`,
+            message: `Daily AI budget ($${totalAllowanceUsd.toFixed(2)}) reached. Ask an admin to grant extra allowance to keep sending requests.`,
           },
         },
         429,

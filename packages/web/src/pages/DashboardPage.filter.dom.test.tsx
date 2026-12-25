@@ -62,7 +62,6 @@ describe('dashboard filter', () => {
         onTabChange={() => {}}
         onOpenSession={() => {}}
         onOpenAdmin={() => {}}
-        onOpenOptimize={() => {}}
         onRefresh={async () => {}}
         onLogout={async () => {}}
       />,
@@ -99,7 +98,6 @@ describe('dashboard filter', () => {
         onTabChange={() => {}}
         onOpenSession={() => {}}
         onOpenAdmin={() => {}}
-        onOpenOptimize={() => {}}
         onRefresh={async () => {}}
         onLogout={async () => {}}
       />,

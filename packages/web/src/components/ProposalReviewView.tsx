@@ -30,8 +30,8 @@ interface Props {
 
 /**
  * First screen for a Reviewer opening a submitted Contributor proposal — modeled directly on
- * ArchiveChangesView: shows Desktop/Mobile Before/After visual diffs right away, with immediate
- * Approve & Publish, Request changes, and Browse & edit actions.
+ * ArchiveChangesView: shows Desktop/Mobile Live vs Draft visual diffs right away, with immediate
+ * Review & publish (opens the publish window), Request changes, and Browse & edit actions.
  */
 export function ProposalReviewView({
   session,
@@ -51,6 +51,10 @@ export function ProposalReviewView({
     Record<'mobile' | 'desktop', Record<string, VisualDiffPageDto>>
   >({ mobile: {}, desktop: {} });
   const [loadingRoutesByViewport, setLoadingRoutesByViewport] = useState<
+    Record<'mobile' | 'desktop', Record<string, boolean>>
+  >({ mobile: {}, desktop: {} });
+  /** Pages whose screenshots did not arrive: the review offers "Try again" in their place. */
+  const [failedRoutesByViewport, setFailedRoutesByViewport] = useState<
     Record<'mobile' | 'desktop', Record<string, boolean>>
   >({ mobile: {}, desktop: {} });
   const [loadingReview, setLoadingReview] = useState(true);
@@ -87,6 +91,11 @@ export function ProposalReviewView({
       for (const r of routes) nextVp[r] = true;
       return { ...prev, [vp]: nextVp };
     });
+    setFailedRoutesByViewport((prev) => {
+      const nextVp = { ...prev[vp] };
+      for (const r of routes) delete nextVp[r];
+      return { ...prev, [vp]: nextVp };
+    });
 
     for (const route of routes) {
       void api
@@ -116,6 +125,12 @@ export function ProposalReviewView({
           if (!(err instanceof DOMException && err.name === 'AbortError')) {
             reportIgnored(err, `proposal review screenshot failed for ${route}`);
           }
+          // This page has no screenshots: its place in the review says so, with "Try again".
+          if (generationRef.current !== gen) return;
+          setFailedRoutesByViewport((prev) => ({
+            ...prev,
+            [vp]: { ...prev[vp], [route]: true },
+          }));
         })
         .finally(() => {
           if (generationRef.current !== gen) return;
@@ -225,15 +240,17 @@ export function ProposalReviewView({
   const activePages = targetRoutes
     .map((r) => activePagesMap[r])
     .filter((p): p is VisualDiffPageDto => Boolean(p));
-  const anyScreenshotsLoading = Object.values(activeLoadingRoutes).some(Boolean);
 
   const authorName = session.ownerName || 'Contributor';
   const submittedAt = session.proposalSubmittedAt
     ? new Date(session.proposalSubmittedAt).toLocaleString()
     : null;
-  const pageChangeCount = Math.max(session.changedFilesCount, cards.length);
-  const canApprove = pageChangeCount > 0;
+  const canApprove = Math.max(session.changedFilesCount, cards.length) > 0;
   const browseLabel = session.canEdit ? 'Browse & edit' : 'Browse draft';
+  // Until the list of changes has loaded, the header can only go by the draft's own count. Once it
+  // has, the header shows the list's number, so it cannot disagree with "What changed (N)" below.
+  const listLoaded = !waking && !loadingReview && !reviewError;
+  const pageChangeCount = listLoaded ? cards.length : session.changedFilesCount;
 
   const meta = [
     `Proposed by ${authorName}`,
@@ -281,11 +298,11 @@ export function ProposalReviewView({
                 type="button"
                 disabled={!canApprove}
                 onClick={onApproveAndPublish}
-                title={canApprove ? 'Approve and publish to live site' : 'No file changes to publish'}
+                title={canApprove ? 'Review, then publish to the live site' : 'No file changes to publish'}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Approve &amp; Publish
+                Review &amp; publish…
               </button>
             </div>
           )}
@@ -300,7 +317,7 @@ export function ProposalReviewView({
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-3 py-2 text-sm font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
             >
               <CheckCircle2 className="h-4 w-4" />
-              Approve &amp; Publish
+              Review &amp; publish…
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -351,7 +368,7 @@ export function ProposalReviewView({
           {waking ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-              Preparing before-and-after previews…
+              Preparing the Live vs Draft comparison…
             </div>
           ) : loadingReview ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
@@ -362,7 +379,7 @@ export function ProposalReviewView({
             <div className="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-center">
               <Camera className="mx-auto h-6 w-6 text-stone-400" />
               <h2 className="mt-3 text-sm font-semibold text-stone-900">
-                Couldn&apos;t load the before/after screenshots
+                Couldn&apos;t load the Live vs Draft comparison
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
                 You can still open the full live preview to inspect or edit this proposal, or send feedback right away.
@@ -389,8 +406,8 @@ export function ProposalReviewView({
           ) : (
             <>
               <p className="text-xs text-stone-500">
-                What this proposal changes: <span className="font-medium text-stone-700">Before</span> is the
-                current live site, <span className="font-medium text-stone-700">After</span> is {authorName}&apos;s
+                What this proposal changes: <span className="font-medium text-stone-700">Live</span> is the
+                current site, <span className="font-medium text-stone-700">Draft</span> is {authorName}&apos;s
                 proposed edit.
               </p>
               <VisualReview
@@ -398,15 +415,14 @@ export function ProposalReviewView({
                 pages={activePages}
                 targetRoutes={targetRoutes}
                 loadingRoutes={activeLoadingRoutes}
+                failedRoutes={failedRoutesByViewport[viewport]}
+                onRetryRoute={(route) => fetchRoutesForViewport(viewport, [route])}
                 fullPagesByRoute={activeFullPagesMap}
                 onRequestFullDiff={handleRequestFullDiff}
                 isUndoMode={false}
                 excludedPaths={{}}
-                onRequestScreenshots={() => fetchRoutesForViewport(viewport, targetRoutes)}
-                loadingScreenshots={anyScreenshotsLoading}
                 screenshotViewport={viewport}
                 onSelectScreenshotViewport={handleSelectViewport}
-                screenshotsEnabled={true}
               />
             </>
           )}

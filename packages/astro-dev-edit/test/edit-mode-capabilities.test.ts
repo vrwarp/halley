@@ -495,5 +495,53 @@ const item = { cover: '/images/dynamic.webp' };
     expect(bridge).toContain("{ type: 'halley:request-mode', mode: 'edit' }");
     // (what the offer does on a page is covered in tests/click-offer.e2e.test.ts)
   });
+
+  it('client bridge: Esc with nothing selected asks the editor to leave Edit', async () => {
+    const { buildClientBridgeScript } = await import('../src/client-bridge.js');
+    const bridge = buildClientBridgeScript('/thecrossing.website');
+    // After the open panel, the formatting row and the selection, one more Esc leaves Edit. The
+    // editor owns the mode here too, so the page only asks.
+    const escape = bridge.slice(bridge.indexOf("if (e.key === 'Escape') {\n      if (openPopover) {"));
+    const leave = escape.indexOf("{ type: 'halley:request-mode', mode: 'browse' }");
+    expect(leave).toBeGreaterThan(-1);
+    expect(escape.indexOf('void clearSelection(true);')).toBeLessThan(leave);
+    expect(escape.slice(0, leave)).toContain('if (selEl) {');
+  });
+
+  it('client bridge: "Done" on a phone keeps what was typed in the link and alt-text panels', async () => {
+    const { buildClientBridgeScript } = await import('../src/client-bridge.js');
+    const bridge = buildClientBridgeScript('/thecrossing.website');
+    // every panel's header Done goes through one function, which saves on these two panels
+    expect(bridge).toContain("e.target.closest('button[data-pop-close]');\n    if (closePop) {\n      e.preventDefault();\n      donePopover();");
+    const done = bridge.slice(bridge.indexOf('function donePopover() {'), bridge.indexOf('// ---------- Curated Typography Helpers'));
+    expect(done).toContain("if (openPopover === 'link') {");
+    expect(done).toContain('if (raw && changed) {\n        applyLinkFromPop();');
+    expect(done).toContain("openPopover === 'alt' && altInput.value !== altPopInitial");
+    expect(done).toContain('saveAltFromPop();');
+    // the other panels (photo, Style, "more") only close
+    expect(done.trimEnd().endsWith('closePopovers();\n  }')).toBe(true);
+  });
+
+  it('client bridge: style changes show the "Saved" toast with Undo like every other direct edit', async () => {
+    const { buildClientBridgeScript } = await import('../src/client-bridge.js');
+    const bridge = buildClientBridgeScript('/thecrossing.website');
+    expect(bridge).not.toContain("if (!keepPopoverOpen) {\n        showToast('Saved', true);");
+    const mutate = bridge.slice(bridge.indexOf('async function runMutation('), bridge.indexOf('// ---------- Popover Openers & Handlers'));
+    expect(mutate).toContain("\n      showToast('Saved', true);\n");
+    // and the toast moves clear of a panel that stays open under it
+    expect(bridge).toContain('function placeToast(restBottom) {');
+  });
+
+  it('client bridge carries no leftovers from older versions of the protocol', async () => {
+    const { buildClientBridgeScript } = await import('../src/client-bridge.js');
+    const bridge = buildClientBridgeScript('/thecrossing.website');
+    expect(bridge).not.toContain("msg.mode === 'select'");
+    expect(bridge).not.toContain('persona');
+    // texts that were always replaced before anyone saw them
+    expect(bridge).not.toContain('Image alt text');
+    expect(bridge).toContain('<div class="pop-title alt-pop-title">Alt text</div>');
+    expect(bridge).toContain('<span class="fmt-back-lbl"></span>');
+    expect(bridge.split("setSheetTitle(linkPopTitle, 'Page or URL');").length - 1).toBe(1);
+  });
 });
 
