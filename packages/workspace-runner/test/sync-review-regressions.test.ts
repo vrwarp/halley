@@ -418,6 +418,92 @@ describe('sync, conflict review & tree-mutation state machine regressions', () =
     expect(ackSync.json.review.alreadyUpToDate).toBe(true);
   });
 
+  /** A published edit to two pages, then a newer edit to one of them: undoing the first conflicts on `index.astro` only. */
+  async function setupConflictingUndo() {
+    // The conflict helper cannot decide, so the editor is asked
+    const env = await setupEnv(() => ({ content: [{ type: 'text', text: 'not json' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const index = path.join(env.wsRepo, 'src/pages/index.astro');
+    const about = path.join(env.wsRepo, 'src/pages/about.astro');
+    const page = (h: string) => `---\n---\n<h1>${h}</h1>\n\n\n\n\n\n<p>Footer v1</p>\n`;
+    const commit = async (msg: string) => {
+      await git(env.wsRepo, 'add', '-A');
+      await git(env.wsRepo, 'commit', '-m', msg);
+      return git(env.wsRepo, 'rev-parse', 'HEAD');
+    };
+    await fs.writeFile(about, '<p>About v1</p>\n');
+    await commit('about page');
+    await fs.writeFile(index, page('Published'));
+    await fs.writeFile(about, '<p>About published</p>\n');
+    const published = await commit('published edit');
+    await fs.writeFile(index, page('Newer'));
+    await fs.writeFile(path.join(env.wsRepo, '.github/workflows/ci.yml'), 'name: CI newer\n');
+    const newer = await commit('newer live edit');
+    const revertInProgress = () =>
+      fs.access(path.join(env.wsRepo, '.git/REVERT_HEAD')).then(
+        () => true,
+        () => false,
+      );
+    return { env, index, about, published, newer, revertInProgress };
+  }
+  type Asked = { review: { status: string; records: Array<{ id: string }> } };
+
+  it('asks about a conflicting undo without putting conflict markers in the pages, and cancelling leaves the draft as it was', async () => {
+    const { env, index, about, published, newer, revertInProgress } = await setupConflictingUndo();
+    const asked = await env.post<Asked>('/internal/git/revert-start', { shas: [published] });
+    expect(asked.json.review.status).toBe('needs_choices');
+    expect(await fs.readFile(index, 'utf8')).toContain('<h1>Newer</h1>');
+    expect(await fs.readFile(index, 'utf8')).not.toContain('<<<<<<<');
+    expect(await revertInProgress()).toBe(false);
+
+    expect((await env.post('/internal/sync/undo')).status).toBe(200);
+    expect(await git(env.wsRepo, 'rev-parse', 'HEAD')).toBe(newer);
+    expect(await git(env.wsRepo, 'status', '--porcelain')).toBe('');
+    expect(await fs.readFile(about, 'utf8')).toContain('About published');
+  });
+
+  it('answering a conflicting undo after another edit still undoes the other pages, keeps that edit and leaves .github alone', async () => {
+    const { env, index, about, published } = await setupConflictingUndo();
+    const asked = await env.post<Asked>('/internal/git/revert-start', { shas: [published] });
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/contact.astro'), '<p>Added meanwhile</p>\n');
+    const chosen = await env.post<{ review: { status: string } }>('/internal/sync/choose', {
+      choices: [{ recordId: asked.json.review.records[0]!.id, optionId: 'theirs' }],
+    });
+    expect(chosen.json.review.status).toBe('ready_for_review');
+    expect(await fs.readFile(index, 'utf8')).toContain('<h1>Line 1</h1>');
+    expect(await fs.readFile(about, 'utf8')).toContain('About v1');
+    expect(await fs.readFile(path.join(env.wsRepo, 'src/pages/contact.astro'), 'utf8')).toContain('Added meanwhile');
+    expect(await git(env.wsRepo, 'show', 'HEAD:.github/workflows/ci.yml')).toBe('name: CI newer');
+    expect(await git(env.wsRepo, 'status', '--porcelain')).toBe('');
+  });
+
+  it('undoing several commits at once: cancelling a conflict restores the draft, answering it makes an ordinary checkpoint', async () => {
+    const { env, index, published, newer, revertInProgress } = await setupConflictingUndo();
+    await fs.writeFile(path.join(env.wsRepo, 'src/pages/extra.astro'), '<p>Extra</p>\n');
+    await git(env.wsRepo, 'add', '-A');
+    await git(env.wsRepo, 'commit', '-m', 'extra page');
+    const extra = await git(env.wsRepo, 'rev-parse', 'HEAD');
+    expect(extra).not.toBe(newer);
+
+    const first = await env.post<Asked>('/internal/git/revert-start', { shas: [extra, published] });
+    expect(first.json.review.status).toBe('needs_choices');
+    expect((await env.post('/internal/sync/undo')).status).toBe(200);
+    expect(await revertInProgress()).toBe(false);
+    expect(await git(env.wsRepo, 'rev-parse', 'HEAD')).toBe(extra);
+    expect(await git(env.wsRepo, 'status', '--porcelain')).toBe('');
+    expect(await fs.readFile(index, 'utf8')).toContain('<h1>Newer</h1>');
+
+    const again = await env.post<Asked>('/internal/git/revert-start', { shas: [extra, published] });
+    const chosen = await env.post<{ review: { status: string } }>('/internal/sync/choose', {
+      choices: [{ recordId: again.json.review.records[0]!.id, optionId: 'theirs' }],
+    });
+    expect(chosen.json.review.status).toBe('ready_for_review');
+    const body = await git(env.wsRepo, 'log', '-1', '--format=%B');
+    expect(body).toMatch(/^halley-checkpoint: Undo published edit/);
+    expect(body).toContain('Co-authored-by:');
+    expect(body).not.toContain('# Conflicts');
+    expect(await revertInProgress()).toBe(false);
+  });
+
   it('purges stale pre-fix merge-review.json on runner startup when touchedUserFiles were upstream-only changes', async () => {
     const env = await setupEnv();
     await env.runner.shutdown();

@@ -55,7 +55,8 @@ describe('source maps on the server (decision 25)', () => {
     // Vite (the web app's own bundler) builds a small app twice, with hidden source maps like Halley's
     const vitePath = path.resolve(import.meta.dirname, '../../web/node_modules/vite/dist/node/index.js');
     const { build } = (await import(vitePath)) as typeof import('vite');
-    const root = await tmp();
+    // macOS's temp folder is a symlink, and Vite needs the real path
+    const root = await fs.realpath(await tmp());
     await fs.mkdir(path.join(root, 'src'));
     await fs.writeFile(
       path.join(root, 'src/publish.ts'),
