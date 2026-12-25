@@ -123,7 +123,8 @@ async function main(): Promise<void> {
 
     // The draft's own menu
     await page.click('button[aria-label="More draft actions"]');
-    await page.waitForSelector('button[role="menuitem"]');
+    // The first item, Get latest, is only shown in a narrow window; wait for one that is on screen
+    await page.waitForSelector('button[role="menuitem"]:visible');
     await shot(page, 'draft-actions-menu');
     await page.keyboard.press('Escape');
 
