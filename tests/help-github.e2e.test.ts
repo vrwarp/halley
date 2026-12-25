@@ -116,9 +116,31 @@ describe('Halley Help and GitHub (E2E)', () => {
       gh.close(issue.number, 'completed');
       await admin.getByTestId('help-sync-github').click();
       await expect.poll(issueTexts).toContain(`#${issue.number} · Closed`);
-      const caseId = ((await (await admin.request.get(`/api/help/cases/${ruthCode}`)).json()) as { case: { id: string } }).case.id;
-      await ruth.goto(`${stack.baseUrl}/?view=help&case=${caseId}`, { waitUntil: 'networkidle' });
-      await expect.poll(async () => (await ruth.getByTestId('help-case-line').textContent()) ?? '').toBe('This is sorted now. Thank you for telling us.');
+      // Ruth is told without going to look: a dot on her account button, and beside My help in the menu
+      await ruth.goto(stack.baseUrl, { waitUntil: 'networkidle' });
+      await ruth.getByTestId('account-menu-help-news').waitFor();
+      await ruth.getByRole('button', { name: 'Account menu' }).click();
+      await ruth.getByTestId('my-help-news').waitFor();
+      await ruth.getByRole('menuitem', { name: /My help/ }).click();
+      // In My help the report that has something new is marked; she opens it
+      const fresh = ruth.getByTestId('help-case-row').filter({ has: ruth.getByTestId('help-case-news') });
+      await fresh.waitFor();
+      expect(await fresh.getByTestId('help-case-code').textContent()).toBe(ruthCode);
+      await fresh.click();
+      await ruth.getByTestId('help-case-page').waitFor();
+      await expect
+        .poll(async () => (await ruth.getByTestId('help-case-page').getByTestId('help-case-line').textContent()) ?? '')
+        .toBe('This is sorted now. Thank you for telling us.');
+      // Having read it, the dot is gone when she is back on the dashboard (no reload in between)
+      await ruth.getByRole('button', { name: 'Back' }).click();
+      await ruth.getByTestId('help-case-row').first().waitFor();
+      expect(await ruth.getByTestId('help-case-news').count()).toBe(0);
+      await ruth.getByRole('button', { name: 'Back' }).click();
+      await ruth.getByRole('button', { name: 'Account menu' }).waitFor();
+      await expect.poll(async () => ruth.getByTestId('account-menu-help-news').count()).toBe(0);
+      await ruth.getByRole('button', { name: 'Account menu' }).click();
+      await ruth.getByRole('menuitem', { name: 'My help', exact: true }).waitFor();
+      expect(await ruth.getByTestId('my-help-news').count()).toBe(0);
     } finally {
       await ruthCtx.close();
       await tomCtx.close();

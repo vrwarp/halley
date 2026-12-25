@@ -131,6 +131,48 @@ function openHelp(props: { signedIn?: boolean; nav?: HelpNavigator } = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Help' }));
 }
 
+describe('who the person is to Help', () => {
+  it('is asked again on each move to another screen, so the dot on My help follows what was read', async () => {
+    let news = 1;
+    const base = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('/api/help/status')) {
+        calls.push({ method: 'GET', url: String(input), body: null });
+        return json({ signedIn: true, role: 'editor', developerName: 'Sam', news });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const statusCalls = () => calls.filter((c) => c.url.startsWith('/api/help/status')).length;
+    function At({ screen: where }: { screen: string }) {
+      useHelpPlace({ screen: where, route: '/', sessionId: null, signedIn: true });
+      return <p data-testid="news">{useHelp().status?.news ?? 'none'}</p>;
+    }
+    const { rerender } = render(
+      <HelpProvider>
+        <At screen="dashboard" />
+      </HelpProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('news').textContent).toBe('1'));
+    const before = statusCalls();
+
+    // The person opens My help and reads the report (the server then counts none), and comes back
+    news = 0;
+    rerender(
+      <HelpProvider>
+        <At screen="my-help" />
+      </HelpProvider>,
+    );
+    await waitFor(() => expect(statusCalls()).toBe(before + 1));
+    rerender(
+      <HelpProvider>
+        <At screen="dashboard" />
+      </HelpProvider>,
+    );
+    await waitFor(() => expect(statusCalls()).toBe(before + 2));
+    await waitFor(() => expect(screen.getByTestId('news').textContent).toBe('0'));
+  });
+});
+
 describe('closing Help keeps the conversation (doing a step means leaving Help)', () => {
   it('opened again from the menu, it carries on: same code, same card, the reply kept, no new look; Start over begins afresh', async () => {
     agentAnswers = [card({ line: 'Start a new website edit first.' }), card({ line: 'Now tap + Page at the top.' })];
