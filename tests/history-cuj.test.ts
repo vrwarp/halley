@@ -330,8 +330,13 @@ describe.each([
     const { page, close } = await open({ mobile });
     try {
       await page.goto(`${APP}/`);
-      await button(page, 'Account menu').click();
-      await page.getByRole('menuitem', { name: /Admin & team/ }).click();
+      // Admin is a header button on wide screens and an account-menu item on narrow ones
+      if (mobile) {
+        await button(page, 'Account menu').click();
+        await page.getByRole('menuitem', { name: 'Admin', exact: true }).click();
+      } else {
+        await page.getByRole('button', { name: 'Admin', exact: true }).click();
+      }
       await page.waitForTimeout(400);
       expect(new URL(page.url()).searchParams.get('view')).toBe('admin');
       expect(await where(page)).not.toBe('dashboard');

@@ -2140,8 +2140,8 @@ export function EditorPage({
                   className="inline-flex items-center gap-1 rounded-l-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
-                  <span className="lg:hidden">Undo</span>
-                  <span className="hidden lg:inline">Undo last change</span>
+                  <span className="xl:hidden">Undo</span>
+                  <span className="hidden xl:inline">Undo last change</span>
                 </button>
                 <button
                   type="button"
@@ -2366,14 +2366,17 @@ export function EditorPage({
             </div>
           ) : session.canReviewProposal ? (
             <div className="flex items-center gap-2">
-              {/* Back to the before/after review screen, as a published edit has */}
+              {/* Back to the before/after review screen, as a published edit has. A reviewer's
+                  top bar is the fullest one, so below xl only the icon shows. */}
               <button
                 type="button"
                 onClick={() => setBrowsingProposalEditor(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50"
+                title="What changed"
+                aria-label="What changed"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50 xl:px-3"
               >
                 <Camera className="h-3.5 w-3.5" />
-                What changed
+                <span className="hidden xl:inline">What changed</span>
               </button>
               <button
                 type="button"

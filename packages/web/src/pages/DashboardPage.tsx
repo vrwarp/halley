@@ -586,7 +586,7 @@ export function DashboardPage({
             </div>
             {myBrowseChats.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">
-                No saved Browse &amp; Ask chats yet.
+                {matches ? 'No chats of yours match.' : 'No saved Browse & Ask chats yet.'}
               </p>
             ) : (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
