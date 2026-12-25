@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and the Help board.
-reviewed: 733e57d
+reviewed: 0d6a47f
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx
@@ -150,7 +150,10 @@ kept. This works for **Publish to Live Site**, **New edit**, **Get latest**, **U
 **My help** in the account menu lists everything you sent to Help, newest first, each with its
 code and where it is, in one line (for example *Sent to the developer.*, or *This is sorted now.
 Thank you for telling us.* once the developer has closed it). A case with news shows
-**Something new**. The **Help** button at the top of **My help** opens Help.
+**Something new**. While you have not opened it, an amber dot also shows on your initials at the
+top right of the dashboard, and beside **My help** in the account menu (tooltip **Something new**),
+so you know without going to look. Opening that case clears the mark and the dot. The **Help**
+button at the top of **My help** opens Help.
 
 Open one to see what happened, where it is, and **What Help noted** (what you typed or chose in
 Help, and **Restart my draft** if it ran). **What happened (replay)** shows the pictures of your

@@ -2,7 +2,7 @@
 topic: help-feedback
 title: After you send: the developer and the Help board
 summary: What Help sends and what stays in Halley, the replay, where your report is in My help, and the Help board and developer's view for editors and admins.
-reviewed: 733e57d
+reviewed: 0d6a47f
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/replay/ReplayView.tsx
@@ -15,6 +15,7 @@ sources:
   - packages/control-plane/src/help/github-help.ts
   - packages/web/src/help/pages/HelpPages.tsx
   - packages/web/src/help/HelpProvider.tsx
+  - packages/web/src/components/AccountMenu.tsx
   - packages/web/src/components/AdminModelsPanel.tsx
   - packages/shared/src/help-feedback.ts
   - packages/shared/src/help-api.ts
@@ -111,7 +112,9 @@ Each case in **My help** says where it is in one line:
 Closing the issue on GitHub closes the case in Halley: there is no button for it in Halley. If the
 developer opens the issue again, the case says *Sent to the developer.* again.
 
-When one of your cases closes, it shows **Something new** in **My help** until you open it.
+When one of your cases closes, it shows **Something new** in **My help** until you open it. Until
+then an amber dot also shows on your initials at the top right of the dashboard, and beside
+**My help** in the account menu.
 
 A stuck moment (nothing broke, you couldn't find how to do something) goes to the developer like
 any other report when you send it.
@@ -197,7 +200,8 @@ arrive at once, new replays keep less for a while.
 never your name, your email address or your words.
 
 **How will I know it's sorted?** Your case in **My help** says so once the developer closes the
-issue: *This is sorted now. Thank you for telling us.*
+issue: *This is sorted now. Thank you for telling us.* An amber dot on your initials on the
+dashboard, and beside **My help** in the account menu, tells you there is something new to read.
 
 **Can I see what was sent?** Your case in **My help** shows what Help noted and where it is. The
 developer's copy on GitHub is the same report with names, email addresses and your words left out.
