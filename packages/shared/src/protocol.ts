@@ -108,8 +108,10 @@ export type PostMessageFromPreview =
    */
   | { type: 'halley:selection-changed'; active: boolean }
   /**
-   * "Edit it" was pressed on the offer shown at a click in Browse. The editor owns the mode: it
-   * switches and answers with `halley:set-mode`, and the preview then selects what was clicked.
+   * "Edit it" was pressed on the offer shown at a click in Browse (mode `edit`), or Esc was pressed
+   * in Edit with nothing open and nothing selected (mode `browse`). The editor owns the mode: it
+   * switches and answers with `halley:set-mode`; after "Edit it" the preview then selects what
+   * was clicked.
    */
   | { type: 'halley:request-mode'; mode: PreviewMode }
   /** Sent on pointerdown/touchstart inside the preview iframe so mobile floating chat card can dismiss cleanly. */

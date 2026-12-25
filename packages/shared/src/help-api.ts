@@ -159,7 +159,8 @@ export const HelpSettingsSchema = z.object({
   /** Decision 1: messages name the developer by first name, or say "the developer". */
   developerName: z.string().trim().max(40).nullable(),
   /**
-   * The model Help's agent runs on (`haiku-latest`, `opencode-go/<id>`), picked in Admin → Models.
+   * The model Help's agent runs on (`haiku-latest`, `opencode-go/<id>`), picked in Admin → Help,
+   * under Help settings.
    * Null: follow the install (a small Anthropic model when the assistant runs on Anthropic, the
    * assistant's own model otherwise).
    */
