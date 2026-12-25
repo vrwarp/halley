@@ -2,15 +2,13 @@ import {
   formatModelRef,
   parseModelRef,
   type AdminModelsResponseDto,
-  type CatalogModelDto,
   type LlmProvider,
   type ThinkingLevel,
 } from '@halley/shared';
 import { AlertTriangle, Check, Cpu, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { helpApi } from '../help/api.js';
-import type { HelpSettings } from '@halley/shared';
+import { catalogModelRefs, ModelOptionGroups } from './ModelOptions.js';
 
 const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = [
   { value: 'off', label: 'Off' },
@@ -18,15 +16,6 @@ const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = [
   { value: 'medium', label: 'Medium' },
   { value: 'high', label: 'High' },
 ];
-
-function formatModelOptionLabel(m: CatalogModelDto): string {
-  const ctxK = Math.round(m.contextWindow / 1000);
-  const price =
-    m.cost.input > 0 || m.cost.output > 0
-      ? `$${m.cost.input}/$${m.cost.output} per MTok${m.provider === 'opencode-go' ? ' (notional cap)' : ''}`
-      : 'included';
-  return `${m.name} (${ctxK}k · ${price})`;
-}
 
 export function AdminModelsPanel() {
   const [data, setData] = useState<AdminModelsResponseDto | null>(null);
@@ -43,9 +32,6 @@ export function AdminModelsPanel() {
   const [conflictRef, setConflictRef] = useState('');
   const [escalationRef, setEscalationRef] = useState('');
   const [escalationThinking, setEscalationThinking] = useState<ThinkingLevel>('medium');
-  // Halley Help's own model (kept with Help's settings; empty = follow the install)
-  const [help, setHelp] = useState<HelpSettings | null>(null);
-  const [helpRef, setHelpRef] = useState('');
 
   const syncForm = (res: AdminModelsResponseDto) => {
     setData(res);
@@ -75,13 +61,6 @@ export function AdminModelsPanel() {
 
   useEffect(() => {
     void load(false);
-    helpApi
-      .settings()
-      .then((h) => {
-        setHelp(h);
-        setHelpRef(h.model ?? '');
-      })
-      .catch((err) => console.warn("[halley] admin: Help's settings could not be read", err));
   }, []);
 
   const handleSave = async () => {
@@ -100,10 +79,6 @@ export function AdminModelsPanel() {
         escalationThinkingLevel: escalationThinking,
       });
       syncForm(res);
-      if (help && (help.model ?? '') !== helpRef) {
-        const saved = await helpApi.saveSettings({ helpDailyCapUsd: help.helpDailyCapUsd, developerName: help.developerName, model: helpRef || null });
-        setHelp(saved);
-      }
       setNotice('Saved model settings and pushed live to running sessions.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save model settings');
@@ -132,15 +107,7 @@ export function AdminModelsPanel() {
     value: string,
     onChange: (next: string) => void,
   ) => {
-    const anthropicModels = data?.providers.anthropic.models ?? [];
-    const goModels = data?.providers['opencode-go'].models ?? [];
-    const allKeys = new Set([
-      ...anthropicModels.map((m) => formatModelRef({ provider: 'anthropic', modelId: m.id })),
-      ...goModels.map((m) => formatModelRef({ provider: 'opencode-go', modelId: m.id })),
-    ]);
-    const hasCurrent = value && allKeys.has(value);
-    const anthropicConfigured = data?.providers.anthropic.configured ?? false;
-    const goConfigured = data?.providers['opencode-go'].configured ?? false;
+    const hasCurrent = value && catalogModelRefs(data?.providers).has(value);
 
     return (
       <select
@@ -152,56 +119,8 @@ export function AdminModelsPanel() {
         {!hasCurrent && value && (
           <option value={value}>{value} (current)</option>
         )}
-        <optgroup label={`Anthropic${anthropicConfigured ? '' : ' (API key not configured)'}`}>
-          {anthropicModels.map((m) => {
-            const refStr = formatModelRef({ provider: 'anthropic', modelId: m.id });
-            return (
-              <option key={refStr} value={refStr} disabled={!anthropicConfigured}>
-                {formatModelOptionLabel(m)}
-              </option>
-            );
-          })}
-        </optgroup>
-        <optgroup label={`OpenCode Go${goConfigured ? '' : ' (API key not configured)'}`}>
-          {goModels.map((m) => {
-            const refStr = formatModelRef({ provider: 'opencode-go', modelId: m.id });
-            return (
-              <option key={refStr} value={refStr} disabled={!goConfigured}>
-                {formatModelOptionLabel(m)}
-              </option>
-            );
-          })}
-        </optgroup>
+        <ModelOptionGroups catalog={data?.providers} />
       </select>
-    );
-  };
-
-  const renderModelOptions = () => {
-    const anthropicConfigured = data?.providers.anthropic.configured ?? false;
-    const goConfigured = data?.providers['opencode-go'].configured ?? false;
-    return (
-      <>
-        <optgroup label={`Anthropic${anthropicConfigured ? '' : ' (API key not configured)'}`}>
-          {(data?.providers.anthropic.models ?? []).map((m) => {
-            const refStr = formatModelRef({ provider: 'anthropic', modelId: m.id });
-            return (
-              <option key={refStr} value={refStr} disabled={!anthropicConfigured}>
-                {formatModelOptionLabel(m)}
-              </option>
-            );
-          })}
-        </optgroup>
-        <optgroup label={`OpenCode Go${goConfigured ? '' : ' (API key not configured)'}`}>
-          {(data?.providers['opencode-go'].models ?? []).map((m) => {
-            const refStr = formatModelRef({ provider: 'opencode-go', modelId: m.id });
-            return (
-              <option key={refStr} value={refStr} disabled={!goConfigured}>
-                {formatModelOptionLabel(m)}
-              </option>
-            );
-          })}
-        </optgroup>
-      </>
     );
   };
 
@@ -325,24 +244,6 @@ export function AdminModelsPanel() {
               </select>
             </div>
           </div>
-
-          {help && (
-            <div data-testid="admin-help-model">
-              <label htmlFor="admin-help-model" className="block text-xs font-medium text-stone-700 mb-1">
-                Halley Help Model
-              </label>
-              <select
-                id="admin-help-model"
-                value={helpRef}
-                onChange={(e) => setHelpRef(e.target.value)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                <option value="">Follow the install (now: {help.modelInUse === 'none' ? 'no AI, simple mode' : help.modelInUse})</option>
-                {renderModelOptions()}
-              </select>
-              <p className="mt-1 text-[11px] text-stone-500">Help's agent uses its own daily allowance (set in Halley Help), never the editing allowance.</p>
-            </div>
-          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
             <div className="flex flex-wrap items-center gap-2">

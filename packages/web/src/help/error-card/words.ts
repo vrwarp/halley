@@ -3,16 +3,17 @@
  * React.
  */
 
-/** What the card can truthfully say is safe. */
-export type ErrorCardSafety = 'saved' | 'server_kept' | 'unknown';
+/**
+ * What the card can truthfully say is safe. One wording today: no caller knows more than that what
+ * the server had already saved is still there (so the card never claims "Your work is saved").
+ */
+export type ErrorCardSafety = 'server_kept';
 
 export const ERROR_CARD_WORDS = {
   title: "That didn't work.",
   notYou: "You didn't break anything.",
   safe: {
-    saved: 'Your work is saved.',
     server_kept: 'Everything Halley had already saved is safe.',
-    unknown: 'Anything Halley had already saved is safe.',
   } satisfies Record<ErrorCardSafety, string>,
   tryAgain: 'Try again',
   trying: 'Trying again…',

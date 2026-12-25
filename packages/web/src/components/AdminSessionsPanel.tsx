@@ -114,6 +114,14 @@ function FormattedTitle({ title }: { title: string }) {
   );
 }
 
+/**
+ * What staff call a row: a Browse & Ask chat is a "chat", everything else a "draft" (never
+ * "session" or "workspace", which are the code's names).
+ */
+function rowNoun(s: Pick<EditorSessionDto, 'kind'>): 'draft' | 'chat' {
+  return s.kind === 'browse' ? 'chat' : 'draft';
+}
+
 interface AdminSessionsPanelProps {
   sessions: EditorSessionDto[];
   onOpenSession: (id: string) => void;
@@ -304,7 +312,7 @@ export function AdminSessionsPanel({
             type="button"
             aria-haspopup="menu"
             aria-expanded={isMenuOpen}
-            aria-label={`Session actions for ${s.title}`}
+            aria-label={`Actions for ${s.title}`}
             onClick={(e) => handleToggleMenu(s.id, e.currentTarget)}
             className={`flex h-10 w-10 items-center justify-center rounded-[10px] transition ${
               isMenuOpen
@@ -346,7 +354,7 @@ export function AdminSessionsPanel({
                   className="flex h-11 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-medium text-stone-800 transition hover:bg-stone-100/80"
                 >
                   <ExternalLink className="h-4 w-4 shrink-0 text-stone-500" />
-                  <span>Open session</span>
+                  <span>Open {rowNoun(s)}</span>
                 </button>
 
                 {s.prUrl && s.prNumber && (
@@ -396,7 +404,7 @@ export function AdminSessionsPanel({
                   className="flex h-11 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-medium text-red-700 transition hover:bg-red-50/70"
                 >
                   <Trash2 className="h-4 w-4 shrink-0 text-red-600" />
-                  <span>Delete session…</span>
+                  <span>Delete {rowNoun(s)}…</span>
                 </button>
               </div>
             </div>
@@ -411,7 +419,7 @@ export function AdminSessionsPanel({
       <div className="px-4 pt-4 pb-2 sm:px-6 sm:pt-6">
         <div className="mb-4 flex items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-stone-900">
-            All Sessions <span className="font-medium text-stone-500">({sessions.length})</span>
+            All drafts <span className="font-medium text-stone-500">({sessions.length})</span>
           </h2>
           <a
             href="/api/admin/ledger.csv"
@@ -423,13 +431,13 @@ export function AdminSessionsPanel({
         </div>
 
         {sessions.length === 0 ? (
-          <p className="pb-4 text-sm text-stone-500">No sessions yet.</p>
+          <p className="pb-4 text-sm text-stone-500">No drafts yet.</p>
         ) : (
           <>
             {active.length > 0 ? (
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-stone-600">
-                  <span>Active workspaces</span>
+                  <span>Active drafts</span>
                   <span className="tabular-nums">{active.length}</span>
                 </div>
                 <div className="divide-y divide-[#F0EEEB] border-t border-[#F0EEEB]">
@@ -437,7 +445,7 @@ export function AdminSessionsPanel({
                 </div>
               </div>
             ) : (
-              <p className="mb-4 text-xs text-stone-500">No active workspaces.</p>
+              <p className="mb-4 text-xs text-stone-500">No active drafts.</p>
             )}
 
             {published.length > 0 && (
@@ -463,8 +471,8 @@ export function AdminSessionsPanel({
         >
           <span>
             {showAllPublished
-              ? 'Show fewer published sessions'
-              : `Show all ${published.length} published sessions`}
+              ? 'Show fewer published edits'
+              : `Show all ${published.length} published edits`}
           </span>
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform duration-150 ${
@@ -493,11 +501,21 @@ export function AdminSessionsPanel({
               id="admin-delete-session-title"
               className="text-[15px] font-semibold text-stone-900"
             >
-              Delete session?
+              Delete {rowNoun(deleteTarget)}?
             </h3>
             <p className="mt-2 text-[13px] leading-relaxed text-stone-600">
-              Permanently remove <strong className="text-stone-900">{deleteTarget.title}</strong> and
-              its workspace files? Published changes on your live site won&rsquo;t be affected.
+              {rowNoun(deleteTarget) === 'chat' ? (
+                <>
+                  This removes <strong className="text-stone-900">{deleteTarget.title}</strong> and its
+                  conversation for good. Your live site won&rsquo;t be affected.
+                </>
+              ) : (
+                <>
+                  This removes <strong className="text-stone-900">{deleteTarget.title}</strong> for good:
+                  its conversation and any changes that were not published. Changes already published
+                  stay on your live site.
+                </>
+              )}
             </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
@@ -514,7 +532,7 @@ export function AdminSessionsPanel({
                 onClick={() => void handleConfirmDelete()}
                 className="inline-flex h-10 items-center rounded-[10px] bg-red-600 px-4 text-[13px] font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
               >
-                {deleting ? 'Deleting…' : 'Delete session'}
+                {deleting ? 'Deleting…' : `Delete ${rowNoun(deleteTarget)}`}
               </button>
             </div>
           </div>

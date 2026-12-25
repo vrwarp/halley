@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminHelpPanel, MyHelpPage } from './HelpPages.js';
 
@@ -61,28 +61,86 @@ describe('My help leads editors and admins to the Help board', () => {
   });
 });
 
-describe("Halley Help's settings in one place (fix round 1 leftover)", () => {
-  it('the Help panel names the model in use and takes you to the model picker', async () => {
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+describe("Halley Help's settings in one place", () => {
+  const saved = { helpDailyCapUsd: 0.5, developerName: null, model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', helpCapMb: 2048 };
+  const model = (provider: string, id: string, name: string) => ({ provider, id, name, contextWindow: 200_000, cost: { input: 1, output: 5 } });
+  const catalog = {
+    providers: {
+      anthropic: { configured: true, models: [model('anthropic', 'haiku-latest', 'Haiku')] },
+      'opencode-go': { configured: true, models: [model('opencode-go', 'glm-5', 'GLM 5')], catalogSource: 'live', fetchedAt: null },
+    },
+  };
+  /** Help's settings and the list of AI models, as the server answers; every save is kept in `puts`. */
+  const serve = (settings: object = saved, models: object | null = catalog) => {
+    const puts: unknown[] = [];
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.startsWith('/api/help/settings')) return new Response(JSON.stringify({ helpDailyCapUsd: 0.5, developerName: null, model: null, modelInUse: 'anthropic/haiku-latest', repo: null, repoInUse: 'vrwarp/halley', helpCapMb: 2048 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      if (url.startsWith('/api/help/settings')) {
+        if (init?.method !== 'PUT') return json(settings);
+        const sent = JSON.parse(String(init.body)) as { model?: string | null };
+        puts.push(sent);
+        return json({ ...settings, ...sent, modelInUse: sent.model ?? 'anthropic/haiku-latest' });
+      }
+      if (url.startsWith('/api/admin/models') && models) return json(models);
+      return json({ error: 'Not found' }, 404);
     }) as typeof fetch;
-    const picker = document.createElement('select');
-    picker.id = 'admin-help-model';
-    document.body.appendChild(picker);
+    return puts;
+  };
+  const picker = async () => (await screen.findByTestId('admin-help-model')).querySelector('select') as HTMLSelectElement;
+  const field = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it("the Help panel has Help's model picker, with the same choices as the other model pickers", async () => {
+    serve();
     render(<AdminHelpPanel onOpenCases={() => {}} />);
-    const link = await screen.findByTestId('admin-help-model-link');
-    expect(link.textContent).toContain('anthropic/haiku-latest');
-    fireEvent.click(screen.getByText("Change Help's model"));
-    expect(document.activeElement).toBe(picker);
-    picker.remove();
+    const select = await picker();
+    await waitFor(() => expect(select.options).toHaveLength(3));
+    expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
+      ['', 'Follow the install (now: anthropic/haiku-latest)'],
+      ['anthropic/haiku-latest', 'Haiku (200k · $1/$5 per MTok)'],
+      ['opencode-go/glm-5', 'GLM 5 (200k · $1/$5 per MTok (notional cap))'],
+    ]);
+    expect(select.value).toBe('');
+    // The picker is here, so there is no link to another tab
+    expect(screen.queryByText("Change Help's model")).toBeNull();
     // Decision 64 (fix round 4): the disk cap is here, saved with Save Help settings
     expect((screen.getByTestId('admin-help-disk-cap').querySelector('input') as HTMLInputElement).value).toBe('2048');
-    expect(link.textContent).not.toContain('Retention and disk are on the Help board');
     // No people to ask and no practice switch
     expect(screen.queryByTestId('help-contacts')).toBeNull();
     expect(screen.queryByTestId('admin-help-practice-close')).toBeNull();
-    expect(screen.getByTestId('admin-help-panel').textContent).not.toMatch(/practice|rehears|People to ask/i);
+    expect(screen.getByTestId('admin-help-panel').textContent).not.toMatch(/practice|rehears|People to ask|Retention and disk are on the Help board/i);
+  });
+
+  it('saving Help settings sends the chosen model with the allowance and the name in one call', async () => {
+    const puts = serve();
+    render(<AdminHelpPanel />);
+    const select = await picker();
+    await waitFor(() => expect(select.options).toHaveLength(3));
+    fireEvent.change(select, { target: { value: 'opencode-go/glm-5' } });
+    fireEvent.change(field(/daily AI allowance/), { target: { value: '0.75' } });
+    fireEvent.change(field(/Name the developer as/), { target: { value: ' Benson ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(puts).toEqual([{ helpDailyCapUsd: 0.75, developerName: 'Benson', repo: null, model: 'opencode-go/glm-5', helpCapMb: 2048 }]);
+    expect(select.value).toBe('opencode-go/glm-5');
+
+    // Back to following the install: the model is cleared, in the same one call
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toMatchObject({ helpDailyCapUsd: 0.75, developerName: 'Benson', model: null });
+  });
+
+  it('keeps a saved model the list does not have, and says so when the list did not load', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const puts = serve({ ...saved, model: 'anthropic/retired-model', modelInUse: 'anthropic/retired-model' }, null);
+    render(<AdminHelpPanel />);
+    const select = await picker();
+    expect(await screen.findByText(/The list of AI models didn't load\./)).toBeTruthy();
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'anthropic/retired-model']);
+    expect(select.value).toBe('anthropic/retired-model');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ model: 'anthropic/retired-model' });
   });
 });

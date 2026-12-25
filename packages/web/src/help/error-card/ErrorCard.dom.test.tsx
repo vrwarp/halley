@@ -6,12 +6,10 @@ import { ErrorCard } from './ErrorCard.js';
 afterEach(cleanup);
 
 describe('the error card', () => {
-  it('says "Your work is saved." only when it is true; otherwise what is safe', () => {
-    const { rerender } = render(<ErrorCard code="HLP-7K2Q-M4XA" safety="saved" />);
-    expect(screen.getByRole('alert').textContent).toContain('Your work is saved.');
-    rerender(<ErrorCard code="HLP-7K2Q-M4XA" safety="unknown" />);
+  it('says what is safe, and never claims more than it knows ("Your work is saved.")', () => {
+    render(<ErrorCard code="HLP-7K2Q-M4XA" safety="server_kept" />);
+    expect(screen.getByRole('alert').textContent).toContain('Everything Halley had already saved is safe.');
     expect(screen.getByRole('alert').textContent).not.toContain('Your work is saved.');
-    expect(screen.getByRole('alert').textContent).toContain('Anything Halley had already saved is safe.');
   });
 
   it('has Try again, Get help, Carry on and the reference code', () => {

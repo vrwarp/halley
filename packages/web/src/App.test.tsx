@@ -1,16 +1,30 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const me = vi.fn();
 const listSessions = vi.fn();
+const logout = vi.fn();
 vi.mock('./api.js', () => ({
   api: {
     me: (...a: unknown[]) => me(...a),
     listSessions: (...a: unknown[]) => listSessions(...a),
-    logout: vi.fn(),
+    logout: (...a: unknown[]) => logout(...a),
     devLogin: vi.fn(),
   },
+}));
+// The dashboard is not what these tests are about: a stand-in with the two things they press
+vi.mock('./pages/DashboardPage.js', () => ({
+  DashboardPage: ({ onLogout, onRefresh }: { onLogout: () => Promise<void>; onRefresh: () => Promise<void> }) => (
+    <>
+      <button type="button" onClick={() => void onLogout()}>
+        Sign out
+      </button>
+      <button type="button" onClick={() => void onRefresh()}>
+        Refresh
+      </button>
+    </>
+  ),
 }));
 
 const { App } = await import('./App.js');
@@ -23,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   me.mockReset();
   listSessions.mockReset();
+  logout.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -89,5 +104,80 @@ describe('App initial load', () => {
     await advance(1000);
     expect(me).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('App sign out', () => {
+  const signedInUser = { authenticated: true, repo: 'acme/site', user: { id: 'u1', name: 'Ruth', email: 'ruth@church.example', isAdmin: false, isStaffEditor: false, role: 'editor' } };
+  const start = async () => {
+    listSessions.mockResolvedValue({ sessions: [], spend: { spentTodayUsd: 0, dailyCapUsd: 10, extraGrantedUsd: 0, capped: false } });
+    render(<App />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await flush();
+  };
+
+  it('says so in its own bar when signing out fails, and Try again signs out again', async () => {
+    me.mockResolvedValueOnce(signedInUser).mockResolvedValue({ authenticated: false, repo: 'acme/site' });
+    logout.mockRejectedValueOnce(new Error('Request failed (HTTP 502)')).mockRejectedValueOnce(new Error('Request failed (HTTP 503)')).mockResolvedValue({ ok: true });
+    await start();
+
+    const bar = screen.getByRole('alert');
+    const line = screen.getByTestId('sign-out-error-bar-line');
+    expect(line.textContent).toBe("Signing out didn't work.");
+    // The technical message is there for whoever wants it, in the tooltip
+    expect(line.getAttribute('title')).toBe('Sign out failed: Request failed (HTTP 502)');
+    // Not reported as something that didn't load, and nothing is retried by itself
+    expect(screen.queryByTestId('load-error-bar-line')).toBeNull();
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', '×']);
+    await advance(60_000);
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(me).toHaveBeenCalledTimes(1);
+
+    // Try again signs out again (it does not just reload): still failing, so the bar stays
+    fireEvent.click(within(bar).getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(logout).toHaveBeenCalledTimes(2);
+    expect(me).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('sign-out-error-bar-line').getAttribute('title')).toBe('Sign out failed: Request failed (HTTP 503)');
+
+    // This time it works: signed out, and the bar is gone
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(logout).toHaveBeenCalledTimes(3);
+    expect(me).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/Sign in with your Google account/)).toBeTruthy();
+  });
+
+  it('× dismisses the sign-out bar and leaves the person signed in', async () => {
+    me.mockResolvedValue(signedInUser);
+    logout.mockRejectedValue(new Error('Network down'));
+    await start();
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a load failure and a sign-out failure as two bars, each with its own button', async () => {
+    me.mockResolvedValueOnce(signedInUser).mockRejectedValue(new Error('Network down'));
+    logout.mockRejectedValue(new Error('Network down'));
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await flush();
+    expect(screen.getAllByRole('alert').map((bar) => bar.querySelector('span')!.textContent)).toEqual([
+      "Something didn't load. Halley will try again by itself.",
+      "Signing out didn't work.",
+    ]);
+    // Retry reloads; Try again signs out
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await flush();
+    expect(me).toHaveBeenCalledTimes(3);
+    expect(logout).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(logout).toHaveBeenCalledTimes(2);
+    expect(me).toHaveBeenCalledTimes(3);
   });
 });
