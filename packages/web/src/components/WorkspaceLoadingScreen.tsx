@@ -99,7 +99,7 @@ export function WorkspaceLoadingScreen({ session, bootProgress, onRetry, onBack 
   const steps = isWarmFastPath ? WARM_STEPS : COLD_STEPS;
   const currentStepIdx = isWarmFastPath ? 1 : getStepIndex(steps, bootProgress?.stage);
   const clampedStepIdx = Math.min(steps.length - 1, Math.max(0, currentStepIdx));
-  const currentStepLabel = steps[clampedStepIdx]?.label ?? 'Opening your draft';
+  const currentStepLabel = steps[clampedStepIdx]!.label;
 
   const isCrashLoop = Boolean(bootProgress?.crashLoop);
   const isOom = Boolean(bootProgress?.oom);

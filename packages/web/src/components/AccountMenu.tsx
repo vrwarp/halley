@@ -128,15 +128,17 @@ export function AccountMenu({
             <p className="mt-0.5 truncate text-xs text-stone-500">{user.email}</p>
           </div>
 
-          {/* Full-width telemetry band aligned to the single left text axis */}
-          <div className="flex items-center justify-between border-y border-[#F0EEEB] bg-[#FAF9F7] px-4 py-2.5 text-xs text-stone-600 tabular-nums">
+          {/* The budget, for narrow screens: from md up the dashboard header shows it beside this menu */}
+          <div className="h-px bg-[#F0EEEB]" />
+          <div className="flex items-center justify-between border-b border-[#F0EEEB] bg-[#FAF9F7] px-4 py-2.5 text-xs text-stone-600 tabular-nums md:hidden">
             <span>Daily AI budget</span>
             <strong className="font-semibold text-stone-900">
               ${spend.spentTodayUsd.toFixed(2)} / ${totalBudget.toFixed(0)}
             </strong>
           </div>
 
-          {/* One group: where you go (Admin for admins), then Help, then installing the app */}
+          {/* One group: where you go, then Help, then installing the app. Admin is here on narrow
+              screens only: from md up the dashboard header has the Admin button right beside this menu */}
           <div className="p-2">
             {user.isAdmin && (
               <button
@@ -146,10 +148,10 @@ export function AccountMenu({
                   setOpen(false);
                   onOpenAdmin();
                 }}
-                className={menuItemClass}
+                className={`${menuItemClass} md:hidden`}
               >
                 <Settings className="h-4 w-4 shrink-0 text-stone-500" />
-                <span>Admin &amp; team</span>
+                <span>Admin</span>
               </button>
             )}
             <button

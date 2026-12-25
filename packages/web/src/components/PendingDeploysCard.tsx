@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
-  Eye,
   Loader2,
   RefreshCw,
 } from 'lucide-react';
@@ -74,7 +73,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
   if (pending.length === 1) {
     const s = pending[0]!;
     const isChecking = s.publishState === 'deploying_pages' || Boolean(retryingIds[s.id]);
-    const isFailed = s.publishState === 'failed_deploy';
     const canRetry = s.canPublish !== false;
     const err = retryErrors[s.id];
     const showTech = Boolean(expandedTech[s.id]);
@@ -95,11 +93,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
               Waiting for your website to update
             </span>
           </div>
-          {isChecking && (
-            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-              Checking now…
-            </span>
-          )}
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
@@ -134,18 +127,10 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
             ) : (
               <ChevronRight className="h-3.5 w-3.5" />
             )}
-            Technical details
+            Update details
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            <SessionLink
-              sessionId={s.id}
-              onOpen={() => onOpenSession(s.id)}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-amber-100/50 hover:text-stone-900"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              View details
-            </SessionLink>
             {canRetry && (
               <button
                 type="button"
@@ -174,16 +159,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
               {s.publishError && <span className="text-stone-500">· {s.publishError}</span>}
             </div>
             <div className="flex items-center gap-3">
-              {isFailed && canRetry && (
-                <button
-                  type="button"
-                  disabled={isChecking}
-                  onClick={() => void handleRetry(s)}
-                  className="font-semibold text-stone-800 underline underline-offset-2 hover:text-stone-950 disabled:opacity-50"
-                >
-                  Retry
-                </button>
-              )}
               {s.prUrl && (
                 <a
                   href={s.prUrl}
@@ -221,7 +196,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
       <ul className="divide-y divide-amber-200/50 border-t border-amber-200/60 px-4 sm:px-5">
         {pending.map((s) => {
           const isChecking = s.publishState === 'deploying_pages' || Boolean(retryingIds[s.id]);
-          const isFailed = s.publishState === 'failed_deploy';
           const canRetry = s.canPublish !== false;
           const err = retryErrors[s.id];
           const showTech = Boolean(expandedTech[s.id]);
@@ -238,11 +212,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                     >
                       {s.title}
                     </SessionLink>
-                    {isChecking && (
-                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                        Checking now…
-                      </span>
-                    )}
                   </div>
                   <p className="mt-0.5 text-xs text-stone-500">
                     {s.ownerName}
@@ -264,7 +233,7 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                     ) : (
                       <ChevronRight className="h-3.5 w-3.5" />
                     )}
-                    Technical details
+                    Update details
                   </button>
                   {canRetry && (
                     <button
@@ -294,16 +263,6 @@ export function PendingDeploysCard({ sessions, onOpenSession, onRefresh }: Props
                     {s.publishError && <span className="text-stone-500">· {s.publishError}</span>}
                   </div>
                   <div className="flex items-center gap-3">
-                    {isFailed && canRetry && (
-                      <button
-                        type="button"
-                        disabled={isChecking}
-                        onClick={() => void handleRetry(s)}
-                        className="font-semibold text-stone-800 underline underline-offset-2 hover:text-stone-950 disabled:opacity-50"
-                      >
-                        Retry
-                      </button>
-                    )}
                     {s.prUrl && (
                       <a
                         href={s.prUrl}

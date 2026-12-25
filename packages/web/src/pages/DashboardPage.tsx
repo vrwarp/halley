@@ -25,6 +25,7 @@ import { InstallAppBanner } from '../components/InstallAppBanner.js';
 import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { PromoteToEditModal } from '../components/PromoteToEditModal.js';
 import { SessionLink } from '../components/SessionLink.js';
+import { UndoPublicationDialog } from '../components/UndoPublicationDialog.js';
 import { useBackDismiss } from '../lib/app-history.js';
 import type { DashboardTab } from '../lib/app-route.js';
 import { reportIgnored } from '../lib/retry.js';
@@ -34,9 +35,8 @@ import { getRecorder } from '../help/instance.js';
 import type { FrozenCase } from '@halley/shared';
 import type { SessionSearchMatch } from '../api.js';
 
-/** Where a filter word matched, when it wasn't in the title. */
-const MATCH_LABEL: Record<SessionSearchMatch['field'], string> = {
-  title: 'Title',
+/** Where a filter word matched, when it wasn't in the title (a title match needs no note). */
+const MATCH_LABEL: Record<Exclude<SessionSearchMatch['field'], 'title'>, string> = {
   who: 'Asked by',
   date: 'Published',
   pages: 'Pages',
@@ -66,18 +66,17 @@ interface Props {
   onLogout: () => Promise<void>;
 }
 
-function statusBadge(s: EditorSessionDto) {
-  if (s.status === 'published' || s.publishState === 'published') {
+/**
+ * The status pill on a draft's card. Cards are only drawn for unfinished drafts (published and
+ * merged ones are in Published History and the waiting card), so there is no pill for those.
+ * `inReviewList` is for the "Proposals to review" section, whose heading already says the
+ * proposals are waiting for review.
+ */
+function statusBadge(s: EditorSessionDto, opts: { inReviewList?: boolean } = {}) {
+  if (s.publishState === 'published') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/70">
         <CheckCircle2 className="h-3 w-3" /> Published
-      </span>
-    );
-  }
-  if (s.status === 'merged') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
-        {s.publishState === 'failed_deploy' ? 'Live update needs a check' : 'Updating live site…'}
       </span>
     );
   }
@@ -107,6 +106,7 @@ function statusBadge(s: EditorSessionDto) {
     );
   }
   if (s.proposalStatus === 'submitted') {
+    if (opts.inReviewList) return null;
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-800">
         <Clock className="h-3 w-3" /> Pending review
@@ -162,9 +162,6 @@ export function DashboardPage({
   const [history, setHistory] = useState<LiveHistoryEntryDto[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [undoTarget, setUndoTarget] = useState<LiveHistoryEntryDto | null>(null);
-  const [undoReason, setUndoReason] = useState('');
-  const [undoBusy, setUndoBusy] = useState(false);
-  const [undoError, setUndoError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EditorSessionDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [branchTarget, setBranchTarget] = useState<EditorSessionDto | null>(null);
@@ -172,9 +169,6 @@ export function DashboardPage({
   const [branchError, setBranchError] = useState<string | null>(null);
 
   // Back closes the confirmation dialogs instead of leaving the app (unless an action is in flight).
-  useBackDismiss(undoTarget && 'undo-publication', () => {
-    if (!undoBusy) setUndoTarget(null);
-  });
   useBackDismiss(deleteTarget && 'discard-draft', () => {
     if (!deleting) setDeleteTarget(null);
   });
@@ -246,7 +240,7 @@ export function DashboardPage({
   const countOf = (shown: number, total: number) => (matches ? `${shown} of ${total}` : String(total));
   const matchNote = (id: string | null | undefined) => {
     const m = id && matches ? matches.get(id) : null;
-    if (!m) return null;
+    if (!m || m.field === 'title') return null;
     return (
       <p className="mt-1 truncate text-[11px] text-stone-500">
         <span className="font-medium text-stone-600">{MATCH_LABEL[m.field]}:</span> {m.snippet}
@@ -341,6 +335,14 @@ export function DashboardPage({
     }
   };
 
+  // The discard dialog names what it removes: a chat is deleted, a draft or a proposal discarded
+  const discardWords =
+    deleteTarget?.kind === 'browse'
+      ? { verb: 'Delete', thing: 'chat', confirm: 'Delete chat', busy: 'Deleting…' }
+      : isContributor
+        ? { verb: 'Discard', thing: 'unpublished proposal', confirm: 'Discard proposal', busy: 'Discarding…' }
+        : { verb: 'Discard', thing: 'unpublished draft', confirm: 'Discard draft', busy: 'Discarding…' };
+
   const handleDelete = (s: EditorSessionDto) => {
     setDeleteTarget(s);
   };
@@ -354,29 +356,6 @@ export function DashboardPage({
       await onRefresh();
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleConfirmUndo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!undoTarget || !undoReason.trim() || undoBusy) return;
-    setUndoBusy(true);
-    setUndoError(null);
-    try {
-      const { session } = await api.revertPublication({
-        sessionId: undoTarget.sessionId ?? undefined,
-        sha: undoTarget.sha,
-        reason: undoReason.trim(),
-        title: undoTarget.title,
-      });
-      setUndoTarget(null);
-      setUndoReason('');
-      // Q17: Open the revert session in the Editor with Live vs Draft Publish modal already open
-      onOpenSession(session.id, { openPublish: true });
-    } catch (err) {
-      setUndoError(err instanceof Error ? err.message : 'Could not start undo');
-    } finally {
-      setUndoBusy(false);
     }
   };
 
@@ -448,7 +427,7 @@ export function DashboardPage({
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-stone-400 hover:bg-stone-50 disabled:opacity-50"
             >
               {startingBrowse ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>{startingBrowse ? 'Opening…' : 'Browse & Ask'}</span>
+              <span>{startingBrowse ? 'Opening…' : 'Start a chat'}</span>
               {!startingBrowse && <ArrowRight className="h-4 w-4 text-stone-400" />}
             </button>
           </div>
@@ -555,7 +534,8 @@ export function DashboardPage({
               )}
               )
             </span>
-            {!isContributor && submittedProposals.length > 0 && (
+            {/* On the Drafts tab itself the "Proposals to review" heading says this */}
+            {!isContributor && submittedProposals.length > 0 && tab !== 'drafts' && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                 {submittedProposals.length} to review
               </span>
@@ -571,8 +551,8 @@ export function DashboardPage({
             }`}
           >
             <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">Browse ({myBrowseChats.length})</span>
-            <span className="hidden sm:inline">Browse &amp; Ask ({myBrowseChats.length})</span>
+            <span className="sm:hidden">Browse ({countOf(myBrowseChats.length, allMyBrowseChats.length)})</span>
+            <span className="hidden sm:inline">Browse &amp; Ask ({countOf(myBrowseChats.length, allMyBrowseChats.length)})</span>
           </button>
           <button
             type="button"
@@ -599,9 +579,7 @@ export function DashboardPage({
         {tab === 'chats' ? (
           <section className="mt-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-stone-600">
-                Your private chats ({myBrowseChats.length})
-              </h2>
+              <h2 className="text-xs font-semibold text-stone-600">Your private chats</h2>
               <span className="text-xs text-stone-500">
                 Only visible to you · Auto-expires after {browseRetentionDays} days of inactivity
               </span>
@@ -635,7 +613,8 @@ export function DashboardPage({
                           >
                             <h3 className="font-semibold text-stone-900 group-hover:text-amber-800">{s.title}</h3>
                           </SessionLink>
-                          {expiringSoon ? (
+                          {/* The date is in the line below; only a chat about to expire gets a pill here */}
+                          {expiringSoon && (
                             <span
                               className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                                 urgent
@@ -645,10 +624,6 @@ export function DashboardPage({
                             >
                               Expiring soon · {s.expiringInDays}d left
                             </span>
-                          ) : (
-                            <span className="shrink-0 text-xs text-stone-400">
-                              {new Date(s.lastActiveAt).toLocaleDateString()}
-                            </span>
                           )}
                         </div>
                         {s.lastSummary && (
@@ -657,7 +632,7 @@ export function DashboardPage({
                         <p className="mt-1 text-xs text-stone-400">
                           {expiringSoon
                             ? `Last active ${new Date(s.lastActiveAt).toLocaleDateString()} · Open to reset ${browseRetentionDays}-day timer`
-                            : `Private chat · Last active ${new Date(s.lastActiveAt).toLocaleString()}`}
+                            : `Last active ${new Date(s.lastActiveAt).toLocaleString()}`}
                         </p>
                       </div>
                       <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs">
@@ -732,7 +707,7 @@ export function DashboardPage({
                                   New reply
                                 </span>
                               )}
-                              {statusBadge(s)}
+                              {statusBadge(s, { inReviewList: true })}
                             </div>
                           </div>
                           {matchNote(s.id)}
@@ -780,8 +755,10 @@ export function DashboardPage({
 
             <section className={submittedProposals.length > 0 ? 'mt-8' : 'mt-6'}>
               <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* When this is the only section, the tab above already gives the count */}
                 <h2 className="text-xs font-semibold text-stone-600">
-                  {isContributor ? `Your active proposals (${myDrafts.length})` : `Your active drafts (${myDrafts.length})`}
+                  {isContributor ? 'Your active proposals' : 'Your active drafts'}
+                  {submittedProposals.length > 0 || teamDrafts.length > 0 ? ` (${myDrafts.length})` : ''}
                 </h2>
                 {isContributor && (
                   <span className="text-xs text-stone-600">Drafts are private until submitted for review</span>
@@ -976,7 +953,7 @@ export function DashboardPage({
                           onOpen={() => onOpenSession(s.id)}
                           className="text-xs font-medium text-stone-600 hover:text-stone-900"
                         >
-                          View read-only →
+                          View →
                         </SessionLink>
                         <button
                           type="button"
@@ -1069,7 +1046,7 @@ export function DashboardPage({
                             className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-stone-800"
                           >
                             <Eye className="h-3 w-3" />
-                            View archive
+                            What changed
                           </SessionLink>
                           <button
                             type="button"
@@ -1077,22 +1054,18 @@ export function DashboardPage({
                             className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
                           >
                             <Copy className="h-3 w-3" />
-                            Edit again
+                            Continue editing
                           </button>
                         </>
                       )}
                       {entry.canUndo ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setUndoTarget(entry);
-                            setUndoReason('');
-                            setUndoError(null);
-                          }}
+                          onClick={() => setUndoTarget(entry)}
                           className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:border-red-300 hover:text-red-700"
                         >
                           <RotateCcw className="h-3 w-3" />
-                          {entry.sessionKind === 'revert' ? 'Put it back' : 'Undo'}
+                          {entry.sessionKind === 'revert' ? 'Put it back' : 'Undo publication'}
                         </button>
                       ) : (
                         entry.undoDisabledReason && (
@@ -1112,55 +1085,21 @@ export function DashboardPage({
         <InstallAppBanner />
       </main>
 
-      {/* Undo publication reason modal (Q1, Q5, Q17) */}
+      {/* Why this is being undone; then the undo draft opens with the publish window showing */}
       {undoTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/35 p-4 backdrop-blur-[2px]">
-          <form
-            onSubmit={handleConfirmUndo}
-            className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xl space-y-4"
-          >
-            <div>
-              <h3 className="text-base font-semibold text-stone-900">
-                Undo &ldquo;{undoTarget.title}&rdquo;?
-              </h3>
-              <p className="mt-1 text-xs text-stone-500">
-                Prepares an undo draft on top of the live site so you can review before publishing.
-              </p>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Reason for undoing (required)
-              </label>
-              <input
-                type="text"
-                required
-                value={undoReason}
-                onChange={(e) => setUndoReason(e.target.value)}
-                placeholder='e.g. "Wrong service time listed on Easter banner"'
-                className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-stone-900 focus:outline-none"
-              />
-            </div>
-            {undoError && (
-              <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{undoError}</p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setUndoTarget(null)}
-                className="rounded-lg px-3.5 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!undoReason.trim() || undoBusy}
-                className="min-h-[40px] rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
-              >
-                {undoBusy ? 'Preparing undo…' : 'Review & undo'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <UndoPublicationDialog
+          target={{
+            title: undoTarget.title,
+            sha: undoTarget.sha,
+            sessionId: undoTarget.sessionId,
+            putBack: undoTarget.sessionKind === 'revert',
+          }}
+          onCancel={() => setUndoTarget(null)}
+          onPrepared={(id) => {
+            setUndoTarget(null);
+            onOpenSession(id, { openPublish: true });
+          }}
+        />
       )}
 
       {deleteTarget && (
@@ -1172,10 +1111,10 @@ export function DashboardPage({
           >
             <div>
               <h3 className="text-base font-semibold text-stone-900">
-                Discard &ldquo;{deleteTarget.title}&rdquo;?
+                {discardWords.verb} &ldquo;{deleteTarget.title}&rdquo;?
               </h3>
               <p className="mt-1 text-xs text-stone-500">
-                This permanently removes this unpublished draft. Your live site is not affected.
+                This permanently removes this {discardWords.thing}. Your live site is not affected.
               </p>
             </div>
             <div className="flex justify-end gap-2">
@@ -1193,7 +1132,7 @@ export function DashboardPage({
                 onClick={() => void handleConfirmDelete()}
                 className="min-h-[40px] rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
               >
-                {deleting ? 'Discarding…' : 'Discard draft'}
+                {deleting ? discardWords.busy : discardWords.confirm}
               </button>
             </div>
           </div>
