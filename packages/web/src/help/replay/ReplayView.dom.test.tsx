@@ -146,6 +146,19 @@ describe("the person's own replay on their case (decision 36)", () => {
     window.location.hash = '';
   });
 
+  it('stays on the summary for a helper who did not come by the #replay link, until they open it', async () => {
+    const data = replay();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    window.location.hash = '';
+    render(<ReplaySection code="HLP-7K2Q-M4XA" person={false} />);
+    await waitFor(() => expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy());
+    expect(screen.queryByTestId('replay-scrubber')).toBeNull();
+    const toggle = screen.getByTestId('help-replay-toggle');
+    expect(toggle.textContent).toBe('Watch it');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('replay-scrubber')).toBeTruthy();
+  });
+
   it("the person's masked page never shows Help's internal names, and shows Halley's own fixed labels (fix round 3, decision 78)", () => {
     const r = buildHelpReplay({
       code: 'HLP-7K2Q-M4XA',

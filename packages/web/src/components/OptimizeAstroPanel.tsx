@@ -20,40 +20,21 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { reportIgnored } from '../lib/retry.js';
 
 interface Props {
   onOpenSession: (id: string) => void;
   onSpendChanged?: () => void;
-  autoFocus?: boolean;
 }
 
-const PILLAR_META: Record<
-  OptimizationPillar,
-  { label: string; shortDesc: string }
-> = {
-  inline_edit: {
-    label: '$0 Inline Editability',
-    shortDesc: 'Direct click-to-type text without AI turns',
-  },
-  agent_context: {
-    label: 'Lightweight-Model Context & Hops',
-    shortDesc: 'Modular files & 1-hop edits under 64K tokens',
-  },
-  source_mapping: {
-    label: 'Source Mapping & Islands',
-    shortDesc: 'Clean Astro DOM lineage & zero-JS templates',
-  },
-  guardrails: {
-    label: 'Guardrails & Schemas',
-    shortDesc: 'AGENTS.md rules, Zod schemas & SEO checks',
-  },
-  speed_and_ci: {
-    label: 'Build, Assets & CI Speed',
-    shortDesc: 'WebP assets, single-job deploy & git hygiene',
-  },
+const PILLAR_META: Record<OptimizationPillar, { label: string }> = {
+  inline_edit: { label: '$0 Inline Editability' },
+  agent_context: { label: 'Lightweight-Model Context & Hops' },
+  source_mapping: { label: 'Source Mapping & Islands' },
+  guardrails: { label: 'Guardrails & Schemas' },
+  speed_and_ci: { label: 'Build, Assets & CI Speed' },
 };
 
 const PILLAR_ORDER: OptimizationPillar[] = [
@@ -100,8 +81,7 @@ function scoreTone(score: number): {
   };
 }
 
-export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }: Props) {
-  const containerRef = useRef<HTMLElement | null>(null);
+export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [report, setReport] = useState<AstroAuditReportDto | null>(null);
@@ -125,12 +105,6 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
   const [workflowBranchErrors, setWorkflowBranchErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (autoFocus && containerRef.current) {
-      containerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [autoFocus]);
-
-  useEffect(() => {
     let cancelled = false;
     const init = async () => {
       try {
@@ -139,33 +113,20 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
         setDefaultModelId(latest.defaultModelId);
         setEscalationModelId(latest.escalationModelId);
         setAiCeilingUsd(latest.aiCeilingUsd);
-        if (latest.report) {
-          setReport(latest.report);
-        } else if (autoFocus) {
-          setScanning(true);
-          const scanned = await api.adminOptimizeScan(false);
-          if (!cancelled) {
-            setReport(scanned.report);
-            setDefaultModelId(scanned.defaultModelId);
-            setEscalationModelId(scanned.escalationModelId);
-          }
-        }
+        if (latest.report) setReport(latest.report);
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'Failed to load readiness advisor');
         }
       } finally {
-        if (!cancelled) {
-          setLoadingInitial(false);
-          setScanning(false);
-        }
+        if (!cancelled) setLoadingInitial(false);
       }
     };
     void init();
     return () => {
       cancelled = true;
     };
-  }, [autoFocus]);
+  }, []);
 
   const handleScan = async (force: boolean) => {
     setScanning(true);
@@ -327,7 +288,6 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
 
   return (
     <section
-      ref={containerRef}
       data-testid="optimize-astro-panel"
       className="rounded-2xl border border-[#E7E5E4] bg-white p-5 sm:p-6 shadow-xs"
     >
@@ -342,26 +302,29 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged, autoFocus }:
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={scanning || loadingInitial}
-            onClick={() => void handleScan(Boolean(report))}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
-          >
-            {scanning ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Scanning…
-              </>
-            ) : (
-              <>
-                <RefreshCw className="h-3.5 w-3.5" />
-                {report ? 'Re-scan live branch' : 'Scan Astro site ($0)'}
-              </>
-            )}
-          </button>
-        </div>
+        {/* Before the first audit, the one Scan button is in the empty state below */}
+        {report && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => void handleScan(true)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              {scanning ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Scanning…
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Re-scan live branch
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {error && (

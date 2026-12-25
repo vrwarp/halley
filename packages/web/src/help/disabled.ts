@@ -25,8 +25,6 @@ export interface DisabledReason {
 }
 
 export interface DisabledControl {
-  /** What the control is, for the card's title ("Publish to Live Site"). */
-  name: string;
   doc: { topic: string; title: string };
   /** Why it can be disabled, by `data-help-reason`; `default` when the control doesn't say. */
   reasons: Record<string, DisabledReason> & { default: DisabledReason };
@@ -34,7 +32,6 @@ export interface DisabledControl {
 
 export const DISABLED_CONTROLS: Record<string, DisabledControl> = {
   'publish-confirm': {
-    name: 'Publish to Live Site',
     doc: { topic: 'publishing', title: 'Publishing, site checks and going live' },
     reasons: {
       default: {
@@ -47,49 +44,42 @@ export const DISABLED_CONTROLS: Record<string, DisabledControl> = {
     },
   },
   'dashboard.new-edit': {
-    name: 'New edit',
     doc: { topic: 'dashboard-and-drafts', title: 'The dashboard, drafts and your account' },
     reasons: {
       default: { line: 'Type a title first. The button lights up as soon as there is one.', docPhrase: 'The button is greyed out until you type a title.' },
     },
   },
   'chat.get-latest': {
-    name: 'Get latest',
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
       default: { line: 'Get latest waits while Halley is working. It comes back when Halley has finished.', docPhrase: 'Disabled while Halley is working.' },
     },
   },
   'chat.undo': {
-    name: 'Undo',
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
       default: { line: 'There is nothing to undo yet. Undo lights up after your first change.', docPhrase: 'It is greyed out when there are no restore points' },
     },
   },
   'chat.add': {
-    name: 'Add',
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
       default: { line: 'Add waits for a moment while a file uploads or a screenshot is taken.', docPhrase: 'While a file is uploading or a screenshot is being taken, **Add** is greyed out for a moment.' },
     },
   },
   'page.create': {
-    name: 'Create page',
     doc: { topic: 'pages', title: 'Creating pages and page visibility' },
     reasons: {
       default: { line: 'Create page waits for a title and a page address, and for any photo to finish uploading.', docPhrase: '**Create page** stays disabled until there is a title and a valid Page URL, and while a photo is uploading.' },
     },
   },
   'page.retry-content': {
-    name: 'Retry writing content',
     doc: { topic: 'pages', title: 'Creating pages and page visibility' },
     reasons: {
       default: { line: "This waits until your daily assistant allowance is back. You can still write the page yourself.", docPhrase: 'disabled while your daily AI budget is still used up' },
     },
   },
   'chat.start-editing': {
-    name: 'Start editing',
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
       default: { line: 'Start editing waits while Halley is answering. It lights up when the answer is done.', docPhrase: '**Start editing** is disabled while Halley is answering' },

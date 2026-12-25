@@ -45,8 +45,6 @@ export interface HelpPlace {
 
 export interface HelpNavigator {
   openMyHelp: () => void;
-  /** Opens one case's page. */
-  openCase?: (idOrCode: string) => void;
 }
 
 export interface HelpApi {

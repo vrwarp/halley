@@ -14,27 +14,8 @@ import { helpApi, plainHelpError } from '../api.js';
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7', note: '#FCEFD6', noteInk: '#7A4B00', fail: '#B42318', block: '#C9D3CD' };
 
-const OPEN_KEY = 'halley.help.openReplay';
-
-/** The next case page opened should start at its replay (Help's "See the full replay"). */
-export function openReplayNext(code: string): void {
-  try {
-    sessionStorage.setItem(OPEN_KEY, code);
-  } catch (err) {
-    console.warn('[halley] help: could not remember to open the replay', err);
-  }
-}
-
-function takeOpenReplay(code: string): boolean {
-  try {
-    const want = sessionStorage.getItem(OPEN_KEY);
-    if (want && want === code) {
-      sessionStorage.removeItem(OPEN_KEY);
-      return true;
-    }
-  } catch (err) {
-    console.warn('[halley] help: could not read whether to open the replay', err);
-  }
+/** Whether the page was opened at its replay: the `#replay` link in a case's GitHub issue. */
+function openedAtReplay(): boolean {
   return typeof window !== 'undefined' && window.location.hash === '#replay';
 }
 
@@ -502,7 +483,7 @@ export function ReplaySection({ code, person = false }: { code: string; person?:
   // replay is one tap away, never opened instead of it
   // A link to the replay opens it for helpers and admins. The viewer's role can arrive after this
   // mounts, so it is read on every render, until the viewer opens or closes it themselves
-  const [fromLink] = useState(() => takeOpenReplay(code));
+  const [fromLink] = useState(openedAtReplay);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? (fromLink && !person);
   const setOpen = (next: boolean | ((v: boolean) => boolean)) => setToggled(typeof next === 'function' ? next(open) : next);
