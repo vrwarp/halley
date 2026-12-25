@@ -8,6 +8,7 @@ import { createCheckpoint, resetToRef, startRevertCommits } from '../src/checkpo
 import {
   buildContradictionRecord,
   mergeJsonThreeWay,
+  pendingChoicesSummary,
   tryDeterministicResolve,
   validateResolvedContent,
   type ConflictEvidencePack,
@@ -162,6 +163,13 @@ describe('P1 Conflict Resolution Protocol taxonomy fixtures', () => {
     expect((await validateResolvedContent('/tmp', 'a.json', '{bad json')).valid).toBe(false);
     expect((await validateResolvedContent('/tmp', 'a.astro', '---\nconst x = 1;\n<p>hi</p>')).valid).toBe(false);
     expect((await validateResolvedContent('/tmp', 'a.astro', '---\nconst x = 1;\n---\n<p>hi</p>')).valid).toBe(true);
+  });
+});
+
+describe('the headline of a review that waits for choices', () => {
+  it('agrees with the number of conflicts', () => {
+    expect(pendingChoicesSummary(1)).toBe('1 conflict needs your choice.');
+    expect(pendingChoicesSummary(2)).toBe('2 conflicts need your choice.');
   });
 });
 

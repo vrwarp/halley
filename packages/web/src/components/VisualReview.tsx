@@ -11,10 +11,10 @@ import {
   ChevronRight,
   ChevronsLeftRight,
   Code2,
-  Eye,
   Loader2,
   Maximize2,
   Monitor,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Smartphone,
@@ -28,20 +28,20 @@ interface Props {
   pages: VisualDiffPageDto[];
   targetRoutes?: string[];
   loadingRoutes?: Record<string, boolean>;
+  /** Pages whose screenshots did not arrive: their place says so, with "Try again". */
+  failedRoutes?: Record<string, boolean>;
+  /** Asks for one page's screenshots again (the "Try again" of a page in `failedRoutes`). */
+  onRetryRoute?: (route: string) => void;
   fullPagesByRoute?: Record<string, VisualDiffPageDto>;
-  loadingFullByRoute?: Record<string, boolean>;
-  onRequestFullPage?: (route: string) => void;
   onRequestFullDiff?: (route: string) => void;
   isUndoMode: boolean;
   defaultShowTechnical?: boolean;
   excludedPaths: Record<string, boolean>;
   onToggleInclude?: (filePath: string, included: boolean) => void;
   onRevertFile?: (filePath: string) => void;
-  onRequestScreenshots?: () => void;
-  loadingScreenshots?: boolean;
   screenshotViewport?: 'mobile' | 'desktop';
+  /** Shows the Mobile/Desktop switch. */
   onSelectScreenshotViewport?: (vp: 'mobile' | 'desktop') => void;
-  screenshotsEnabled?: boolean;
   /** Overrides the Live/Draft wording (e.g. Before/After for a published archive). */
   labels?: ReviewLabels;
   /** Hides the per-file "What changed" list (e.g. when only stored screenshots exist). */
@@ -91,26 +91,25 @@ export function VisualReview({
   pages,
   targetRoutes,
   loadingRoutes = {},
+  failedRoutes = {},
+  onRetryRoute,
   fullPagesByRoute = {},
-  loadingFullByRoute = {},
-  onRequestFullPage,
   onRequestFullDiff,
   isUndoMode,
   defaultShowTechnical = false,
   excludedPaths,
   onToggleInclude,
   onRevertFile,
-  onRequestScreenshots,
-  loadingScreenshots = false,
   screenshotViewport = 'desktop',
   onSelectScreenshotViewport,
-  screenshotsEnabled = false,
   labels = DEFAULT_LABELS,
   hideChangeCards = false,
 }: Props) {
   const L = labels;
   const [expandedDiff, setExpandedDiff] = useState<Record<string, boolean>>({});
   const [showAllCode, setShowAllCode] = useState(defaultShowTechnical);
+  /** The change whose "Discard" was pressed and is waiting for a yes or no. */
+  const [confirmingDiscard, setConfirmingDiscard] = useState<string | null>(null);
   const [fullModeByRoute, setFullModeByRoute] = useState<Record<string, boolean>>({});
   const [lightbox, setLightbox] = useState<{
     src: string;
@@ -118,10 +117,6 @@ export function VisualReview({
     title: string;
     highlights?: VisualDiffHighlightDto[];
   } | null>(null);
-
-  const showViewportToggle =
-    Boolean(onSelectScreenshotViewport) &&
-    (screenshotsEnabled || pages.length > 0 || loadingScreenshots);
 
   const pagesByRoute = new Map(pages.map((p) => [p.route, p]));
   const orderedRoutes =
@@ -133,9 +128,6 @@ export function VisualReview({
   const toggleFullPage = (route: string, nextFull: boolean) => {
     const key = `${screenshotViewport}:${route}`;
     setFullModeByRoute((prev) => ({ ...prev, [key]: nextFull }));
-    if (nextFull && !fullPagesByRoute[route]) {
-      onRequestFullPage?.(route);
-    }
   };
 
   return (
@@ -148,7 +140,7 @@ export function VisualReview({
             {L.heading}
           </h4>
 
-          {showViewportToggle ? (
+          {onSelectScreenshotViewport && (
             <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-xs">
               {(
                 [
@@ -159,7 +151,7 @@ export function VisualReview({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => onSelectScreenshotViewport?.(id)}
+                  onClick={() => onSelectScreenshotViewport(id)}
                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                     screenshotViewport === id
                       ? 'bg-stone-900 text-white'
@@ -171,30 +163,8 @@ export function VisualReview({
                 </button>
               ))}
             </div>
-          ) : (
-            pages.length === 0 &&
-            onRequestScreenshots && (
-              <button
-                type="button"
-                disabled={loadingScreenshots}
-                onClick={onRequestScreenshots}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                {loadingScreenshots ? 'Capturing screenshots…' : 'Show visual screenshots'}
-              </button>
-            )
           )}
         </div>
-
-        {loadingScreenshots && orderedRoutes.length === 0 && (
-          <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-4 text-xs text-stone-500">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-            <span>
-              Capturing {screenshotViewport === 'mobile' ? 'mobile' : 'desktop'} preview screenshots…
-            </span>
-          </div>
-        )}
 
         {orderedRoutes.length > 0 && (
           <div className="mt-2.5 space-y-3">
@@ -220,12 +190,35 @@ export function VisualReview({
                 );
               }
 
+              // The screenshots did not arrive: say so in the page's place, with a way to ask again,
+              // instead of leaving a gap.
+              if (!croppedPage && failedRoutes[route] && onRetryRoute) {
+                return (
+                  <div
+                    key={`${route}-${screenshotViewport}-failed`}
+                    className="rounded-xl border border-stone-200 bg-stone-50 p-3"
+                  >
+                    <p className="mb-2 truncate text-xs font-semibold text-stone-700">{route}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3.5 py-3 text-xs text-stone-600">
+                      <span>Couldn&apos;t load the screenshots of this page.</span>
+                      <button
+                        type="button"
+                        onClick={() => onRetryRoute(route)}
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Try again
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               if (!croppedPage) return null;
 
               const viewKey = `${screenshotViewport}:${route}`;
               const wantFull = Boolean(fullModeByRoute[viewKey]);
               const fullPage = fullPagesByRoute[route];
-              const isFullLoading = Boolean(loadingFullByRoute[route]);
               const activePage = wantFull && fullPage ? fullPage : croppedPage;
 
               const croppedShot = croppedPage.shots?.[screenshotViewport];
@@ -247,9 +240,7 @@ export function VisualReview({
               const hasLive = Boolean(
                 liveUrl || (hunks && hunks.some((h) => Boolean(h.liveScreenshotDataUrl))),
               );
-              const canToggleFull = Boolean(
-                croppedShot?.hasFullPage && (fullPage || onRequestFullPage),
-              );
+              const canToggleFull = Boolean(croppedShot?.hasFullPage && fullPage);
 
               return (
                 <div
@@ -295,14 +286,7 @@ export function VisualReview({
                     </div>
                   </div>
 
-                  {wantFull && isFullLoading ? (
-                    <div
-                      className={`flex h-40 items-center justify-center gap-2 rounded-lg border border-stone-200 bg-white text-xs text-stone-500 ${frameClass}`}
-                    >
-                      <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-                      <span>Loading full-page {screenshotViewport} screenshot…</span>
-                    </div>
-                  ) : isIdentical ? (
+                  {isIdentical ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3.5 py-3 text-xs text-stone-600">
                       <span className="inline-flex items-center gap-1.5">
                         <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -344,8 +328,8 @@ export function VisualReview({
                                     side === 'diff' && hunk.diffScreenshotDataUrl
                                       ? {
                                           src: hunk.diffScreenshotDataUrl,
-                                          alt: `Before & After ${activePage.title || activePage.route}`,
-                                          title: `Before & After · ${activePage.title || activePage.route} (${screenshotViewport})`,
+                                          alt: `${L.heading} ${activePage.title || activePage.route}`,
+                                          title: `${L.heading} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                         }
                                       : side === 'live'
                                         ? {
@@ -412,8 +396,8 @@ export function VisualReview({
                             side === 'diff' && fullDiffUrl
                               ? {
                                   src: fullDiffUrl,
-                                  alt: `Before & After ${activePage.title || activePage.route}`,
-                                  title: `Before & After · ${activePage.title || activePage.route} (${screenshotViewport})`,
+                                  alt: `${L.heading} ${activePage.title || activePage.route}`,
+                                  title: `${L.heading} · ${activePage.title || activePage.route} (${screenshotViewport})`,
                                 }
                               : side === 'live'
                                 ? {
@@ -498,9 +482,12 @@ export function VisualReview({
             {cards.map((card) => {
               const isOpen = showAllCode || Boolean(expandedDiff[card.path]);
               const included = !excludedPaths[card.path];
+              const canDiscard = !isUndoMode && Boolean(onRevertFile) && !card.grouped;
+              const askingToDiscard = canDiscard && confirmingDiscard === card.path;
               return (
                 <div key={card.id} className={`p-3.5 text-xs ${!included ? 'opacity-50' : ''}`}>
-                  <div className="flex items-start justify-between gap-2">
+                  {/* The question is wider than the buttons it replaces: let it drop under the title. */}
+                  <div className={`flex items-start justify-between gap-2 ${askingToDiscard ? 'flex-wrap' : ''}`}>
                     <div className="flex items-start gap-2.5 min-w-0">
                       {/* Include/exclude checkboxes ONLY during Undo a publication (Q16) */}
                       {isUndoMode && onToggleInclude && !card.grouped && (
@@ -537,33 +524,66 @@ export function VisualReview({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedDiff((p) => ({ ...p, [card.path]: !p[card.path] }))
-                        }
-                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-[11px] text-stone-500 hover:text-stone-900"
+                    {askingToDiscard ? (
+                      // Discarding takes the change out of the draft at once, so it asks first, in the
+                      // button's place.
+                      <div
+                        role="group"
+                        aria-label="Discard these changes?"
+                        className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px]"
                       >
-                        {isOpen ? (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        )}
-                        Code
-                      </button>
-                      {!isUndoMode && onRevertFile && !card.grouped && (
+                        <span className="font-medium text-stone-700">Discard these changes?</span>
                         <button
                           type="button"
-                          onClick={() => onRevertFile(card.path)}
-                          title="Discard changes to this file"
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-stone-500 hover:bg-stone-100 hover:text-red-700"
+                          onClick={() => {
+                            setConfirmingDiscard(null);
+                            onRevertFile?.(card.path);
+                          }}
+                          className="rounded border border-red-200 bg-white px-2 py-1 font-semibold text-red-700 hover:bg-red-50"
                         >
-                          <RotateCcw className="h-3 w-3" />
-                          Undo
+                          Discard
                         </button>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingDiscard(null)}
+                          className="rounded border border-stone-200 bg-white px-2 py-1 font-medium text-stone-700 hover:bg-stone-50"
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        {/* "Show technical details" already opens every change's code, so the
+                            per-change switch would do nothing while it is on. */}
+                        {!showAllCode && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedDiff((p) => ({ ...p, [card.path]: !p[card.path] }))
+                            }
+                            className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-[11px] text-stone-500 hover:text-stone-900"
+                          >
+                            {isOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                            Code
+                          </button>
+                        )}
+                        {canDiscard && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingDiscard(card.path)}
+                            title="Discard changes to this file"
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-stone-500 hover:bg-stone-100 hover:text-red-700"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Discard
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Upstream overwrite safety-net warning */}

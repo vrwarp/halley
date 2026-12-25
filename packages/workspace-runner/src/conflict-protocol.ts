@@ -204,6 +204,11 @@ function normalizeWhitespace(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+/** The headline of a merge review that waits for the person's choices, shown as it is in the app. */
+export function pendingChoicesSummary(pendingCount: number): string {
+  return pendingCount === 1 ? '1 conflict needs your choice.' : `${pendingCount} conflicts need your choice.`;
+}
+
 function previewSnippet(text: string | null | undefined, maxLen = 280): string {
   if (!text) return '(removed)';
   const trimmed = text.trim();

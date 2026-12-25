@@ -18,7 +18,7 @@ import {
   runLockedGit,
   type GitIdentity,
 } from './checkpoints-and-git.js';
-import { type ConflictEvidencePack } from './conflict-protocol.js';
+import { pendingChoicesSummary, type ConflictEvidencePack } from './conflict-protocol.js';
 import { realClock, type Clock, type TimerHandle } from './clock.js';
 import { writeFileAtomic } from './fs-util.js';
 import { AsyncMutex } from './mutex.js';
@@ -1068,7 +1068,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         preSyncSha: headSha,
         records: nextRecords,
         touchedUserFiles: [...stillConflicted],
-        summary: `${pendingCount} conflict${pendingCount === 1 ? '' : 's'} need your choice.`,
+        summary: pendingChoicesSummary(pendingCount),
       };
       await persistMergeReviewState();
     }
