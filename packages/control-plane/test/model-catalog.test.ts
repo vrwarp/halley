@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ModelCatalogService } from '../src/proxy/model-catalog.js';
+import { ModelCatalogService, RuntimeModelConfigStore } from '../src/proxy/model-catalog.js';
+import type { ControlPlaneDb } from '../src/db.js';
 import type { HalleyConfig } from '../src/config.js';
 
 function makeConfig(overrides: Partial<HalleyConfig> = {}): HalleyConfig {
@@ -12,6 +13,7 @@ function makeConfig(overrides: Partial<HalleyConfig> = {}): HalleyConfig {
     conflictModelId: 'sonnet-latest',
     escalationModelId: 'opus-latest',
     thinkingLevel: 'medium',
+    conflictThinkingLevel: 'medium',
     escalationThinkingLevel: 'medium',
     ...overrides,
   } as HalleyConfig;
@@ -123,5 +125,43 @@ describe('ModelCatalogService', () => {
     for (const m of anthropicModels) {
       expect(m.input).toContain('image');
     }
+  });
+});
+
+describe('RuntimeModelConfigStore: conflict thinking', () => {
+  function makeStore(saved: Record<string, unknown> | null, config: Partial<HalleyConfig> = {}) {
+    let row = saved;
+    const db = {
+      getModelConfigOverride: () => row,
+      setModelConfigOverride: (cfg: Record<string, unknown>) => {
+        row = cfg;
+      },
+      clearModelConfigOverride: () => {
+        row = null;
+      },
+    } as unknown as ControlPlaneDb;
+    return { store: new RuntimeModelConfigStore(makeConfig(config), db), saved: () => row };
+  }
+  const choice = {
+    modelProvider: 'anthropic' as const,
+    modelId: 'sonnet-latest',
+    conflictModelId: 'sonnet-latest',
+    escalationModelId: 'opus-latest',
+    thinkingLevel: 'high' as const,
+    escalationThinkingLevel: 'medium' as const,
+  };
+
+  it('has its own level, and a choice saved before the setting keeps thinking as chat does', () => {
+    // No admin choice: the install's level
+    expect(makeStore(null, { conflictThinkingLevel: 'low' }).store.getActive().conflictThinkingLevel).toBe('low');
+    // Saved before conflict thinking had a setting: conflicts thought at the chat level then
+    expect(makeStore(choice, { conflictThinkingLevel: 'low' }).store.getActive().conflictThinkingLevel).toBe('high');
+
+    const { store, saved } = makeStore(null);
+    expect(store.update({ ...choice, conflictThinkingLevel: 'off' }).conflictThinkingLevel).toBe('off');
+    // A caller that names no level means "as chat"
+    expect(store.update(choice).conflictThinkingLevel).toBe('high');
+    expect(saved()).toMatchObject({ conflictThinkingLevel: 'high' });
+    expect(store.reset().conflictThinkingLevel).toBe('medium');
   });
 });

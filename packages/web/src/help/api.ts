@@ -112,8 +112,11 @@ export const helpApi = {
   /** Runs the repair once and answers with how it went. */
   repair: async (code: string, repair: HelpRepairId, req: HelpRepairRequest): Promise<HelpRepairRecord> =>
     (await call(`${base}/cases/${enc(code)}/repairs/${repair}`, HelpRepairResponseSchema, json('POST', req))).repair,
-  /** One card from the agent, or why Help shows its plain form. Never waits longer than `timeoutMs`. */
-  agent: (req: HelpAgentRequest, timeoutMs = 15_000): Promise<HelpAgentResponse> => call(HELP_AGENT_API, HelpAgentResponseSchema, { ...json('POST', req), signal: timeoutSignal(timeoutMs) }),
+  /**
+   * One card from the agent, or why Help shows its plain form. Never waits longer than `timeoutMs`
+   * (a little past the longest the server lets the agent think, so the server's own answer arrives first).
+   */
+  agent: (req: HelpAgentRequest, timeoutMs = 35_000): Promise<HelpAgentResponse> => call(HELP_AGENT_API, HelpAgentResponseSchema, { ...json('POST', req), signal: timeoutSignal(timeoutMs) }),
   /** The case goes to the developer. */
   send: (code: string): Promise<{ result: 'sent' | 'already' }> => call(`${base}/cases/${enc(code)}/send`, HelpSendResponseSchema, json('POST', {})),
   board: (): Promise<HelpBoard> => call(`${base}/board`, HelpBoardSchema),

@@ -37,6 +37,8 @@ export interface RunnerContext {
   CONFLICT_MODEL: string;
   ESCALATION_MODEL: string;
   THINKING_LEVEL: ThinkingLevel;
+  /** Thinking for first-pass conflict resolution (its own setting in Admin → Models). */
+  CONFLICT_THINKING_LEVEL: ThinkingLevel;
   modelConfigVersion: number;
   persona: 'non-technical' | 'developer';
   readOnly: boolean;

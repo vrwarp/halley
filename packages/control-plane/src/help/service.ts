@@ -33,7 +33,7 @@ import {
   type HelpSettingsInput,
 } from '@halley/shared';
 import type { z } from 'zod';
-import { parseModelRef, type ModelRef } from '@halley/shared';
+import { DEFAULT_HELP_THINKING_LEVEL, isThinkingLevel, parseModelRef, type ModelRef, type ThinkingLevel } from '@halley/shared';
 import { helpModelLabel, resolveHelpModel } from './model.js';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { resolveLogDir } from '../config.js';
@@ -443,6 +443,7 @@ export class HelpService {
       developerName: this.store.getSetting('developer_name'),
       model: this.store.getSetting('model'),
       modelInUse: helpModelLabel(this.helpModel()),
+      thinkingLevel: this.thinkingLevel(),
       repo: this.store.getSetting('repo'),
       repoInUse: this.issues.gh.repo,
       helpCapMb: this.diskCapMb(),
@@ -455,6 +456,12 @@ export class HelpService {
     return resolveHelpModel(this.ctx, this.store.getSetting('model'));
   }
 
+  /** How much Help's agent thinks before it answers (an admin's choice, else the default). */
+  thinkingLevel(): ThinkingLevel {
+    const saved = this.store.getSetting('thinking_level');
+    return saved && isThinkingLevel(saved) ? saved : DEFAULT_HELP_THINKING_LEVEL;
+  }
+
   updateSettings(next: HelpSettingsInput): HelpSettings {
     this.store.setSetting('daily_cap_usd', String(next.helpDailyCapUsd));
     this.store.setSetting('developer_name', next.developerName ? next.developerName : null);
@@ -462,6 +469,7 @@ export class HelpService {
       if (next.model) parseModelRef(next.model, this.ctx.modelConfigStore.getActive().modelProvider);
       this.store.setSetting('model', next.model ? next.model : null);
     }
+    if (next.thinkingLevel !== undefined) this.store.setSetting('thinking_level', next.thinkingLevel);
     if (next.repo !== undefined) this.store.setSetting('repo', next.repo ? next.repo : null);
     if (next.helpCapMb !== undefined) this.store.setSetting('disk_cap_mb', String(next.helpCapMb));
     return this.settings();

@@ -10,6 +10,7 @@
  */
 import { z } from 'zod';
 import { FrozenCaseSchema, HelpEventSchema, RECORDER_STATES, RouteTemplateSchema } from './help-events.js';
+import { ThinkingLevelSchema, type ThinkingLevel } from './model-ref.js';
 
 export const HELP_API_BASE = '/api/help';
 
@@ -153,6 +154,9 @@ export type HelpLensResult = z.infer<typeof HelpLensResultSchema>;
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+/** How much Help's agent thinks when no admin has picked a level. */
+export const DEFAULT_HELP_THINKING_LEVEL: ThinkingLevel = 'medium';
+
 /** `PUT /api/help/settings` (admins): Help's own daily AI allowance and how the developer is named. */
 export const HelpSettingsSchema = z.object({
   helpDailyCapUsd: z.number().min(0).max(1000),
@@ -166,6 +170,8 @@ export const HelpSettingsSchema = z.object({
   model: z.string().trim().max(160).nullable().default(null),
   /** Read only: the model Help runs on now (`anthropic/haiku-latest`), or `none` (Help then shows its plain form). */
   modelInUse: z.string().default('none'),
+  /** How much Help's agent thinks before it answers, picked in Admin → Models. */
+  thinkingLevel: ThinkingLevelSchema.default(DEFAULT_HELP_THINKING_LEVEL),
   /** Where help issues go (decision 7: Halley's own code repository, `vrwarp/halley`). Null: the default. */
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().default(null),
   /** Read only: the repository help issues go to now. */
@@ -177,10 +183,11 @@ export const HelpSettingsSchema = z.object({
   helpCapMb: z.number().int().min(100).max(100_000).default(2048),
 });
 export type HelpSettings = z.infer<typeof HelpSettingsSchema>;
-/** `PUT /settings`: the model, repository and disk cap left out are kept as they are. */
+/** `PUT /settings`: the model, thinking level, repository and disk cap left out are kept as they are. */
 export const PutHelpSettingsRequestSchema = HelpSettingsSchema.extend({
   model: z.string().trim().max(160).nullable().optional(),
   modelInUse: z.string().optional(),
+  thinkingLevel: ThinkingLevelSchema.optional(),
   repo: z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable().optional(),
   repoInUse: z.string().optional(),
   helpCapMb: z.number().int().min(100).max(100_000).optional(),

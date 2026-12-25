@@ -41,11 +41,13 @@ export function AdminModelsPanel() {
   const [chatRef, setChatRef] = useState('');
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const [conflictRef, setConflictRef] = useState('');
+  const [conflictThinking, setConflictThinking] = useState<ThinkingLevel>('medium');
   const [escalationRef, setEscalationRef] = useState('');
   const [escalationThinking, setEscalationThinking] = useState<ThinkingLevel>('medium');
   // Halley Help's own model (kept with Help's settings; empty = follow the install)
   const [help, setHelp] = useState<HelpSettings | null>(null);
   const [helpRef, setHelpRef] = useState('');
+  const [helpThinking, setHelpThinking] = useState<ThinkingLevel>('medium');
 
   const syncForm = (res: AdminModelsResponseDto) => {
     setData(res);
@@ -55,6 +57,7 @@ export function AdminModelsPanel() {
     setConflictRef(formatModelRef(parseModelRef(cfg.conflictModelId, cfg.modelProvider)));
     setEscalationRef(formatModelRef(parseModelRef(cfg.escalationModelId, cfg.modelProvider)));
     setEscalationThinking(cfg.escalationThinkingLevel);
+    setConflictThinking(cfg.conflictThinkingLevel ?? cfg.thinkingLevel);
   };
 
   const load = async (refresh = false) => {
@@ -80,6 +83,7 @@ export function AdminModelsPanel() {
       .then((h) => {
         setHelp(h);
         setHelpRef(h.model ?? '');
+        setHelpThinking(h.thinkingLevel);
       })
       .catch((err) => console.warn("[halley] admin: Help's settings could not be read", err));
   }, []);
@@ -95,14 +99,21 @@ export function AdminModelsPanel() {
         modelProvider: parsedChat.provider,
         modelId: parsedChat.modelId,
         conflictModelId: conflictRef,
+        conflictThinkingLevel: conflictThinking,
         escalationModelId: escalationRef,
         thinkingLevel,
         escalationThinkingLevel: escalationThinking,
       });
       syncForm(res);
-      if (help && (help.model ?? '') !== helpRef) {
-        const saved = await helpApi.saveSettings({ helpDailyCapUsd: help.helpDailyCapUsd, developerName: help.developerName, model: helpRef || null });
+      if (help && ((help.model ?? '') !== helpRef || help.thinkingLevel !== helpThinking)) {
+        const saved = await helpApi.saveSettings({
+          helpDailyCapUsd: help.helpDailyCapUsd,
+          developerName: help.developerName,
+          model: helpRef || null,
+          thinkingLevel: helpThinking,
+        });
         setHelp(saved);
+        setHelpThinking(saved.thinkingLevel);
       }
       setNotice('Saved model settings and pushed live to running sessions.');
     } catch (err) {
@@ -205,6 +216,21 @@ export function AdminModelsPanel() {
     );
   };
 
+  const renderThinkingSelect = (id: string, value: ThinkingLevel, onChange: (next: ThinkingLevel) => void) => (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value as ThinkingLevel)}
+      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
+    >
+      {THINKING_OPTIONS.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  );
+
   const renderProviderBadge = (provider: LlmProvider, label: string) => {
     const configured = data?.providers[provider].configured ?? false;
     if (configured) return null;
@@ -278,26 +304,23 @@ export function AdminModelsPanel() {
               <label htmlFor="admin-chat-thinking" className="block text-xs font-medium text-stone-700 mb-1">
                 Chat Thinking
               </label>
-              <select
-                id="admin-chat-thinking"
-                value={thinkingLevel}
-                onChange={(e) => setThinkingLevel(e.target.value as ThinkingLevel)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                {THINKING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              {renderThinkingSelect('admin-chat-thinking', thinkingLevel, setThinkingLevel)}
             </div>
           </div>
 
-          <div>
-            <label htmlFor="admin-conflict-model" className="block text-xs font-medium text-stone-700 mb-1">
-              Conflict Resolution Model
-            </label>
-            {renderModelSelect('admin-conflict-model', conflictRef, setConflictRef)}
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <label htmlFor="admin-conflict-model" className="block text-xs font-medium text-stone-700 mb-1">
+                Conflict Resolution Model
+              </label>
+              {renderModelSelect('admin-conflict-model', conflictRef, setConflictRef)}
+            </div>
+            <div>
+              <label htmlFor="admin-conflict-thinking" className="block text-xs font-medium text-stone-700 mb-1">
+                Conflict Thinking
+              </label>
+              {renderThinkingSelect('admin-conflict-thinking', conflictThinking, setConflictThinking)}
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
@@ -311,36 +334,37 @@ export function AdminModelsPanel() {
               <label htmlFor="admin-escalation-thinking" className="block text-xs font-medium text-stone-700 mb-1">
                 Escalation Thinking
               </label>
-              <select
-                id="admin-escalation-thinking"
-                value={escalationThinking}
-                onChange={(e) => setEscalationThinking(e.target.value as ThinkingLevel)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                {THINKING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              {renderThinkingSelect('admin-escalation-thinking', escalationThinking, setEscalationThinking)}
             </div>
           </div>
 
           {help && (
             <div data-testid="admin-help-model">
-              <label htmlFor="admin-help-model" className="block text-xs font-medium text-stone-700 mb-1">
-                Halley Help Model
-              </label>
-              <select
-                id="admin-help-model"
-                value={helpRef}
-                onChange={(e) => setHelpRef(e.target.value)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                <option value="">Follow the install (now: {help.modelInUse === 'none' ? 'no AI, simple mode' : help.modelInUse})</option>
-                {renderModelOptions()}
-              </select>
-              <p className="mt-1 text-[11px] text-stone-500">Help's agent uses its own daily allowance (set in Halley Help), never the editing allowance.</p>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="md:col-span-2">
+                  <label htmlFor="admin-help-model" className="block text-xs font-medium text-stone-700 mb-1">
+                    Halley Help Model
+                  </label>
+                  <select
+                    id="admin-help-model"
+                    value={helpRef}
+                    onChange={(e) => setHelpRef(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
+                  >
+                    <option value="">Follow the install (now: {help.modelInUse === 'none' ? 'no AI, simple mode' : help.modelInUse})</option>
+                    {renderModelOptions()}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="admin-help-thinking" className="block text-xs font-medium text-stone-700 mb-1">
+                    Help Thinking
+                  </label>
+                  {renderThinkingSelect('admin-help-thinking', helpThinking, setHelpThinking)}
+                </div>
+              </div>
+              <p className="mt-1 text-[11px] text-stone-500">
+                Help's agent uses its own daily allowance (set in Halley Help), never the editing allowance. More thinking uses more of it, and answers take longer.
+              </p>
             </div>
           )}
 
