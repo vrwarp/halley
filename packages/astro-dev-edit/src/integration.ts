@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 import { inspectAstroElement } from './ast-classifier.js';
 import { buildClientBridgeScript, EARLY_OBSERVER_SCRIPT } from './client-bridge.js';
@@ -57,11 +58,23 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function realPathOr(p: string): string {
+  try {
+    return fsSync.realpathSync(p);
+  } catch (err) {
+    if (!isMissingPathError(err)) warnUnexpected(`paths: failed to resolve ${p}`, err);
+    return p;
+  }
+}
+
 export function resolveEditorRelFile(repoRoot: string, rawFile: string): string {
-  const abs = path.isAbsolute(rawFile)
-    ? path.resolve(rawFile)
-    : path.resolve(repoRoot, rawFile);
-  return path.relative(path.resolve(repoRoot), abs).split(path.sep).join('/');
+  const root = path.resolve(repoRoot);
+  const abs = path.resolve(root, rawFile);
+  let rel = path.relative(root, abs);
+  // Astro names source files by their real path, so behind a symlinked root (macOS /var, a linked
+  // DATA_DIR) a file of this repo looks foreign until both sides are resolved
+  if (rel.split(path.sep)[0] === '..') rel = path.relative(realPathOr(root), realPathOr(abs));
+  return rel.split(path.sep).join('/');
 }
 
 const TAILWIND_SCAN_FILE_RE =
@@ -354,6 +367,7 @@ export function createContentConfigInvalidator(
 }
 
 export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
+  let repoRoot = path.resolve(options.repoRoot);
   const fileLock = options.fileLock ?? new PerFileMutex();
   const undoStack = new EditUndoStack();
   /** When the dev server's file watcher last reported each file (absolute path). */
@@ -381,14 +395,19 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
   return {
     name: '@halley/astro-dev-edit',
     hooks: {
-      'astro:config:setup': async ({ command, injectScript, updateConfig, addWatchFile }) => {
+      'astro:config:setup': async ({ config, command, injectScript, updateConfig, addWatchFile }) => {
         if (command !== 'dev') return;
+
+        // The watcher and Vite's module graph spell paths the way Astro's own root does. When the
+        // repo is reached through a symlink that can differ from the option, and nothing would match.
+        const astroRoot = config?.root ? path.resolve(fileURLToPath(config.root)) : repoRoot;
+        if (realPathOr(astroRoot) === realPathOr(repoRoot)) repoRoot = astroRoot;
 
         // When Halley launches `astro dev --config <wrapper.mjs>`, Astro's container restart check
         // only watches `inlineConfig.configFile` plus `settings.watchFiles`. Register the repo's own
         // `astro.config.*` so mid-turn edits to sitemap filters or integrations auto-reload `astro dev`.
         for (const rel of USER_ASTRO_CONFIG_CANDIDATES) {
-          const candidateAbs = path.resolve(options.repoRoot, rel);
+          const candidateAbs = path.resolve(repoRoot, rel);
           try {
             if (fsSync.statSync(candidateAbs).isFile()) {
               addWatchFile(candidateAbs);
@@ -403,7 +422,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
         // The site's Astro (which emits data-astro-source-loc) and the compiler bundled here
         // (which the classifier parses with) may differ: log both, and disable inline editing
         // when the combination is unsupported rather than risk writing to the wrong span.
-        const compat = await getAstroCompat(options.repoRoot);
+        const compat = await getAstroCompat(repoRoot);
         console.info(`[halley-dev-edit] ${formatAstroVersions(compat)}`);
         if (compat.disabledReason) console.warn(`[halley-dev-edit] ${compat.disabledReason}`);
 
@@ -438,7 +457,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
       'astro:server:setup': ({ server }) => {
         const syncContentConfig = createContentConfigInvalidator(
           server as unknown as ViteServerLike,
-          options.repoRoot,
+          repoRoot,
         );
         const onPreWatcherAll = (_eventName: unknown, changedFile: unknown) => {
           if (typeof changedFile === 'string' && changedFile.length > 0) {
@@ -455,7 +474,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           watcherEmitter.on('all', onPreWatcherAll);
         }
 
-        const journal = new HotJournal(options.repoRoot, {
+        const journal = new HotJournal(repoRoot, {
           onChange: (change) => {
             server.ws.send({ type: 'custom', event: HOT_CHANGE_EVENT, data: { bootId: journal.bootId, ...change } });
           },
@@ -471,7 +490,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
         const onFsEvent = (kind: HotChangeKind) => (changedFile: string) => {
           lastFsEventAt.set(path.resolve(changedFile), Date.now());
-          invalidateCssModulesForFile(server as unknown as ViteServerLike, options.repoRoot, changedFile);
+          invalidateCssModulesForFile(server as unknown as ViteServerLike, repoRoot, changedFile);
           journal.record(kind, changedFile);
         };
         server.watcher.on('add', onFsEvent('add'));
@@ -523,7 +542,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               const body = await readJsonBody<{ file?: string; ids?: string[] }>(req);
               const styles = await compileFreshViteStyles(
                 server as unknown as ViteServerLike,
-                options.repoRoot,
+                repoRoot,
                 typeof body.file === 'string' ? body.file : '',
                 Array.isArray(body.ids) ? body.ids : [],
               );
@@ -541,13 +560,13 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           }
 
           if (req.method === 'GET' && stripped === '/__editor/routes') {
-            const routes = await discoverSiteRoutes(options.repoRoot);
+            const routes = await discoverSiteRoutes(repoRoot);
             sendJson(res, 200, { routes });
             return;
           }
 
           if (req.method === 'GET' && stripped === '/__editor/images') {
-            const images = await listSiteImages(options.repoRoot);
+            const images = await listSiteImages(repoRoot);
             sendJson(res, 200, { images });
             return;
           }
@@ -555,19 +574,19 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
           if (req.method === 'POST' && stripped === '/__editor/inspect') {
             try {
               const body = await readJsonBody<{ file: string; loc: string }>(req);
-              const relFile = resolveEditorRelFile(options.repoRoot, body.file);
+              const relFile = resolveEditorRelFile(repoRoot, body.file);
               if (relFile.startsWith('..') || relFile === '.github' || relFile.startsWith('.github/')) {
                 sendJson(res, 200, { editability: 'dynamic', reason: 'Protected path' });
                 return;
               }
-              const abs = path.resolve(options.repoRoot, relFile);
+              const abs = path.resolve(repoRoot, relFile);
               const [source, stylePresets] = await Promise.all([
                 fs.readFile(abs, 'utf8'),
-                resolveRepoStylePresets(options.repoRoot),
+                resolveRepoStylePresets(repoRoot),
               ]);
               const inspected = await inspectAstroElement(source, body.loc, {
                 file: relFile,
-                disabledReason: (await getAstroCompat(options.repoRoot)).disabledReason,
+                disabledReason: (await getAstroCompat(repoRoot)).disabledReason,
                 stylePresets,
               });
               if (!inspected) {
@@ -608,9 +627,9 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 contentHash?: string;
                 newHtml: string;
               }>(req);
-              const relFile = resolveEditorRelFile(options.repoRoot, body.file);
+              const relFile = resolveEditorRelFile(repoRoot, body.file);
               const result = await patchStaticSpan({
-                repoRoot: options.repoRoot,
+                repoRoot: repoRoot,
                 relFile,
                 loc: body.loc,
                 expectedHash: body.expectedHash,
@@ -680,9 +699,9 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 coalesceKey?: string;
                 mutation: ElementMutation;
               }>(req);
-              const relFile = resolveEditorRelFile(options.repoRoot, body.file);
+              const relFile = resolveEditorRelFile(repoRoot, body.file);
               const result = await mutateAstroElement({
-                repoRoot: options.repoRoot,
+                repoRoot: repoRoot,
                 relFile,
                 loc: body.loc,
                 expectedOuterHash: body.expectedOuterHash,
@@ -750,12 +769,12 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               return;
             }
             const startedAt = Date.now();
-            const result = await undoStack.undo(options.repoRoot, fileLock);
+            const result = await undoStack.undo(repoRoot, fileLock);
             if (!result.ok) {
               sendJson(res, result.code, { error: result.error, canUndo: result.canUndo, canRedo: result.canRedo });
               return;
             }
-            await waitForWatcher(path.resolve(options.repoRoot, result.relFile), startedAt);
+            await waitForWatcher(path.resolve(repoRoot, result.relFile), startedAt);
             sendJson(res, 200, result);
             return;
           }
@@ -766,12 +785,12 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               return;
             }
             const startedAt = Date.now();
-            const result = await undoStack.redo(options.repoRoot, fileLock);
+            const result = await undoStack.redo(repoRoot, fileLock);
             if (!result.ok) {
               sendJson(res, result.code, { error: result.error, canUndo: result.canUndo, canRedo: result.canRedo });
               return;
             }
-            await waitForWatcher(path.resolve(options.repoRoot, result.relFile), startedAt);
+            await waitForWatcher(path.resolve(repoRoot, result.relFile), startedAt);
             sendJson(res, 200, result);
             return;
           }

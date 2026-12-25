@@ -691,6 +691,24 @@ describe('workspace-runner git, protection & hygiene', () => {
     }
   });
 
+  it("runShell uses the runner's own PATH: a login profile cannot swap in another toolchain", async () => {
+    const { runShell } = await import('../src/verify.js');
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'halley-runshell-path-'));
+    const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+    try {
+      // What a machine's login files do: put their own toolchain ahead of the inherited one
+      await fs.writeFile(path.join(tmp, '.bash_profile'), `export PATH="${tmp}/profile:$PATH"\n`);
+      process.env.HOME = tmp;
+      process.env.PATH = `${tmp}/runner:${saved.PATH}`;
+
+      const res = await runShell(tmp, 'printf %s "${PATH%%:*}"', 30_000);
+      expect(res.output).toBe(`${tmp}/runner`);
+    } finally {
+      Object.assign(process.env, saved);
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('AstroDevManager.start resolves immediately once stdout reports Local ready without waiting on slow HTTP probe', async () => {
     let probeCalls = 0;
     const mgr = new AstroDevManager({

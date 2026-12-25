@@ -114,7 +114,8 @@ function diffPaths(diffSummary: string | null | undefined): string[] {
 
 function docFor(db: ControlPlaneDb, s: SessionRecord): SearchDoc {
   const archive = db.getSessionArchive(s.id);
-  const key = `${s.last_active_at}|${s.status}|${archive?.updatedAt ?? ''}`;
+  // state_version moves with every change to the record (a rename does not move last_active_at)
+  const key = `${s.state_version}|${s.last_active_at}|${s.status}|${archive?.updatedAt ?? ''}`;
   const hit = cache.get(s.id);
   if (hit && hit.key === key) return hit;
   const owner = db.getUserById(s.owner_user_id);

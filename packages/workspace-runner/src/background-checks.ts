@@ -112,6 +112,8 @@ export class BackgroundChecks {
     this.clearAutoFix();
     this.deps.invalidate();
     this.failure = null;
+    // Also while "repairing" below: a run for the old tree must not swallow the next request
+    this.runInFlight = false;
     this.otherDeferred = false;
     if (by === 'agent') {
       this.userTouched = false;

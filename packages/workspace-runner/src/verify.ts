@@ -247,7 +247,9 @@ export async function runShell(
 
   const niceLevel = priority === 'speculative' ? '15' : '10';
   const spawnCmd = HAS_NICE_BIN ? 'nice' : 'bash';
-  const spawnArgs = HAS_NICE_BIN ? ['-n', niceLevel, 'bash', '-lc', command] : ['-lc', command];
+  // Not a login shell: profile files rewrite PATH (macOS path_helper, Debian /etc/profile), so the
+  // checks would run whichever node the machine lists first rather than the runner's own.
+  const spawnArgs = HAS_NICE_BIN ? ['-n', niceLevel, 'bash', '-c', command] : ['-c', command];
 
   return new Promise((resolve) => {
     const child = getProcessRunner().spawn(spawnCmd, spawnArgs, {

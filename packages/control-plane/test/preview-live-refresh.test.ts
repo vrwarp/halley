@@ -33,14 +33,15 @@ describe('preview proxy: live refresh requests', () => {
     });
     const touchSession = vi.fn();
     const touchSessionActivity = vi.fn();
+    const access = { allowed: true };
     const proxy = createPreviewProxy(
       { getUserFromContext: () => user, getUserFromCookieHeader: () => user } as unknown as AuthService,
-      { getSession: () => session, getUserById: () => user, touchSessionActivity } as unknown as ControlPlaneDb,
+      { getSession: () => session, getUserById: () => user, isEmailAllowed: () => access.allowed, touchSessionActivity } as unknown as ControlPlaneDb,
       { ensureRunning, touchSession, getRunningEndpoint: async () => running } as unknown as WorkspaceDriver,
     );
     const app = new Hono();
     app.all('/p/:sessionId/*', proxy.handleHttp);
-    return { user, session, app, proxy, ensureRunning, touchSession, touchSessionActivity };
+    return { access, user, session, app, proxy, ensureRunning, touchSession, touchSessionActivity };
   }
   const connect = async (proxy: ReturnType<typeof setup>['proxy']) => {
     const front = http.createServer();
@@ -88,4 +89,18 @@ describe('preview proxy: live refresh requests', () => {
     t.proxy.closeInaccessibleSockets('u1');
     await closed;
   }, 25_000);
+
+  it('closes the socket of someone taken off the allow list, though the draft is still theirs', async () => {
+    const back = http.createServer();
+    new WebSocketServer({ server: back, path: '/p/sess1/site/__halley_hmr' });
+    const url = `http://127.0.0.1:${await listen(back)}`;
+    const t = setup({ runnerUrl: url, astroUrl: url, astroBase: '/site', baseSha: 'abc' });
+    const ws = await connect(t.proxy);
+    closers.push(() => ws.terminate());
+    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject));
+    const closed = new Promise((resolve) => ws.once('close', resolve));
+    t.access.allowed = false;
+    t.proxy.closeInaccessibleSockets('u1');
+    await closed;
+  });
 });

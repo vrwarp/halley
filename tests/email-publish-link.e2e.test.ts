@@ -12,12 +12,13 @@ import { afterAll, beforeAll, describe, it } from 'vitest';
 import { parseMail } from '../packages/control-plane/src/email/mime.js';
 import { chromium, signIn, startStack, type Browser, type FakeAnthropicRequest, type HalleyStack } from './e2e-harness.js';
 
+// `sed -i.bak`: a bare -i means something else to macOS's sed
 function agent(req: FakeAnthropicRequest): boolean {
   if (!req.lower.includes('change the welcome')) return false;
   req.reply(
     req.isToolResult
       ? [{ type: 'text', text: 'The welcome line is changed.' }]
-      : [{ type: 'tool_use', id: `toolu_${Date.now()}`, name: 'bash', input: { command: "sed -i 's/Welcome to </Welcome all to </' src/pages/index.astro" } }],
+      : [{ type: 'tool_use', id: `toolu_${Date.now()}`, name: 'bash', input: { command: "sed -i.bak 's/Welcome to </Welcome all to </' src/pages/index.astro && rm src/pages/index.astro.bak" } }],
   );
   return true;
 }

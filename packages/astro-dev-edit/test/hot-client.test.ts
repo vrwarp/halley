@@ -190,6 +190,23 @@ describe('live refresh client', () => {
     expect(t.page.reloads).toBe(0);
   });
 
+  it('shows the undo of an own edit that was saved while an earlier change waited for its reload', async () => {
+    const store = new Map<string, string>();
+    const t = openPage(store);
+    await t.connect();
+    t.change(INDEX, 'h0');
+    // the reload for it is due in a moment; the edit is saved first
+    t.hot.beginEdit('h0')({ file: INDEX, hash: 'h1', previousHash: 'h0' });
+    await t.wait(3_000);
+    expect(t.page.reloads).toBe(1);
+
+    const reloaded = openPage(store); // rendered with the edit in it
+    await reloaded.connect();
+    reloaded.change(INDEX, 'h0'); // the edit is undone elsewhere
+    await reloaded.wait(3_000);
+    expect(reloaded.page.reloads).toBe(1);
+  });
+
   it('shows changes of files in src/pages that are not pages', async () => {
     const t = openPage();
     await t.connect();

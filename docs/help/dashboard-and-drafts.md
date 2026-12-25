@@ -215,7 +215,7 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 ## Technical notes (only for users who ask)
 
-- Sign-in is a 14-day cookie; the allow list is re-checked on every request.
+- Sign-in is a 14-day cookie; the allow list is re-checked on every request. When an admin takes someone off it, any draft that person has open is disconnected straight away.
 - Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention with a warning in the last 10 days, 30-minute empty-chat clean-up. The retention numbers shown on screen follow the server's settings. Installed dependencies are removed from sleeping and published workspaces after 7 days.
 - "Continue editing" starts from the current live branch; "Make a copy" branches from the draft's current state.
 - Retention removes a draft's workspace files on the Halley server, not anything on GitHub. Published changes stay in the site repository's history, each publish as its own squash-merged commit, so publishing twice in a day loses nothing.

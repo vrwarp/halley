@@ -219,6 +219,27 @@ describe('BackgroundChecks', () => {
     expect(t.checks.getState().attempts).toBe(0);
   });
 
+  it('a repair turn that edits again while its own check runs is still checked at the end', async () => {
+    const t = setup();
+    t.checks.request('agent');
+    await t.finish(FAIL);
+    await t.checks.fixNow();
+    t.env.busy = true;
+    t.checks.markDirty('agent');
+    t.checks.request('agent');
+    await t.flush();
+    expect(t.env.verifyCalls).toBe(2);
+    t.checks.markDirty('agent'); // one more edit: the check in progress is for the old tree
+    await t.finish(null); // stopped by the edit
+    t.checks.request('agent');
+    await t.flush();
+    expect(t.env.verifyCalls).toBe(3);
+    t.env.busy = false;
+    t.checks.onAgentIdle();
+    await t.finish(PASS);
+    expect(t.status()).toBe('passed');
+  });
+
   it('a change by the user during a failure re-checks; a still-broken site is reported again, without a countdown', async () => {
     const t = setup();
     t.checks.request('agent');

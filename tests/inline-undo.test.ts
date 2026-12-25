@@ -145,8 +145,14 @@ describe('inline undo/redo in the preview (real browser)', () => {
       tab.page.evaluate((n) => ((window as unknown as { __readyCount?: number }).__readyCount ?? 0) >= n, count),
     );
     await waitFor('bridge host', () => tab.frame().evaluate(() => Boolean(document.getElementById('__halley-bridge-host'))));
-    await sleep(150); // set-mode message delivery
+    // The host's set-mode message lands after 'ready': the bridge fills this style in once it is in Edit mode
+    await waitFor('edit mode set', () =>
+      tab.frame().evaluate(() => Boolean(document.getElementById('__halley-edit-cursor')?.textContent)),
+    );
   }
+  /** The dev server notices a saved file a moment after the save; a reload before that still gets the old page. */
+  const served = (text: string) =>
+    waitFor(`dev server serves "${text}"`, () => fetch(`${origin}/`).then(async (r) => r.ok && (await r.text()).includes(text)));
   const readyCount = (tab: Tab) =>
     tab.page.evaluate(() => (window as unknown as { __readyCount?: number }).__readyCount ?? 0);
   const domText = (tab: Tab, sel: string) =>
@@ -276,9 +282,11 @@ export default {
   beforeEach(async () => {
     for (const t of tabs.splice(0)) await t.ctx.close();
     // empty the server stack left by the previous case, then restore the pristine pages
-    for (let i = 0; i < 60; i++) {
+    for (;;) {
       const res = await fetch(`${origin}/__editor/undo`, { method: 'POST' });
-      if (res.status !== 200) break;
+      if (res.status === 404) break; // nothing left to undo
+      // any other refusal would leave edits on the stack for the next case to undo
+      expect(res.status, await res.text()).toBe(200);
     }
     await writeFixture();
     // wait until the dev server serves the pristine page (not a stale or half-compiled one)
@@ -308,6 +316,7 @@ export default {
   it('shows the undone state when the preview was reloaded between the edit and the undo', async () => {
     const t = await openTab();
     await editText(t, '#p1', ' EDIT');
+    await served('First paragraph of text. EDIT');
     await t.frame().evaluate(() => location.reload());
     await previewReady(t, 2);
     expect(await domText(t, '#p1')).toBe('First paragraph of text. EDIT');
@@ -339,6 +348,7 @@ export default {
     const a = await openTab();
     const b = await openTab();
     await editText(a, '#p1', ' FROM-A');
+    await served('First paragraph of text. FROM-A');
     await b.frame().evaluate(() => location.reload());
     await previewReady(b, 2);
     expect(await domText(b, '#p1')).toBe('First paragraph of text. FROM-A');
@@ -349,12 +359,13 @@ export default {
     expect(await diskText('p1')).toBe('First paragraph of text.');
     expect(await domText(b, '#p1')).toBe('First paragraph of text.');
 
-    // A still remembers a step the server no longer has: it must resync rather than keep stale text
+    // A notices the change and reloads by itself. Wait for that: a click just before it would be lost
+    await previewReady(a, 2);
+    await waitFor('tab A shows the undone text', async () => (await domText(a, '#p1')) === 'First paragraph of text.');
     await focusPreview(a, '#h');
     await a.page.keyboard.press('Control+z');
-    await previewReady(a, 2);
+    await waitFor('toast', async () => (await toast(a)).text === 'Nothing to undo');
     expect(await domText(a, '#p1')).toBe('First paragraph of text.');
-    expect((await toast(a)).text).toBe('Nothing to undo');
   });
 
   it('Ctrl+Z works right after clicking into the next piece of text', async () => {
@@ -375,7 +386,8 @@ export default {
     await editText(t, '#p1', ' SAVED');
     await startEdit(t, '#p2');
     await t.page.keyboard.insertText(' typing');
-    await t.page.keyboard.press('Control+z');
+    // ControlOrMeta: on macOS the browser's own undo is Cmd+Z, and Ctrl+Z does nothing natively
+    await t.page.keyboard.press('ControlOrMeta+z');
     await sleep(400);
     expect(undoCount(t)).toBe(0);
     expect(await domText(t, '#p1')).toBe('First paragraph of text. SAVED');
