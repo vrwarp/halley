@@ -2,16 +2,22 @@ import type { EscalationEstimateDto, MergeReviewStateDto } from '@halley/shared'
 import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api.js';
+import { plainChangeSummary, type Persona } from '../lib/copy.js';
 
 interface Props {
   sessionId: string;
   review: MergeReviewStateDto;
+  /**
+   * Who is reading. With Everyday wording ('non-technical', the default) the summaries of live
+   * updates and of each option are put in plain words, and the options do not show page source.
+   */
+  persona?: Persona;
   onUpdated: (review: MergeReviewStateDto) => void;
   onUndone?: () => void;
   onDismissed?: () => void;
 }
 
-export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismissed }: Props) {
+export function ConflictCards({ sessionId, review, persona = 'non-technical', onUpdated, onUndone, onDismissed }: Props) {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [customText, setCustomText] = useState<Record<string, string>>({});
   const [customOpen, setCustomOpen] = useState<Record<string, boolean>>({});
@@ -188,7 +194,7 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
                 Latest live updates:{' '}
                 {review.upstreamCommits
                   .slice(0, 3)
-                  .map((u) => `${u.subject} (${u.author})`)
+                  .map((u) => `${plainChangeSummary(u.subject, persona)} (${u.author})`)
                   .join(' · ')}
               </p>
             )}
@@ -286,8 +292,10 @@ export function ConflictCards({ sessionId, review, onUpdated, onUndone, onDismis
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-[11px] text-stone-600">{opt.description}</p>
-                    {opt.previewText && (
+                    {/* The description is often a restore point's or live update's own summary. */}
+                    <p className="mt-1 text-[11px] text-stone-600">{plainChangeSummary(opt.description, persona)}</p>
+                    {/* The preview is the page's source code: only for people who read code. */}
+                    {persona === 'developer' && opt.previewText && (
                       <p className="mt-2 line-clamp-3 rounded bg-stone-100 px-2 py-1.5 font-mono text-[11px] text-stone-700">
                         {opt.previewText}
                       </p>

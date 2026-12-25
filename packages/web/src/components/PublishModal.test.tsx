@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { EditorSessionDto } from '@halley/shared';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const signals: AbortSignal[] = [];
@@ -9,6 +9,8 @@ const getReviewScreenshot = vi.fn();
 const syncSession = vi.fn();
 const dismissSyncReview = vi.fn();
 const publish = vi.fn();
+const runVerify = vi.fn();
+const submitProposal = vi.fn();
 vi.mock('../api.js', () => ({
   api: {
     getReview: (...a: unknown[]) => getReview(...a),
@@ -16,12 +18,18 @@ vi.mock('../api.js', () => ({
     syncSession: (...a: unknown[]) => syncSession(...a),
     dismissSyncReview: (...a: unknown[]) => dismissSyncReview(...a),
     publish: (...a: unknown[]) => publish(...a),
+    runVerify: (...a: unknown[]) => runVerify(...a),
+    submitProposal: (...a: unknown[]) => submitProposal(...a),
     requestHistory: async () => ({ owner: null, originalOwner: null, requestedBy: null, provenance: null, emails: [], publishedBy: null, publishedAt: null, reverts: [], parentSessionId: null }),
     headsUps: async () => ({ headsUps: [] }),
   },
 }));
 
 const { PublishModal } = await import('./PublishModal.js');
+const { HelpContext, HELP_OFF } = await import('../help/HelpProvider.js');
+
+type ModalProps = Parameters<typeof PublishModal>[0];
+const homeCard = { id: 'c1', path: 'src/pages/index.astro', status: 'modified', title: 'Home', summary: 'Updated 1 line', attribution: 'User', diff: '', included: true };
 
 const session = {
   id: 's1',
@@ -58,7 +66,8 @@ afterEach(() => {
 
 function renderModal(
   onClose = vi.fn(),
-  publishProgress: Parameters<typeof PublishModal>[0]['publishProgress'] = null,
+  publishProgress: ModalProps['publishProgress'] = null,
+  extra: Partial<ModalProps> = {},
 ) {
   return render(
     <PublishModal
@@ -69,9 +78,14 @@ function renderModal(
       onAskHalleyToFix={async () => {}}
       onStartNewEdit={() => {}}
       onChangedFilesUpdated={async () => {}}
+      {...extra}
     />,
   );
 }
+
+/** The buttons in the window's bottom bar (the last row of the window). */
+const footerLabels = (view: ReturnType<typeof render>) =>
+  [...view.container.firstElementChild!.firstElementChild!.lastElementChild!.querySelectorAll('button')].map((b) => b.textContent);
 
 describe('PublishModal', () => {
   it('when publishing does not start, the window itself says so calmly, with Get help one tap away (fix round 1)', async () => {
@@ -82,19 +96,23 @@ describe('PublishModal', () => {
     });
     publish.mockRejectedValueOnce(new Error('Request failed (HTTP 502)'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    renderModal();
+    const view = renderModal();
     await act(async () => {});
     fireEvent.click(await screen.findByText('Publish to Live Site'));
     const card = await screen.findByTestId('publish-error-card');
+    // The card's Try again is the one way to publish again: the bottom bar does not repeat it
+    expect(screen.queryByText('Publish to Live Site')).toBeNull();
+    expect(footerLabels(view)).toEqual(['Close']);
     expect(card.textContent).toContain("That didn't work.");
     expect(card.textContent).toContain("You didn't break anything.");
     expect(card.textContent).toContain("Publishing didn't finish. Your changes are still in your draft.");
     expect(card.textContent).not.toMatch(/502|HTTP/);
     expect(screen.getByText('Get help')).toBeTruthy();
-    // Try again that works takes the card away
+    // Try again that works takes the card away. (Publishing stopped the screenshots that were still
+    // loading, so the review has a "Try again" of its own for those: this is the card's.)
     publish.mockResolvedValueOnce({ ok: true });
     await act(async () => {
-      fireEvent.click(screen.getByText('Try again'));
+      fireEvent.click(within(card).getByText('Try again'));
     });
     expect(screen.queryByTestId('publish-error-card')).toBeNull();
   });
@@ -231,5 +249,168 @@ describe('PublishModal', () => {
       fireEvent.click(combineBtn);
     });
     expect(syncSession).toHaveBeenLastCalledWith('s1', { kind: 'publish' });
+  });
+
+  it('does not show the list of file names under the title, and still sends it as the publish summary', async () => {
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: null });
+    renderModal();
+    await act(async () => {});
+    expect(screen.getByText('What changed (1)')).toBeTruthy();
+    expect(screen.queryByText(/Updated 1 file/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Publish to Live Site'));
+    });
+    expect(publish).toHaveBeenCalledWith('s1', 'Homepage tweaks', 'Updated 1 file: index.astro.', { excludePaths: undefined, background: true });
+    // While publishing, the title stands alone too
+    expect(screen.getByText('Changes being published (1)')).toBeTruthy();
+    expect(screen.queryByText(/Updated 1 file/)).toBeNull();
+  });
+
+  it('still says so under the title when nothing is selected', async () => {
+    renderModal();
+    await act(async () => {});
+    expect(screen.getByText('No file changes selected yet.')).toBeTruthy();
+  });
+
+  it('a failed publish has one button to publish again, in the failure card, with Get help beside it', async () => {
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: null });
+    const open = vi.fn();
+    const view = render(
+      <HelpContext.Provider value={{ ...HELP_OFF, open }}>
+        <PublishModal
+          session={session}
+          currentRoute="/"
+          publishProgress={{ state: 'failed_checks' }}
+          onClose={() => {}}
+          onAskHalleyToFix={async () => {}}
+          onStartNewEdit={() => {}}
+          onChangedFilesUpdated={async () => {}}
+        />
+      </HelpContext.Provider>,
+    );
+    await act(async () => {});
+    expect(screen.getByText("That didn't work. Your changes are still in your draft; Get help can look into it with you.")).toBeTruthy();
+    expect(screen.getAllByText('Try publishing again')).toHaveLength(1);
+    expect(screen.queryByText('Publish to Live Site')).toBeNull();
+    expect(footerLabels(view)).toEqual(['Close']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
+    expect(open).toHaveBeenCalledWith({ source: 'error_card', situation: 'publish_failed' });
+  });
+
+  it('sending a proposal uses its own words: no publishing wording, and closing is "Continue in background"', async () => {
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: null });
+    // The page checks hang, like a slow run, so the window stays on "sending"
+    runVerify.mockReturnValue(new Promise(() => {}));
+    const onClose = vi.fn();
+    const view = renderModal(onClose, null, { mode: 'propose' });
+    await act(async () => {});
+    // The process is explained once, by the note at the bottom
+    expect(screen.queryByText(/Checks your pages just like publishing/)).toBeNull();
+    expect(screen.getByText(/won't go live until an editor approves and publishes them/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Send for review'));
+    });
+    expect(screen.getByText('Changes being sent (1)')).toBeTruthy();
+    expect(screen.queryByText(/Changes being published/)).toBeNull();
+    expect(screen.getByText('Usually takes about a minute. Every page and link is checked before your proposal is sent.')).toBeTruthy();
+    expect(screen.queryByText(/before updating the live website/)).toBeNull();
+    expect(footerLabels(view)).toEqual(['Continue in background', 'Checking…']);
+    fireEvent.click(screen.getByText('Continue in background'));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('an undo draft closes with "Close", and says how to undo only part of a page', async () => {
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: null });
+    const undo = { ...session, kind: 'revert', revertReason: 'Wrong Easter date', title: 'Undo: Easter banner' } as unknown as EditorSessionDto;
+    const onClose = vi.fn();
+    const view = renderModal(onClose, null, { session: undo });
+    await act(async () => {});
+    expect(screen.getByText('Undo publication: Wrong Easter date')).toBeTruthy();
+    expect(screen.getByText('Want to undo only part of a page? Close this window and tell Halley in the chat what to keep.')).toBeTruthy();
+    expect(screen.queryByText(/Edit \/ partial undo in chat/)).toBeNull();
+    expect(footerLabels(view)).toEqual(['Close', 'Publish Undo to Live Site']);
+    fireEvent.click(screen.getByText('Close'));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('calls the branch and GitHub link "GitHub details", and a stuck update\'s error "Error details"', async () => {
+    const withPr = { ...session, prUrl: 'https://github.com/org/site/pull/7' } as unknown as EditorSessionDto;
+    const first = renderModal(vi.fn(), null, { session: withPr });
+    await act(async () => {});
+    expect(screen.queryByText('Technical details')).toBeNull();
+    fireEvent.click(screen.getByText('GitHub details'));
+    expect(screen.getByText('Branch: halley/s1')).toBeTruthy();
+    expect(screen.getByText('Hide GitHub details')).toBeTruthy();
+    first.unmount();
+
+    renderModal(vi.fn(), { state: 'failed_deploy', error: 'Pages build timed out' }, { session: withPr });
+    await act(async () => {});
+    expect(screen.getByText('Error details')).toBeTruthy();
+    expect(screen.queryByText('Technical details')).toBeNull();
+  });
+
+  it('a page whose screenshots did not load says so, and Try again asks for them again', async () => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: null });
+    getReviewScreenshot.mockReset();
+    getReviewScreenshot.mockRejectedValueOnce(Object.assign(new Error('no'), { status: 500 }));
+    getReviewScreenshot.mockReturnValue(new Promise(() => {}));
+    renderModal();
+    await act(async () => {});
+    expect(screen.getByText("Couldn't load the screenshots of this page.")).toBeTruthy();
+    expect(getReviewScreenshot).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(getReviewScreenshot).toHaveBeenCalledTimes(2);
+    expect((getReviewScreenshot.mock.calls[1]![1] as { route: string }).route).toBe('/');
+    // Asking again shows the loading placeholder in the page's place
+    expect(screen.queryByText("Couldn't load the screenshots of this page.")).toBeNull();
+    expect(screen.getByText(/Capturing desktop/)).toBeTruthy();
+  });
+
+  it('tells the conflict box who is reading: page source in the options only for a developer', async () => {
+    const review = {
+      mergeId: 'm3',
+      kind: 'publish' as const,
+      status: 'needs_choices' as const,
+      preSyncSha: 'aaa',
+      prevBaseSha: 'bbb',
+      newBaseSha: 'ccc',
+      summary: '1 conflict needs your choice.',
+      records: [
+        {
+          id: 'r1',
+          path: 'src/pages/index.astro',
+          category: 'true_contradiction' as const,
+          confidence: 'low' as const,
+          status: 'needs_choice' as const,
+          explanation: 'Both your draft and the live site changed this section.',
+          evidenceUsed: [],
+          modelUsed: 'deterministic',
+          options: [
+            { id: 'theirs', label: 'Keep live', description: 'halley-checkpoint: Inline edit in src/pages/index.astro', previewText: '<h1>Welcome home</h1>', recommended: true, source: 'theirs' as const },
+          ],
+        },
+      ],
+      upstreamCommits: [],
+      touchedUserFiles: ['src/pages/index.astro'],
+    };
+    syncSession.mockResolvedValue({ review });
+    getReview.mockResolvedValue({ cards: [homeCard], targetRoutes: ['/'], mergeReview: review });
+
+    const everyday = renderModal();
+    await act(async () => {});
+    expect(screen.getByText('Direct edit to the Homepage')).toBeTruthy();
+    expect(screen.queryByText('<h1>Welcome home</h1>')).toBeNull();
+    everyday.unmount();
+
+    renderModal(vi.fn(), null, { persona: 'developer' });
+    await act(async () => {});
+    expect(screen.getByText('halley-checkpoint: Inline edit in src/pages/index.astro')).toBeTruthy();
+    expect(screen.getByText('<h1>Welcome home</h1>')).toBeTruthy();
   });
 });
