@@ -69,7 +69,7 @@ Also worth doing:
 - **Connection**: whether everything works, the self-test, the certificate, and the activity log.
 
 The **Email requests** card on Admin's **Overview** says how email is doing and opens what needs doing.
-The monthly AI budget is under **AI & budget**, and **What went live (CSV)** is under **Sessions**.
+The monthly AI budget is under **AI & budget**, and **What went live (CSV)** is under **Drafts**.
 
 ## How each email is handled
 
