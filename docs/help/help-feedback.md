@@ -176,12 +176,11 @@ this device)*), a case an email made (*no replay check (no device came with it)*
 
 On the **Admin** screen, the **Help** tab has **Help settings** below the board: Help's own small
 daily AI allowance (separate from the editing allowance), the name messages use for the developer,
-where help issues go on GitHub, the model Help uses now with **Change Help's model** (it takes you
-to the **AI & budget** tab, to **Halley Help Model** in the AI models section), and *Help's disk
-cap (MB; the oldest goes first)*, saved with the other settings. The AI models section has
-**Halley Help Model**: the AI Help's own agent uses, from any
-provider Halley is set up with (or follow the install). Help always uses its own small daily
-allowance.
+where help issues go on GitHub, **Help's AI model** (the AI Help's own agent uses, from any
+provider Halley is set up with; **Follow the install (now: …)** leaves the choice to the server's
+own setting), and *Help's disk cap (MB; the oldest goes first)*. **Save Help settings** saves all
+of them together. Help's model is chosen only here; the **AI & budget** tab has the models used
+for editing. Help always uses its own small daily allowance.
 
 The device always keeps 10 minutes or 5 MB and problems frozen on the device for 7 days, and one
 replay keeps at most 4 MB. Nothing in Help goes by age: under the cap (2 GB unless an admin changes

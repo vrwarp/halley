@@ -45,7 +45,7 @@ sources:
 - Trying to sign in again, however many times, does not lock your account in Halley. If one Google account is refused, choose the account your administrator added (often your church or work address, not a personal one).
 - Signing out does not delete anything. Text you typed in a chat's message box but did not send is kept in that browser for that chat, and is still there when you sign in again on the same browser.
 - You stay signed in for 14 days per device. If an admin removes your access you are signed out at once.
-- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself (the card counts down: **Retrying automatically in … seconds.**). The technical message (for example an HTTP status) is folded under **Technical details** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help; the topic `halley-help` covers it.
+- A card saying **That didn't work.** with *Halley didn't load.*, or a red bar saying *Something didn't load. Halley will try again by itself.* with **Retry** and **Get help**, means Halley could not be reached; it tries again by itself (the card counts down: **Retrying automatically in … seconds.**). The technical message (for example an HTTP status) is folded under **Technical details** on the card, for whoever helps you. **Try again** tries at once, **Get help** opens Halley Help; the topic `halley-help` covers it. A red bar saying *Signing out didn't work.* is about signing out only: **Try again** on it signs you out.
 
 ## Drafts and access levels
 
@@ -66,13 +66,13 @@ Who can see what:
 
 ## Top of the dashboard
 
-- Top right: **Daily AI budget** with the amount used and the limit (wide screens; always in the account menu), an **Admin** button for admins, and the account menu (your initials). **Admin** opens on **Overview**, with a card for each area that leads to its tab: **People & access** (who can sign in and what each person may do), **AI & budget** (the daily allowance, today's spend, an email to admins when the month's AI cost gets high, and the AI models), **Sessions** (everyone's drafts and chats), **Email requests**, **Help** (the Help board and Help's settings) and **Site & server** (the readiness check and the server logs).
-- **Browse & Ask** card: opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
+- Top right: **Daily AI budget** with the amount used and the limit, an **Admin** button for admins, and the account menu (your initials). On a narrow screen such as a phone the budget and **Admin** are inside the account menu instead. **Admin** opens on **Overview**, with a card for each area that leads to its tab: **People & access** (who can sign in and what each person may do), **AI & budget** (the daily allowance, today's spend, an email to admins when the month's AI cost gets high, and the AI models), **Drafts** (everyone's drafts and chats), **Email requests**, **Help** (the Help board and Help's settings) and **Site & server** (the readiness check and the server logs).
+- **Browse & Ask** card: **Start a chat** opens a private chat to explore the live site and ask Halley questions "without starting a draft". Nothing is changed.
 - **Start a new website edit** (contributors: **Propose a website change**): type a title, click **New edit** (contributors: **New proposal**). The button is greyed out until you type a title. If Halley can't start the draft, a card under the box says **That didn't work.** **You didn't break anything.** **Everything Halley had already saved is safe.**, with **Try again**, **Get help**, **Keep working** (hides the card) and **Your code**.
 
 Two more cards appear only when relevant:
 
-- **Waiting for your website to update**: a publish was saved but Halley has not yet confirmed it on the live site. "Your changes are saved. Halley is confirming they appear on your live website." It shows **Checking now…** while checking and disappears when confirmed. **Check again** forces a check; **View details** opens the edit; **Technical details** shows an **Update ID**, any error, **Retry** and **View on GitHub**.
+- **Waiting for your website to update**: a publish was saved but Halley has not yet confirmed it on the live site. "Your changes are saved. Halley is confirming they appear on your live website." It disappears when the update is confirmed. **Check again** forces a check and reads **Checking…** while it runs; the edit's title opens the edit; **Update details** shows an **Update ID**, any error and **View on GitHub**.
 - **Email requests · <address>**: only when an admin has switched email requests on (see below).
 
 ## Filter box and the three tabs
@@ -85,31 +85,30 @@ The box **Filter by title, person, date, page or what was asked** narrows every 
 
 For contributors this tab is labelled **Your Proposals**; their own work is under **Your active proposals** and they never see teammates' drafts.
 
-- **Proposals to review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. The tab shows **N to review**.
+- **Proposals to review** (editors, when any exist): submitted proposals, opened with **Review proposal →** or, after a contributor's answer (**New reply**), **Reply to question →**. While you are on another tab, this tab shows **N to review**.
 - **Your active drafts**: your unfinished drafts, with pages changed (or **No changes yet**), date and status. Tags: **Continued**, **Undo draft**, **Copied from …**. Open with **Open draft →**, **View proposal →** or **Revise & resubmit →**. A card of your own has just these buttons: the open button, **Make a copy** and the bin (discard). There is no three-dots menu on dashboard cards.
 - The small grey line on each draft's card reads, for example, *3 page changes · 6/12/2026* (or **No changes yet**). The date is the day the draft was last worked on, not the day it was made; a proposal that has been sent shows *Submitted* and the date it was sent.
 - A draft stays under **Active Drafts** only until its publish has finished; then it moves to the **Published History** tab. So a draft still listed under **Active Drafts** has not been published yet (or its publish is still running or stopped; a badge appears when something needs attention or is in progress). There is no "Shared with me" section; teammates' drafts are under **Team drafts (read-only)**.
 - A copy is named after the original with "(Copy)" on the end unless you typed another name; "(Copy)" only means it was made with **Make a copy**. The app adds no number to a name.
-- **Team drafts (read-only)** (not for contributors): teammates' drafts. **View read-only →** to look, **Copy to my drafts** to get your own copy.
+- **Team drafts (read-only)** (not for contributors): teammates' drafts. **View →** to look, **Copy to my drafts** to get your own copy.
 
 | Status badge | Meaning |
 |---|---|
 | *(no badge)* | Open and ready (or paused while idle; opening wakes it). |
 | **Starting…** | Preview is being prepared. |
 | **Start failed** | Preview could not start; open the draft to retry. |
-| **Pending review** / **Changes requested** | Proposal waiting for an editor / sent back to its author. |
+| **Pending review** / **Changes requested** | Proposal waiting for an editor / sent back to its author. Cards under **Proposals to review** leave **Pending review** out, because the heading already says it. |
 | **Publishing…** | Publish in progress. |
 | **Needs attention** | A publish of this draft stopped (a failed check, an overlap, or a problem on GitHub's side); open the draft and click the publish button to see why and retry. It has nothing to do with a new page Halley could not finish writing; that shows as a card in the chat. |
-| **Updating live site…** / **Live update needs a check** | Saved; waiting for confirmation on the live site. |
 | **Published** | Live. |
 
-**Needs attention** has a second, unrelated use inside the editor: the notice **Page "…" needs attention** means Halley could not finish writing a new page (the `pages` topic covers it). Neither use means waiting for approval; that is **Pending review**. No badge, whatever its colour, means a draft was deleted or thrown away: a discarded draft is simply no longer listed. Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**, **Updating live site…**) mean something is under way or waiting for a person. No badge shows whether someone is looking at a draft right now.
+**Needs attention** has a second, unrelated use inside the editor: the notice **Page "…" needs attention** means Halley could not finish writing a new page (the `pages` topic covers it). Neither use means waiting for approval; that is **Pending review**. No badge, whatever its colour, means a draft was deleted or thrown away: a discarded draft is simply no longer listed. Badges in amber or orange (**Starting…**, **Publishing…**, **Needs attention**, **Changes requested**) mean something is under way or waiting for a person. An edit that is published but not yet confirmed on the live site has no card here; it is in the **Waiting for your website to update** card at the top. No badge shows whether someone is looking at a draft right now.
 
 ### Browse & Ask
 
 **Your private chats**: "Only visible to you · Auto-expires after 30 days of inactivity" (the number shown is your site's setting; 30 unless your administrator changed it). Not even admins can see them.
 
-- **Open** reopens a chat; **Delete** removes it.
+- **Open** reopens a chat; **Delete** removes it, after asking (**Delete chat**).
 - **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
 - In its last 10 days (the warning period is also a server setting; 10 unless your administrator changed it) a chat shows **Expiring soon · …d left** and **Open to reset …-day timer** (for example *Open to reset 30-day timer*); opening it restarts the countdown.
 - A chat you never typed in is not listed and is removed after about 30 minutes.
@@ -118,15 +117,15 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 "Live updates made in Halley and outside Halley." Each entry names the person whose edit it was and when it went live, plus **Published by** and a name when someone else published it, so this tab (with a person's name in the filter box) is where to find out who changed something on the live site. **Version history** inside a draft does not show names. Tags: **Updated outside Halley**, **Continued**, **Undo**, **Undone by <name>**.
 
-- **View archive** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version** (opens the website exactly as it was published then, read-only, so you can read the wording of any page), **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
-- **Edit again** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.
-- **Undo** (**Put it back** on an undo) asks for a **Reason for undoing (required)**; **Review & undo** opens a draft that reverses the update for you to check and publish. When undo is unavailable a short grey reason replaces the button.
+- **What changed** opens a published edit. It shows **Before** / **After** screenshots, with **Browse this version** (opens the website exactly as it was published then, read-only, so you can read the wording of any page), **Continue editing** (mobile: **Continue**), **Undo publication** and **Review notes · N** if there were any. Older edits may say **"No before/after screenshots for this edit"** but can still be browsed.
+- **Continue editing** starts a new draft from the current live site, named "Continued: <title>", carrying a summary of the earlier conversation.
+- **Undo publication** asks for a **Reason for undoing (required)**; **Review & undo** opens a draft that reverses the update for you to check and publish. On an entry that is itself an undo the button is **Put it back**, and it asks for a **Reason for putting it back (required)** before **Review & put back**. When undo is unavailable a short grey reason replaces the button.
 
 ## Rename, copy, discard
 
 - **Rename**: inside the draft, click its title in the top bar (tooltip **Rename draft**); Enter saves, Escape cancels. Read-only drafts cannot be renamed. Nothing can be renamed from the dashboard. On a phone, renaming (**Draft title** in the **…** menu) is offered for drafts only, so rename a **Browse & Ask** chat on a computer.
 - **Make a copy** (draft card, or **Make a copy…** in the draft's **More draft actions** menu): choose a **New draft name**. It "Copies all page edits, images, and chat summary" and "Leaves the original draft and live site unchanged."
-- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft. Your live site is not affected." It cannot be undone. The bin is only on your own drafts' cards, so from the dashboard you can discard only your own. A teammate's card under **Team drafts (read-only)** has no bin, only **View read-only** and **Copy to my drafts**; to remove a teammate's draft, ask them or an admin (admins can do it from the **Admin** page). A discarded draft is gone for everyone, not just for you. Discarding is not the only way a draft ends: one left untouched for 420 days (unless your administrator changed the number) expires as described under "Sleeping, limits and clean-up". Opening a draft never loses work. A published update has no bin; it stays under **Published History**. Only a publish that is running at that moment blocks it: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded straight away.
+- **Discard** (the bin icon on the draft's card on the dashboard, **Discard draft** / **Discard proposal**; there is no discard button inside an open draft): "This permanently removes this unpublished draft. Your live site is not affected." (for a contributor it says "unpublished proposal") It cannot be undone. The bin is only on your own drafts' cards, so from the dashboard you can discard only your own. A teammate's card under **Team drafts (read-only)** has no bin, only **View →** and **Copy to my drafts**; to remove a teammate's draft, ask them or an admin (admins can do it from the **Admin** page). A discarded draft is gone for everyone, not just for you. Discarding is not the only way a draft ends: one left untouched for 420 days (unless your administrator changed the number) expires as described under "Sleeping, limits and clean-up". Opening a draft never loses work. A published update has no bin; it stays under **Published History**. Only a publish that is running at that moment blocks it: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded straight away.
 - There is no manual "archive": published edits are kept automatically under Published History.
 - **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
 
@@ -134,7 +133,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 
 - Editors see everyone's unfinished drafts read-only; contributors see only their own plus published edits.
 - To build on someone's draft: **Copy to my drafts** (inside the draft: **Duplicate into my edit** on a computer, **Copy to my drafts…** in the **…** menu on a phone). **Copy to my drafts** asks you to name the copy; **Duplicate into my edit** makes it at once with a default name you can change afterwards.
-- Staff editors and admins get **Take over** inside the draft: "it becomes yours to finish and publish". The first owner is not notified, and none of their work is removed. The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your active drafts** down to **Team drafts (read-only)**.
+- Staff editors and admins get **Take over** inside the draft (on a phone, **Take over draft** in the **…** menu): "it becomes yours to finish and publish". The first owner is not notified, and none of their work is removed. The first owner can still edit, but the draft now belongs to the person who took it over: on the first owner's dashboard it moves from **Your active drafts** down to **Team drafts (read-only)**.
 - A draft title is a normal link; copy it to share. The other person must be signed in and allowed to see it.
 
 ## Sleeping, limits and clean-up
@@ -179,7 +178,7 @@ Until email is connected, the screen shows **Set up email requests** instead: fo
 
 ## Account menu
 
-Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; **Daily AI budget**; **Admin & team** (admins only; it opens the **Admin** screen, the same one as the **Admin** button); **Help** and **My help** (the topic `halley-help` covers these); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
+Your initials, your name and the small arrow at the top right of the dashboard are one button; the name shown is simply the name on the Google account you signed in with, not a role or a kind of account; clicking any of them opens the same menu. It holds: your name and email; on a narrow screen such as a phone, **Daily AI budget** and, for admins, **Admin** (on a wide screen both are in the header beside the menu, so the menu leaves them out); **Help** and **My help** (the topic `halley-help` covers these); **Install Halley app** (only if your browser can install it and it is not installed; the installed app still needs an internet connection, and without one it shows "Halley needs an internet connection to talk to your live preview and save edits." with **Try again**); **Sign out**, always the last item. There is no settings page and no password to change here: sign-in is through Google. **Sign out** signs you out of Halley only. It does not sign you out of Google, so on a shared computer also sign out of your Google account in the browser.
 
 ## Installing the app and updates
 
@@ -216,6 +215,6 @@ Your initials, your name and the small arrow at the top right of the dashboard a
 
 - Sign-in is a 14-day cookie; the allow list is re-checked on every request.
 - Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention with a warning in the last 10 days, 30-minute empty-chat clean-up. The retention numbers shown on screen follow the server's settings. Installed dependencies are removed from sleeping and published workspaces after 7 days.
-- "Edit again" starts from the current live branch; "Make a copy" branches from the draft's current state.
+- "Continue editing" starts from the current live branch; "Make a copy" branches from the draft's current state.
 - Retention removes a draft's workspace files on the Halley server, not anything on GitHub. Published changes stay in the site repository's history, each publish as its own squash-merged commit, so publishing twice in a day loses nothing.
 - "Merged" means merged on GitHub with the site deploy not yet verified.

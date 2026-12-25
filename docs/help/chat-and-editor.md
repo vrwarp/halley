@@ -44,17 +44,17 @@ Left side:
 
 - Back arrow (**Back to edits**): returns to your list of edits.
 - The **title** of this edit; click it to rename.
-- A badge when the draft is not fully editable: **Browse & Ask · Read-only**, **Read-only (owner's name)**, **Published archive** or **Updating live site…** (published, and the live website is still being updated).
+- A badge when the draft is not fully editable: **Read-only** (a Browse & Ask chat), **Read-only (owner's name)** (someone else's draft) or **Published archive**. Your own proposal has no badge while it waits for review; the strip under the top bar says **Submitted for review**.
 
 Right side, in a draft you can edit:
 
 - **Get latest** (tooltip **Bring in the latest live website updates**): brings in what others have published since you started. Disabled while Halley is working. In a window narrower than about 770 pixels it is the first item in the **…** menu.
-- **Undo** and the clock icon **Version history** (see "Undoing changes").
+- **Undo last change** (shortened to **Undo** in a narrower window) and the clock icon **Version history** (see "Undoing changes").
 - **…** (**More draft actions**): **Make a copy…** (**Start a new draft from this one**), and **Help** (**With Halley itself, not the website**), which opens Halley Help (the topic `halley-help` covers it). Contributors do not get **Make a copy…** in this menu on a computer; they copy from the draft's card on the dashboard.
 - **Review notes**, only when the draft has review comments.
-- **Publish**, or **Send for review** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
+- **Publish**, or **Review & send…** for people whose changes need approval. A number, as in **Publish · 3**, counts the changes waiting in the draft.
 
-Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows **What changed**, **Continue editing**, **Undo publication** and sometimes **Schedule follow-up**; someone else's draft shows **Duplicate into my edit** and, if you are allowed, **Take over**.
+Otherwise: a Browse & Ask chat shows **Start editing**; a published edit shows **What changed**, **Continue editing**, **Undo publication** and sometimes **Schedule follow-up**; someone else's draft shows **Duplicate into my edit** and, if you are allowed, **Take over**; an editor looking at a contributor's proposal has **What changed** (back to the comparison), **Request changes** and **Review & publish**.
 
 The bar above the preview holds **Page** (new page; a plus sign alone in a narrow window), page visibility, the page switcher, **Rename URL**, **Reload preview**, the **Edit this page** button (it reads **Done editing** while Edit is on; the `editing-in-preview` topic covers it) and, at the far right, the **Desktop view** / **Tablet view** / **Mobile view** buttons. In a window narrower than about 820 pixels those three are left out, because the preview is already about as narrow as a phone; it then fills its space, and a width chosen earlier comes back when the window is wider again.
 
@@ -66,7 +66,7 @@ The preview follows the draft by itself: when Halley (or anything else) changes 
 
 Type in the box at the bottom of the chat and press **Enter** or **Send**; Shift+Enter starts a new line. On a phone Enter only starts a new line, so tap **Send** (or **Queue** while Halley is working). **Send** is grey until there is something to send. Whenever the button reads **Send**, grey or not, Halley is idle; while Halley works it is replaced by **Redirect** and **Send next** on a computer, or by **Queue** on a phone. Halley is told which page you are viewing, so "this page" works.
 
-Text you picked in the preview appears above the box as numbered selections (*1 selection attached*, **Clear all**) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
+Text you picked in the preview appears above the box as numbered selections (*2 selections attached*; each has its own ×, and **Clear all** appears from two) with shortcuts **Rewrite clearer**, **Explain this** and **Remove this**.
 
 Under the box (on a phone: **…** at the top right, then **Editor wording**), **Wording:** Everyday switches Halley's replies between **Everyday** (**Plain language, no code jargon**) and **Developer** (**Include file paths, code, & CSS details**). These are the only two choices (there is no "Friendly", "Formal", "Brief", "Plain" or other option; neither is a cheaper mode, and the daily limit is the same for both), and the setting is your own: a colleague cannot change it for you. It is saved with your account and does not reset by itself. **Everyday** already keeps Halley's replies to you short (a few sentences) and free of technical terms; **Developer** adds technical detail such as file names and code. Neither is a "brief" or "long" switch, and neither changes what Halley costs against your budget. The setting is about how Halley talks to you. It does not set the tone of the text Halley writes for your website; ask for that in your message. On a computer, this menu also includes **Diagnostics (for support)**. It opens **Agent Debug Trace**, the full record of the chat for whoever supports Halley. **.zip** there downloads that record together with the pictures Halley was shown (your attachments and its own screenshots), so check you are happy to share those before sending the file to someone.
 
@@ -127,14 +127,14 @@ Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the me
 These appear at the top of the chat while you edit. None of them means your work was lost or changed.
 
 - **Heads up: … also edited a file you're changing** (or **… also has an unpublished draft**), naming a colleague and their draft: someone else has an unpublished draft touching the same page. It is only a warning; whoever publishes second will be asked to combine. It can also be your own second draft, for example one you started on your phone.
-- **The live site has … newer update** / **Live site was updated — … newer update… published.**: someone published since you started. **Get latest** brings it into your draft.
+- **The live site has … newer update**: someone published since you started. **Get latest** brings it into your draft.
 - **An update from the live site overlaps your edits on … page**, with **Combine now**: the published update touches something you also changed. **Combine now** merges them in your draft; if Halley cannot decide, you get the **Your choice needed** cards described in the `publishing` topic.
 
 ## Undoing changes
 
 Halley saves one restore point each time it finishes a request you sent in the chat (one for the whole request, however many things it changed), and one for each change you make yourself in the preview. **Undo** and **Restore** are free: they do not use any of your daily AI allowance. Asking Halley in the chat to put something back does.
 
-- **Undo** (tooltip **Undo last change**) takes back the most recent one. It is greyed out when there are no restore points; **Nothing left to undo.** means the draft is back where it began. If **Undo** does not bring back what you want, open **Version history** beside it and pick the moment to return to.
+- **Undo last change** (shortened to **Undo** in a narrower window) takes back the most recent one. It is greyed out when there are no restore points; **Nothing to undo.** means the draft is back where it began. If it does not bring back what you want, open **Version history** beside it (a change you made yourself in the preview is listed as *Direct edit to the Homepage*, with the page's own name) and pick the moment to return to.
 - **Version history** lists restore points, each with a short description and the time it was saved. It does not show what the pages looked like at that point. **Restore** returns the whole draft to that moment straight away, without asking first; everything changed after it is taken out of the draft. Nothing is lost for good: the restore is itself added to the list, the later versions stay in it, and you can restore one of them again. To only look at earlier wording, ask Halley what a page said before instead of restoring. The newest entry, at the top, has no **Restore** button because the draft is already at that point; only older entries have one, so a list with a single entry has none. Entries named *Auto-save before …* are restore points Halley made by itself just before an undo, a restore or a similar step, to keep work that was not yet saved; there is no separate "saved by hand" kind, and any entry in the list is safe to restore. **No earlier versions yet.** means nothing has changed. So in a draft that is not published yet, earlier wording is still kept: every restore point stays in **Version history**.
 - On a phone, **Undo last change** and **Version history** are in the **…** menu at the top right, not in the top bar.
 - To reverse something already published, open that edit and use **Undo publication**.
@@ -161,7 +161,7 @@ A draft has one name. The title in the top bar, the name on its dashboard card a
 
 The phone layout is used on narrow screens. Most tablets, and a phone turned sideways, are wide enough to get the computer layout described above.
 
-- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…** for the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Help** (Halley Help).
+- Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…**, which opens **Draft menu** with the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Help** (Halley Help). On someone else's draft, staff editors and admins also get **Take over draft** there, and an editor looking at a contributor's proposal gets **What changed**.
 - The chat card is open when you enter a draft you can chat in. Tap the X at its top right, or anywhere on the preview, to close it and see the whole page; the round button opens it again. In a draft you cannot chat in, the card starts closed. **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Redirect**.
 - **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.

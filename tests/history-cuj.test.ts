@@ -463,10 +463,10 @@ describe('history CUJs (mobile only)', () => {
     try {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Fix the hero]');
+      expect(await where(page)).toBe('editor:s1 preview=/ [Draft menu]');
       await button(page, /Version history/i).click();
       expect(await where(page)).toBe('editor:s1 preview=/ [Version History]');
-      expect(await back(page)).toBe('editor:s1 preview=/ [Fix the hero]');
+      expect(await back(page)).toBe('editor:s1 preview=/ [Draft menu]');
       expect(await back(page)).toBe('editor:s1 preview=/');
       expect(await back(page)).toBe('dashboard');
     } finally {
@@ -480,7 +480,7 @@ describe('history CUJs (mobile only)', () => {
       await openDraftFromDashboard(page);
       await preview(page).locator('#link-about').click();
       await button(page, 'More actions').click();
-      expect(await where(page)).toBe('editor:s1 preview=/about [Fix the hero]');
+      expect(await where(page)).toBe('editor:s1 preview=/about [Draft menu]');
       expect(await back(page)).toBe('editor:s1 preview=/about');
       expect(await back(page)).toBe('editor:s1 preview=/');
     } finally {
@@ -495,7 +495,7 @@ describe('history CUJs (mobile only)', () => {
       await button(page, 'More actions').click();
       await button(page, /Diagnostics \(for support\)/).click();
       await page.waitForTimeout(300);
-      expect(await where(page)).not.toContain('[Fix the hero]');
+      expect(await where(page)).not.toContain('[Draft menu]');
       expect(await back(page)).toBe('editor:s1 preview=/');
       expect(await back(page)).toBe('dashboard');
     } finally {

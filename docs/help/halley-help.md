@@ -126,8 +126,8 @@ from these help pages).
 ## When something fails: the "That didn't work" card
 
 When a screen fails, Halley shows a calm card instead of an error:
-**That didn't work.** **You didn't break anything.** and what is safe (**Your work is saved.**
-only when Halley knows it is; otherwise **Everything Halley had already saved is safe.**). It has:
+**That didn't work.** **You didn't break anything.** and what is safe:
+**Everything Halley had already saved is safe.** It has:
 
 - **Try again**: tries once more. If it fails twice, **Get help** becomes the big button.
 - **Get help**: opens Help, already knowing what failed.
