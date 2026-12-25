@@ -230,8 +230,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       }
 
       // Virtual merge hit conflicts — `/workspace` is completely untouched and free of `<<<<<<<` markers!
-      ctx.activeConflictPacks = new Map();
-      ctx.activeVirtualTreeSha = vres.virtualTreeSha;
+      const packs: typeof ctx.activeConflictPacks = new Map();
       const records: ConflictResolutionRecordDto[] = [];
       let firstPassUsageUsd = 0;
       let needsAi = false;
@@ -250,7 +249,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             virtualTreeSha: vres.virtualTreeSha,
           },
         );
-        ctx.activeConflictPacks.set(relPath, pack);
+        packs.set(relPath, pack);
 
         const det = tryDeterministicResolve(pack);
         if (det) {
@@ -284,14 +283,16 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       }
 
       if (body.autoSyncOnly && (needsAi || records.some((r) => r.status === 'needs_choice'))) {
-        ctx.activeConflictPacks.clear();
-        ctx.activeVirtualTreeSha = undefined;
+        // A question already on screen keeps its evidence: without it, answering would do nothing
         return c.json({
           heldForUser: true,
           overlapCount: vres.conflictedFiles.length,
           upstreamCommits,
         });
       }
+
+      ctx.activeConflictPacks = packs;
+      ctx.activeVirtualTreeSha = vres.virtualTreeSha;
 
       const needsChoices = records.some((r) => r.status === 'needs_choice');
       if (!needsChoices) {

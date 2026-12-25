@@ -84,6 +84,21 @@ afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
+// Runs in the app: tells the test when the app's own history traversals have all reported back.
+const trackTraversals = () => {
+  const w = window as unknown as { __pendingTraversals: number };
+  w.__pendingTraversals = 0;
+  const go = history.go.bind(history);
+  history.go = (delta) => {
+    w.__pendingTraversals++;
+    go(delta);
+  };
+  // Added before the app's own listener, so a follow-up go() from that listener is counted again.
+  window.addEventListener('popstate', () => {
+    w.__pendingTraversals = 0;
+  });
+};
+
 interface Ctx {
   page: Page;
   close: () => Promise<void>;
@@ -145,6 +160,7 @@ async function open(opts: { mobile?: boolean; authed?: boolean } = {}): Promise<
     }
     return json({ error: 'not stubbed' }, 404);
   });
+  await context.addInitScript(trackTraversals);
   await context.routeWebSocket(/\/ws\//, () => {});
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
@@ -153,19 +169,24 @@ async function open(opts: { mobile?: boolean; authed?: boolean } = {}): Promise<
 }
 
 /**
- * Where the user is: `outside`, or the app screen + preview page + open dialogs. Polls until the
- * answer is stable (history traversals, iframe loads and React renders settle asynchronously).
+ * Where the user is: `outside`, or the app screen + preview page + open dialogs. Waits for the
+ * expected answer (history traversals, iframe loads and React renders settle asynchronously), then
+ * for the app to finish its own traversals, and checks that it is still there.
  */
-async function where(page: Page): Promise<string> {
-  let last = '';
-  let stableReads = 0;
-  for (let i = 0; i < 40 && stableReads < 2; i++) {
-    await page.waitForTimeout(200);
-    const cur = await readWhere(page).catch(() => 'navigating');
-    stableReads = cur === last && cur !== 'navigating' ? stableReads + 1 : 0;
-    last = cur;
-  }
-  return last;
+async function expectAt(page: Page, expected: string): Promise<void> {
+  const read = () => readWhere(page).catch(() => 'navigating');
+  await expect.poll(read, { timeout: 10_000, interval: 50 }).toBe(expected);
+  await settled(page);
+  expect(await read()).toBe(expected);
+}
+
+/** No traversal of the app's own is in flight, and what it queued and rendered has run. */
+async function settled(page: Page): Promise<void> {
+  if (page.url().startsWith(LAUNCHER)) return;
+  await page.waitForFunction(() => !(window as unknown as { __pendingTraversals?: number }).__pendingTraversals);
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))),
+  );
 }
 
 async function readWhere(page: Page): Promise<string> {
@@ -183,7 +204,9 @@ async function readWhere(page: Page): Promise<string> {
     const text = document.body.innerText;
     const screen = frame
       ? `editor:${new URLSearchParams(location.search).get('session')}`
-      : document.querySelector('[data-testid="load-error"]')
+      : [...document.querySelectorAll('h1')].some((h) => h.textContent?.startsWith('Admin'))
+        ? 'admin'
+        : document.querySelector('[data-testid="load-error"]')
         ? 'load-error'
         : /Continue with Google|Sign in/i.test(text) && !/(?:Published )?History/.test(text)
           ? 'signin'
@@ -197,13 +220,17 @@ async function readWhere(page: Page): Promise<string> {
   });
 }
 
-const back = async (page: Page) => {
-  await page.goBack({ waitUntil: 'commit' }).catch(() => null);
-  return where(page);
+// goBack/goForward resolve once the traversal has committed (popstate included), so a check made
+// afterwards cannot be answered by the screen being left.
+const back = async (page: Page, expected: string) => {
+  await page.goBack({ waitUntil: 'commit' });
+  await settled(page);
+  await expectAt(page, expected);
 };
-const forward = async (page: Page) => {
-  await page.goForward({ waitUntil: 'commit' }).catch(() => null);
-  return where(page);
+const forward = async (page: Page, expected: string) => {
+  await page.goForward({ waitUntil: 'commit' });
+  await settled(page);
+  await expectAt(page, expected);
 };
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true }).first();
@@ -238,11 +265,11 @@ describe.each([
     const { page, close } = await open({ mobile });
     try {
       await openDraftFromDashboard(page);
-      expect(await where(page)).toBe(`editor:s1 preview=/${chat}`);
-      expect(await back(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
-      expect(await forward(page)).toBe('dashboard');
-      expect(await forward(page)).toBe(`editor:s1 preview=/${chat}`);
+      await expectAt(page, `editor:s1 preview=/${chat}`);
+      await back(page, 'dashboard');
+      await back(page, 'outside');
+      await forward(page, 'dashboard');
+      await forward(page, `editor:s1 preview=/${chat}`);
     } finally {
       await close();
     }
@@ -254,21 +281,20 @@ describe.each([
       await openDraftFromDashboard(page);
       await button(page, 'Publish').click();
       await button(page, 'Close publish modal').waitFor();
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await button(page, 'Close publish modal').count()).toBe(0);
+      await back(page, 'editor:s1 preview=/');
+      await button(page, 'Close publish modal').waitFor({ state: 'hidden' });
       // Reopen, close with X: the next Back goes straight to the dashboard.
       await button(page, 'Publish').click();
       await button(page, 'Close publish modal').click();
-      expect(await where(page)).toBe('editor:s1 preview=/');
-      expect(await back(page)).toBe('dashboard');
+      await expectAt(page, 'editor:s1 preview=/');
+      await back(page, 'dashboard');
       if (!mobile) {
         await page.goForward();
         await preview(page).locator('#h').waitFor();
         await button(page, 'Publish').click();
         await button(page, 'Close publish modal').waitFor();
         await page.keyboard.press('Escape');
-        await page.waitForTimeout(300);
-        expect(await button(page, 'Close publish modal').count()).toBe(0);
+        await button(page, 'Close publish modal').waitFor({ state: 'hidden' });
       }
     } finally {
       await close();
@@ -280,14 +306,14 @@ describe.each([
     try {
       await openDraftFromDashboard(page);
       await preview(page).locator('#link-about').click();
-      expect(await where(page)).toBe('editor:s1 preview=/about');
+      await expectAt(page, 'editor:s1 preview=/about');
       expect(new URL(page.url()).searchParams.get('page')).toBe('/about');
       await preview(page).locator('#link-contact').click();
-      expect(await where(page)).toBe('editor:s1 preview=/contact');
-      expect(await back(page)).toBe('editor:s1 preview=/about');
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await back(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'editor:s1 preview=/contact');
+      await back(page, 'editor:s1 preview=/about');
+      await back(page, 'editor:s1 preview=/');
+      await back(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -299,11 +325,11 @@ describe.each([
       await openDraftFromDashboard(page);
       await switchPage(page, mobile, 'About');
       await switchPage(page, mobile, 'Contact');
-      expect(await where(page)).toBe('editor:s1 preview=/contact');
-      expect(await back(page)).toBe('editor:s1 preview=/about');
+      await expectAt(page, 'editor:s1 preview=/contact');
+      await back(page, 'editor:s1 preview=/about');
       await allEdits(page, mobile).click();
-      expect(await where(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -320,7 +346,7 @@ describe.each([
       await page.getByText('Live updates made in Halley and outside Halley').waitFor();
       await page.goBack();
       await page.getByText('Your active drafts').waitFor();
-      expect(await back(page)).toBe('outside');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -337,14 +363,12 @@ describe.each([
       } else {
         await page.getByRole('button', { name: 'Admin', exact: true }).click();
       }
-      await page.waitForTimeout(400);
+      await expectAt(page, 'admin');
       expect(new URL(page.url()).searchParams.get('view')).toBe('admin');
-      expect(await where(page)).not.toBe('dashboard');
       await page.reload();
-      await page.waitForTimeout(600);
-      expect(await where(page)).not.toBe('dashboard');
-      expect(await back(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'admin');
+      await back(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -355,12 +379,12 @@ describe.each([
     try {
       await openDraftFromDashboard(page);
       await allEdits(page, mobile).click();
-      expect(await where(page)).toBe('dashboard');
+      await expectAt(page, 'dashboard');
       await page.locator('a', { hasText: 'Second draft' }).filter({ visible: true }).first().click();
       await preview(page).locator('#h').waitFor();
-      expect(await where(page)).toBe(`editor:s2 preview=/${chat}`);
-      expect(await back(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, `editor:s2 preview=/${chat}`);
+      await back(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -371,12 +395,12 @@ describe.each([
     try {
       await page.goto(`${APP}/?session=s1`);
       await preview(page).locator('#link-about').click();
-      expect(await where(page)).toBe('editor:s1 preview=/about');
+      await expectAt(page, 'editor:s1 preview=/about');
       await page.reload();
       await preview(page).getByRole('heading', { name: 'Preview /about' }).waitFor();
-      expect(await where(page)).toBe(`editor:s1 preview=/about${chat}`);
-      expect(await back(page)).toBe(`editor:s1 preview=/${chat}`);
-      expect(await forward(page)).toBe(`editor:s1 preview=/about${chat}`);
+      await expectAt(page, `editor:s1 preview=/about${chat}`);
+      await back(page, `editor:s1 preview=/${chat}`);
+      await forward(page, `editor:s1 preview=/about${chat}`);
     } finally {
       await close();
     }
@@ -410,8 +434,8 @@ describe.each([
       await page.goto(`${APP}/?session=s1`);
       await preview(page).locator('#h').waitFor();
       await allEdits(page, mobile).click();
-      expect(await where(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -422,8 +446,9 @@ describe.each([
     try {
       await openDraftFromDashboard(page);
       await preview(page).locator('#link-section').click();
-      await page.waitForTimeout(300);
-      expect(await back(page)).toBe('dashboard');
+      // The frame has followed the link once its hash shows; a history step for it would exist by now.
+      await expect.poll(() => preview(page).locator('body').evaluate(() => location.hash)).toBe('#section');
+      await back(page, 'dashboard');
     } finally {
       await close();
     }
@@ -435,12 +460,12 @@ describe('history CUJs (mobile only)', () => {
     const { page, close } = await open({ mobile: true });
     try {
       await openDraftFromDashboard(page);
-      expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
+      await expectAt(page, 'editor:s1 preview=/ [Halley chat]');
       await button(page, 'Close chat card').click();
       await button(page, 'Open Halley chat').click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await back(page)).toBe('dashboard');
+      await expectAt(page, 'editor:s1 preview=/ [Halley chat]');
+      await back(page, 'editor:s1 preview=/');
+      await back(page, 'dashboard');
     } finally {
       await close();
     }
@@ -450,9 +475,9 @@ describe('history CUJs (mobile only)', () => {
     const { page, close } = await open({ mobile: true });
     try {
       await openDraftFromDashboard(page);
-      expect(await where(page)).toBe('editor:s1 preview=/ [Halley chat]');
-      expect(await back(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'editor:s1 preview=/ [Halley chat]');
+      await back(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -463,12 +488,12 @@ describe('history CUJs (mobile only)', () => {
     try {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Draft menu]');
+      await expectAt(page, 'editor:s1 preview=/ [Draft menu]');
       await button(page, /Version history/i).click();
-      expect(await where(page)).toBe('editor:s1 preview=/ [Version History]');
-      expect(await back(page)).toBe('editor:s1 preview=/ [Draft menu]');
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await back(page)).toBe('dashboard');
+      await expectAt(page, 'editor:s1 preview=/ [Version History]');
+      await back(page, 'editor:s1 preview=/ [Draft menu]');
+      await back(page, 'editor:s1 preview=/');
+      await back(page, 'dashboard');
     } finally {
       await close();
     }
@@ -480,9 +505,9 @@ describe('history CUJs (mobile only)', () => {
       await openDraftFromDashboard(page);
       await preview(page).locator('#link-about').click();
       await button(page, 'More actions').click();
-      expect(await where(page)).toBe('editor:s1 preview=/about [Draft menu]');
-      expect(await back(page)).toBe('editor:s1 preview=/about');
-      expect(await back(page)).toBe('editor:s1 preview=/');
+      await expectAt(page, 'editor:s1 preview=/about [Draft menu]');
+      await back(page, 'editor:s1 preview=/about');
+      await back(page, 'editor:s1 preview=/');
     } finally {
       await close();
     }
@@ -495,9 +520,10 @@ describe('history CUJs (mobile only)', () => {
       await button(page, 'More actions').click();
       await button(page, /Diagnostics \(for support\)/).click();
       await page.waitForTimeout(300);
-      expect(await where(page)).not.toContain('[Draft menu]');
-      expect(await back(page)).toBe('editor:s1 preview=/');
-      expect(await back(page)).toBe('dashboard');
+      await settled(page);
+      expect(await readWhere(page)).not.toContain('[Draft menu]');
+      await back(page, 'editor:s1 preview=/');
+      await back(page, 'dashboard');
     } finally {
       await close();
     }
@@ -509,8 +535,8 @@ describe('history CUJs (mobile only)', () => {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
       await page.getByRole('dialog').getByRole('button', { name: /All edits/ }).click();
-      expect(await where(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }
@@ -539,7 +565,7 @@ describe('history: links, sign-in and bad deep links', () => {
       expect(href).toBe(`/api/auth/google?returnTo=${encodeURIComponent('/?session=s1&page=/about')}`);
       await button(page, 'Dev Sign In').click();
       await preview(page).getByRole('heading', { name: 'Preview /about' }).waitFor();
-      expect(await where(page)).toBe('editor:s1 preview=/about');
+      await expectAt(page, 'editor:s1 preview=/about');
     } finally {
       await close();
     }
@@ -550,8 +576,7 @@ describe('history: links, sign-in and bad deep links', () => {
     try {
       await page.goto(`${APP}/?authError=not_allowed&email=x%40y.z`);
       await page.getByText('Published History').first().waitFor();
-      await page.waitForTimeout(200);
-      expect(new URL(page.url()).search).toBe('');
+      await expect.poll(() => new URL(page.url()).search).toBe('');
     } finally {
       await close();
     }
@@ -564,8 +589,8 @@ describe('history: links, sign-in and bad deep links', () => {
       await page.getByText("This draft isn't available").waitFor();
       expect(await page.getByText(/try again by myself/).count()).toBe(0);
       await button(page, 'Back to dashboard').click();
-      expect(await where(page)).toBe('dashboard');
-      expect(await back(page)).toBe('outside');
+      await expectAt(page, 'dashboard');
+      await back(page, 'outside');
     } finally {
       await close();
     }

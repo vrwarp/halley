@@ -178,7 +178,7 @@ export function register(
       const onBrowserMessage = (data: import('ws').RawData) => {
         const curSession = db.getSession(sessionId) ?? latestSession;
         const freshUser = db.getUserById(user.id) ?? user;
-        if (!canViewSession(curSession, freshUser)) {
+        if (!db.isEmailAllowed(freshUser.email) || !canViewSession(curSession, freshUser)) {
           browserWs.close(4403, 'Access changed');
           return;
         }

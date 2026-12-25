@@ -30,6 +30,10 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.delete('/api/admin/allowlist/:id', auth.requireAdmin, (c) => {
     db.removeAllowlist(c.req.param('id')!);
+    // Requests are checked one by one; an open editor or preview would otherwise carry on
+    for (const user of db.listUsers()) {
+      if (!db.isEmailAllowed(user.email)) evictUserInaccessibleSockets(user.id);
+    }
     return c.json({ ok: true });
   });
 

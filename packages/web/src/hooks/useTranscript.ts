@@ -1,5 +1,5 @@
 import type { LiveRunStateDto, PageRequestMetadata, TranscriptEntryDto } from '@halley/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type PriorThreadDto } from '../api.js';
 import { shareTranscriptEntries } from '../lib/client-frames.js';
 import { reportIgnored } from '../lib/retry.js';
@@ -36,15 +36,23 @@ export function useTranscript({ sessionId, sessionStatus, wsConnected, crashLoop
   const [priorThread, setPriorThread] = useState<PriorThreadDto | null>(null);
   const [volumeExpired, setVolumeExpired] = useState(false);
 
-  /** Applies a full transcript snapshot from the HTTP API. */
-  const applyTranscript = (t: TranscriptResponse) => {
-    setEntries((prev) => shareTranscriptEntries(prev, t.entries));
-    setLive(t.live);
+  /** Counts the complete `transcript_state` frames applied so far. */
+  const framesApplied = useRef(0);
+
+  /** Applies a full transcript snapshot from the HTTP API, requested when `framesBefore` frames were applied. */
+  const applyTranscript = (t: TranscriptResponse, framesBefore: number) => {
+    // A frame that arrived meanwhile wins: the snapshot may be older, and if that frame was the last
+    // of the run, nothing would correct a stale "busy" or a missing answer afterwards.
+    if (framesApplied.current === framesBefore) {
+      setEntries((prev) => shareTranscriptEntries(prev, t.entries));
+      setLive(t.live);
+    }
     if (t.pageRequests) setPageRequestsMap(pageRequestsById(t.pageRequests));
   };
 
   /** Applies a `transcript_state` WebSocket frame (either part may be absent). */
   const applyTranscriptFrame = (frame: { entries: TranscriptEntryDto[]; live: LiveRunStateDto }) => {
+    if (Array.isArray(frame.entries) && frame.live && typeof frame.live === 'object') framesApplied.current += 1;
     // Defensive: frames from older runners may omit either part.
     if (Array.isArray(frame.entries)) {
       const nextEntries = frame.entries;
@@ -60,7 +68,8 @@ export function useTranscript({ sessionId, sessionStatus, wsConnected, crashLoop
 
   /** Fetches and applies the transcript; rejects on failure. */
   const refreshTranscript = async (): Promise<void> => {
-    applyTranscript(await api.getTranscript(sessionId));
+    const framesBefore = framesApplied.current;
+    applyTranscript(await api.getTranscript(sessionId), framesBefore);
   };
 
   useEffect(() => {
@@ -83,9 +92,10 @@ export function useTranscript({ sessionId, sessionStatus, wsConnected, crashLoop
     if (crashLoop) return;
     if (sessionStatus !== 'running' && sessionStatus !== 'published') return;
     const poll = () => {
+      const framesBefore = framesApplied.current;
       void api
         .getTranscript(sessionId)
-        .then((t) => applyTranscript(t))
+        .then((t) => applyTranscript(t, framesBefore))
         .catch((err) => reportIgnored(err, 'transcript poll failed; next tick retries'));
     };
     poll();
@@ -100,7 +110,6 @@ export function useTranscript({ sessionId, sessionStatus, wsConnected, crashLoop
     setPageRequestsMap,
     priorThread,
     volumeExpired,
-    applyTranscript,
     applyTranscriptFrame,
     upsertPageRequest,
     replacePageRequests,

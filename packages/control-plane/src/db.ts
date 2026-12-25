@@ -1779,7 +1779,7 @@ export class ControlPlaneDb {
          LEFT JOIN users ou ON ou.id = s.original_owner_user_id
          LEFT JOIN users ru ON ru.id = s.proposal_reviewed_by_user_id
          LEFT JOIN users pu ON pu.id = s.published_by_user_id
-         ORDER BY s.last_active_at DESC`,
+         ORDER BY s.last_active_at DESC, s.rowid DESC`,
       )
       .all() as unknown as SessionRecord[];
   }
@@ -1791,7 +1791,7 @@ export class ControlPlaneDb {
          FROM editor_sessions s
          JOIN users u ON u.id = s.owner_user_id
          WHERE s.pr_number IS NOT NULL AND s.status NOT IN ('published', 'merged')
-         ORDER BY s.last_active_at DESC`,
+         ORDER BY s.last_active_at DESC, s.rowid DESC`,
       )
       .all() as unknown as SessionRecord[];
   }
@@ -1815,7 +1815,7 @@ export class ControlPlaneDb {
        LEFT JOIN users ru ON ru.id = s.proposal_reviewed_by_user_id
        LEFT JOIN users pu ON pu.id = s.published_by_user_id
        WHERE s.owner_user_id = ?
-       ORDER BY s.last_active_at DESC`,
+       ORDER BY s.last_active_at DESC, s.rowid DESC`,
     ).all(userId) as unknown as SessionRecord[];
   }
 

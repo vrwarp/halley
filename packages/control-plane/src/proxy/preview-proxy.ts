@@ -819,7 +819,7 @@ export function createPreviewProxy(
     for (const open of openSockets) {
       if (open.userId !== userId) continue;
       const session = db.getSession(open.sessionId);
-      if (!user || !session || !canViewSession(session, user)) open.socket.destroy();
+      if (!user || !db.isEmailAllowed(user.email) || !session || !canViewSession(session, user)) open.socket.destroy();
     }
   };
 

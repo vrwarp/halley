@@ -10,6 +10,8 @@
  *  3. Clicking write controls in PreviewToolbar ("Edit" mode, "+ Page") opens PromoteToEditModal.
  *  4. Inline EditProposalCard ("Start editing & apply") opens PromoteToEditModal pre-filled with
  *     `suggestedTitle` and promotes in-place with `applyPrompt`, transitioning into an Active Draft.
+ *  5. A refused promotion, a removed chat and an expired sign-in all leave the chat read-only.
+ *  6. Write controls stay blocked after a reload, and the chat is usable on a phone-sized screen.
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -147,12 +149,15 @@ interface TestEnv {
     promoted: Array<{ id: string; title: string; applyPrompt?: string }>;
     prompts: Array<{ id: string; text: string }>;
   };
+  /** The next promote request is refused with this; later ones succeed again. */
+  refuseNextPromote: (status: number, error: string) => void;
 }
 
-async function openEnv(): Promise<TestEnv> {
+async function openEnv(device: { viewport?: { width: number; height: number }; isMobile?: boolean; hasTouch?: boolean } = {}): Promise<TestEnv> {
   const context = await browser.newContext({
     viewport: { width: 1366, height: 840 },
     serviceWorkers: 'block',
+    ...device,
   });
 
   const sessions = new Map<string, ReturnType<typeof mkSession>>([
@@ -170,6 +175,7 @@ async function openEnv(): Promise<TestEnv> {
 
   let behindCount = 2;
   const calls: TestEnv['calls'] = { created: [], refreshed: [], promoted: [], prompts: [] };
+  let promoteRefusal: { status: number; error: string } | null = null;
 
   const bridgeScript = buildClientBridgeScript('/p/b1/');
   const previewHtml = (sid: string, route: string) =>
@@ -256,6 +262,11 @@ async function openEnv(): Promise<TestEnv> {
       const sid = promoteMatch[1]!;
       const body = JSON.parse(r.request().postData() || '{}') as { title: string; applyPrompt?: string };
       calls.promoted.push({ id: sid, title: body.title, applyPrompt: body.applyPrompt });
+      if (promoteRefusal) {
+        const { status, error } = promoteRefusal;
+        promoteRefusal = null;
+        return json({ error }, status);
+      }
       const prev = sessions.get(sid);
       const updated = mkSession({
         ...(prev ?? {}),
@@ -317,7 +328,16 @@ async function openEnv(): Promise<TestEnv> {
   await context.routeWebSocket(/\/ws\//, (ws) => ws.close());
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  return { page, calls, close: () => context.close() };
+  return {
+    page,
+    calls,
+    refuseNextPromote: (status, error) => {
+      promoteRefusal = { status, error };
+    },
+    close: async () => {
+      await context.close();
+    },
+  };
 }
 
 describe('Browse & Ask E2E', () => {
@@ -358,11 +378,12 @@ describe('Browse & Ask E2E', () => {
       const composer = page.locator('textarea').first();
       await composer.fill('Where are service times listed?');
       await composer.press('Enter');
-      await page.waitForFunction(() => (document.querySelector('textarea') as HTMLTextAreaElement | null)?.value === '');
+      await expect.poll(() => calls.prompts.length).toBe(1);
 
       await composer.fill('What about the footer?');
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await page.waitForFunction(() => (document.querySelector('textarea') as HTMLTextAreaElement | null)?.value === '');
+      await expect.poll(() => calls.prompts.length).toBe(2);
+      await expect.poll(() => composer.inputValue()).toBe('');
       expect(calls.prompts).toEqual([
         { id: 'b1', text: 'Where are service times listed?' },
         { id: 'b1', text: 'What about the footer?' },
@@ -405,6 +426,99 @@ describe('Browse & Ask E2E', () => {
       await page.getByRole('button', { name: /^Publish/ }).waitFor();
       expect(await page.getByText('Read-only', { exact: true }).count()).toBe(0);
       await page.getByText('Edit started — full conversation carried over').waitFor();
+    } finally {
+      await close();
+    }
+  });
+
+  it('stays read-only when the server refuses to promote, and starts editing on the next try', async () => {
+    const { page, calls, refuseNextPromote, close } = await openEnv();
+    try {
+      await page.goto(`${APP}/?session=b1`);
+      await page.getByText('Read-only', { exact: true }).waitFor();
+      refuseNextPromote(502, 'Could not start editing right now.');
+
+      await page.getByRole('button', { name: 'Start editing', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#promote-title-input').fill('Fix the service time');
+      await dialog.getByRole('button', { name: 'Start editing', exact: true }).click();
+
+      await dialog.getByText('Could not start editing right now. (HTTP 502)').waitFor();
+      expect(await dialog.locator('#promote-title-input').inputValue()).toBe('Fix the service time');
+      expect(await page.getByText('Read-only', { exact: true }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
+
+      await dialog.getByRole('button', { name: 'Start editing', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: /^Publish/ }).waitFor();
+      expect(calls.promoted.map((c) => c.title)).toEqual(['Fix the service time', 'Fix the service time']);
+    } finally {
+      await close();
+    }
+  });
+
+  it('keeps every write control behind the Start editing dialog after a reload', async () => {
+    const { page, calls, close } = await openEnv();
+    try {
+      await page.goto(`${APP}/?session=b1`);
+      await page.frameLocator('iframe').locator('#h').waitFor();
+      await page.reload();
+      await page.frameLocator('iframe').locator('#h').waitFor();
+      await page.getByText('Read-only', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
+
+      const dialog = page.getByRole('dialog');
+      for (const [control, hint] of [
+        [page.getByRole('button', { name: 'Edit this page', exact: true }), 'Start an edit to edit text directly on the page.'],
+        [page.getByTitle('Start an edit to create a new page'), 'Start an edit to create a new page on the site.'],
+      ] as const) {
+        await control.click();
+        await dialog.getByText(hint).waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await dialog.waitFor({ state: 'detached' });
+      }
+      expect(calls.promoted).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('says a removed chat is unavailable and leads back to the dashboard', async () => {
+    const { page, close } = await openEnv();
+    try {
+      await page.goto(`${APP}/?session=expired-chat`);
+      await page.getByRole('heading', { name: /This draft isn.t available/ }).waitFor();
+      expect(await page.locator('textarea').count()).toBe(0);
+      await page.getByRole('button', { name: 'Back to dashboard' }).click();
+      await page.getByText('Start a new website edit').waitFor();
+    } finally {
+      await close();
+    }
+  });
+
+  it('can be read, asked and promoted on a phone-sized screen', async () => {
+    const { page, calls, close } = await openEnv({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      await page.goto(`${APP}/?session=b1`);
+      await page.frameLocator('iframe').locator('#h').waitFor();
+      const start = page.getByRole('button', { name: 'Start editing', exact: true });
+      await start.waitFor();
+      expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+      await start.tap();
+      // By its own field: on a phone the open chat card is a dialog too
+      const dialog = page.getByRole('dialog').filter({ has: page.locator('#promote-title-input') });
+      const confirm = dialog.getByRole('button', { name: 'Start editing', exact: true });
+      await confirm.waitFor();
+      const box = (await confirm.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+      await confirm.tap();
+      await dialog.waitFor({ state: 'detached' });
+      await start.waitFor({ state: 'detached' });
+      expect(calls.promoted.map((c) => c.title)).toEqual(['Check Sunday service times']);
     } finally {
       await close();
     }

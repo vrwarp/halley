@@ -302,7 +302,7 @@ export function createControlPlane(
     const freshUser = db.getUserById(userId);
     for (const [sessionId, sockets] of browserWsBySession.entries()) {
       const s = db.getSession(sessionId);
-      const canStillView = Boolean(freshUser && s && canViewSession(s, freshUser));
+      const canStillView = Boolean(freshUser && db.isEmailAllowed(freshUser.email) && s && canViewSession(s, freshUser));
       for (const ws of Array.from(sockets)) {
         if (browserWsUserBySocket.get(ws) !== userId) continue;
         if (!canStillView) {

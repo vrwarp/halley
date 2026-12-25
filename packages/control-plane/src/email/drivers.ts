@@ -100,6 +100,7 @@ export function diagSuffix(d: GraphDiagnostics | null | undefined): string {
 export class FixturesMailDriver implements MailDriver {
   readonly kind = 'fixtures' as const;
   private subs = new Map<string, MailSubscription & { url: string; clientState: string }>();
+  private sentCount = 0;
 
   constructor(readonly root: string) {}
 
@@ -158,7 +159,8 @@ export class FixturesMailDriver implements MailDriver {
 
   async sendRaw(mime: string): Promise<void> {
     await this.init();
-    const stamp = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    // The number keeps the send order of emails sent within one millisecond
+    const stamp = `${Date.now()}-${String(this.sentCount++).padStart(6, '0')}-${crypto.randomBytes(3).toString('hex')}`;
     await fs.writeFile(path.join(this.dir('outbox'), `${stamp}.eml`), mime, 'utf8');
   }
 

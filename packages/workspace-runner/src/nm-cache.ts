@@ -1010,6 +1010,10 @@ export class NodeModulesCacheManager {
           }
         }
         await runPackageInstall(tmpDir, this.pkgCacheDir);
+        // npm writes no node_modules for a package with no dependencies; an empty one is a complete entry
+        if (await fileExists(path.join(tmpDir, 'package.json'))) {
+          await fs.mkdir(path.join(tmpDir, 'node_modules'), { recursive: true });
+        }
         await markRegularFilesReadOnly(path.join(tmpDir, 'node_modules'));
         const manifest = await writeCacheManifest(tmpDir);
         logger.info('nm-cache: built cache entry', { hash, files: manifest.files, manifestMs: manifest.ms });

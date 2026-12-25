@@ -735,6 +735,8 @@ export interface PiRuntimeOptions {
 }
 
 interface CachedEntryDto {
+  /** A model request that broke off; the text is what had arrived by then. */
+  failedAttempt?: boolean;
   dto: TranscriptEntryDto | null;
   /** user entry carrying a `[Halley Page Request]` marker */
   pageRequestId?: string;
@@ -3468,6 +3470,7 @@ export class HalleyPiRuntime {
             }
           : null,
         ...(hasToolArgs ? { toolCallArgs } : {}),
+        ...(msg?.stopReason === 'error' ? { failedAttempt: true } : {}),
       };
     }
     if (ToolResultEntry.is(entry)) {
@@ -3516,6 +3519,8 @@ export class HalleyPiRuntime {
   private mapWatchValueUncached(value: NonNullable<typeof this.watchHandle>['value']): TranscriptSnapshot {
     const entries: TranscriptEntryDto[] = [];
     const toolArgsByCallId = new Map<string, string>();
+    /** Length of `entries` right after the half reply of a broken-off model request, else 0. */
+    let endOfFailedAttempt = 0;
 
     for (const entry of value.entries) {
       let cached = this.entryDtoCache.get(entry as object);
@@ -3528,6 +3533,11 @@ export class HalleyPiRuntime {
         for (const [callId, summary] of Object.entries(cached.toolCallArgs)) {
           toolArgsByCallId.set(callId, summary);
         }
+      }
+      if (cached.dto?.role === 'assistant' || cached.toolCallArgs) {
+        // The request was made again: this reply replaces the half one, it does not follow it
+        if (endOfFailedAttempt > 0 && endOfFailedAttempt === entries.length) entries.pop();
+        endOfFailedAttempt = 0;
       }
       if (!cached.dto) continue;
 
@@ -3553,6 +3563,7 @@ export class HalleyPiRuntime {
       } else {
         entries.push(dto);
       }
+      if (cached.failedAttempt) endOfFailedAttempt = entries.length;
     }
 
     const liveDoc = value.docs['pi.live'] as

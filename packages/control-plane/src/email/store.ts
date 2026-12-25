@@ -202,7 +202,7 @@ export class EmailStore {
       where.push('root_session_id = ?');
       args.push(opts.rootSessionId);
     }
-    const sql = `SELECT * FROM inbound_emails ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY received_at DESC, created_at DESC LIMIT ?`;
+    const sql = `SELECT * FROM inbound_emails ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY received_at DESC, created_at DESC, rowid DESC LIMIT ?`;
     return this.db.prepared(sql).all(...args, opts.limit ?? 200) as unknown as InboundEmailRow[];
   }
 

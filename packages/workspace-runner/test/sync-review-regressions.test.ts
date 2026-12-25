@@ -323,6 +323,38 @@ describe('sync, conflict review & tree-mutation state machine regressions', () =
     expect(afterDismiss.mergeReview).toBeNull();
   });
 
+  it('keeps an unanswered conflict answerable when the editor checks for live updates by itself', async () => {
+    const env = await setupEnv();
+    const page = 'src/pages/index.astro';
+    await fs.writeFile(path.join(env.upstream, page), '---\n---\n<h1>Live headline</h1>\n');
+    await git(env.upstream, 'add', '-A');
+    await git(env.upstream, 'commit', '-m', 'Live headline');
+    await git(env.upstream, 'push', 'origin', 'main');
+    await git(env.wsRepo, 'fetch', 'origin', 'main');
+    await fs.writeFile(path.join(env.wsRepo, page), '---\n---\n<h1>Draft headline</h1>\n');
+
+    const asked = await env.post<{ review: { status: string; records: Array<{ id: string }> } }>(
+      '/internal/sync/start',
+      { baseBranch: 'main', kind: 'publish', autoApplyCleanOnly: true, skipFetch: true },
+    );
+    expect(asked.json.review.status).toBe('needs_choices');
+
+    // An open editor sends this every minute, also while the question is on screen
+    const held = await env.post<{ heldForUser?: boolean }>('/internal/sync/start', {
+      baseBranch: 'main',
+      kind: 'sync',
+      autoSyncOnly: true,
+      skipFetch: true,
+    });
+    expect(held.json.heldForUser).toBe(true);
+
+    const chosen = await env.post<{ review: { status: string } }>('/internal/sync/choose', {
+      choices: [{ recordId: asked.json.review.records[0]!.id, optionId: 'theirs' }],
+    });
+    expect(chosen.json.review.status).toBe('ready_for_review');
+    expect(await fs.readFile(path.join(env.wsRepo, page), 'utf8')).toContain('Live headline');
+  });
+
   it('linearizes revert conflict resolution in sync/choose and clears ready_for_review on publish acknowledgeReviewed', async () => {
     const env = await setupEnv(() => ({
       content: [

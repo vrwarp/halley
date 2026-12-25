@@ -33,6 +33,11 @@ export async function getFreePort(): Promise<number> {
   });
 }
 
+/** Git without the developer's own settings: commit signing, hooks or templates would break or change fixture commits. */
+function fixtureGitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+}
+
 export async function createFixtureAstroRepo(repoDir: string, opts: FixtureOptions = {}): Promise<void> {
   await fs.mkdir(path.join(repoDir, 'src/pages/events'), { recursive: true });
   await fs.mkdir(path.join(repoDir, 'src/lib'), { recursive: true });
@@ -196,11 +201,11 @@ import { url } from '../../lib/url';
 
   await fs.writeFile(path.join(repoDir, '.gitignore'), 'node_modules/\ndist/\n.astro/\n');
 
-  await execFileAsync('git', ['init', '-b', 'main'], { cwd: repoDir });
-  await execFileAsync('git', ['config', 'user.name', 'Fixture Bot'], { cwd: repoDir });
-  await execFileAsync('git', ['config', 'user.email', 'fixture@example.org'], { cwd: repoDir });
-  await execFileAsync('git', ['add', '-A'], { cwd: repoDir });
-  await execFileAsync('git', ['commit', '-m', 'Initial fixture site'], { cwd: repoDir });
+  await execFileAsync('git', ['init', '-b', 'main'], { cwd: repoDir, env: fixtureGitEnv() });
+  await execFileAsync('git', ['config', 'user.name', 'Fixture Bot'], { cwd: repoDir, env: fixtureGitEnv() });
+  await execFileAsync('git', ['config', 'user.email', 'fixture@example.org'], { cwd: repoDir, env: fixtureGitEnv() });
+  await execFileAsync('git', ['add', '-A'], { cwd: repoDir, env: fixtureGitEnv() });
+  await execFileAsync('git', ['commit', '-m', 'Initial fixture site'], { cwd: repoDir, env: fixtureGitEnv() });
 }
 
 export function sendAnthropicSse(

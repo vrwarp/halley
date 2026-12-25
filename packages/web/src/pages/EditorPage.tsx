@@ -677,7 +677,6 @@ export function EditorPage({
     setPageRequestsMap,
     priorThread,
     volumeExpired,
-    applyTranscript,
     applyTranscriptFrame,
     upsertPageRequest,
     replacePageRequests,
@@ -1072,8 +1071,7 @@ export function EditorPage({
    */
   async function resyncFromServer(reason: ResyncReason): Promise<void> {
     console.info(`[halley] resyncing session state from server (${reason})`);
-    const [, transcript] = await Promise.all([loadSessionMeta(), api.getTranscript(sessionId)]);
-    applyTranscript(transcript);
+    await Promise.all([loadSessionMeta(), refreshTranscript()]);
     if (reason === 'epoch-change' || reason === 'server-restart-close' || reason === 'reconnect') {
       reloadPreview(false, 'reconnect');
     }

@@ -45,7 +45,8 @@ describe('searching edits', () => {
   });
 
   it('helpers: date words, page names, first request', () => {
-    expect(dateWords('2026-12-06T20:00:00Z')).toMatch(/12\/06\/26 · 12\/6\/2026 · 2026-12-06 · December 6, 2026 · Dec 6/);
+    // Noon local time: dateWords reads the server's time zone, so a fixed UTC instant is another day in some zones
+    expect(dateWords(new Date(2026, 11, 6, 12).toISOString())).toMatch(/12\/06\/26 · 12\/6\/2026 · 2026-12-06 · December 6, 2026 · Dec 6/);
     expect(pageNames(['src/pages/events/index.astro', 'public/images/2026/retreat.webp'])).toEqual(['events', 'retreat']);
     expect(firstRequest('not json')).toBe('');
   });
