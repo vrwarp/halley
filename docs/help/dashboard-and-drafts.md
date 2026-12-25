@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 49815fe
+reviewed: 4f277dc
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/error-card/words.ts
@@ -31,6 +31,8 @@ sources:
   - packages/control-plane/src/routes/auth.ts
   - packages/control-plane/src/db.ts
   - packages/control-plane/src/email/service.ts
+  - packages/web/src/components/UndoPublicationDialog.tsx
+  - packages/web/src/components/PromoteToEditModal.tsx
 ---
 
 # The dashboard, drafts and your account
@@ -109,7 +111,7 @@ For contributors this tab is labelled **Your Proposals**; their own work is unde
 **Your private chats**: "Only visible to you · Auto-expires after 30 days of inactivity" (the number shown is your site's setting; 30 unless your administrator changed it). Not even admins can see them.
 
 - **Open** reopens a chat; **Delete** removes it, after asking (**Delete chat**).
-- **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved."
+- **Start editing** turns the chat into a draft: enter an **Edit title**; it "Moves this chat into Active Drafts with your full conversation preserved." (for a contributor, "into Your Proposals").
 - In its last 10 days (the warning period is also a server setting; 10 unless your administrator changed it) a chat shows **Expiring soon · …d left** and **Open to reset …-day timer** (for example *Open to reset 30-day timer*); opening it restarts the countdown.
 - A chat you never typed in is not listed and is removed after about 30 minutes.
 
@@ -157,7 +159,7 @@ Expand the card: "Email <address> (in To, not Cc) to start a draft. Halley answe
 
 - The card is not an inbox. A first email does not appear in it, because it has already become a draft under **Active Drafts**. The card lists only emails waiting to be added and, for staff, held mail.
 - **N waiting** / **Emails waiting for review**: click **Open** (or **N new emails · Review** inside the draft) for **Review new emails**. Tick the emails Halley should act on and click **Add N emails**; unticked ones are dismissed (**Dismiss all** when none are ticked). Senders are labelled **Staff**, **Editor**, **Outsider**, **Outsider · not verified** or **Failed verification**. If the draft is already live, adding "starts a follow-up draft from the live site".
-- *Reading the emails.* In the draft's chat, the tag above an emailed request, **Email from <name>**, opens the email: the sender's own words, then the email they forwarded, if any (also when it was forwarded as an attachment). **N earlier messages** beside it opens the older messages in that thread. In **Review new emails**, **Show earlier messages** opens what is beneath an email, including a forwarded one; it is already open when the sender wrote nothing themselves.
+- *Reading the emails.* In the draft's chat, the tag above an emailed request, **Email from <name>** (one tag, **Emails from … and …**, when several people's emails came in together), opens the email: the sender's own words, then the email they forwarded, if any (also when it was forwarded as an attachment). **N earlier messages** beside it opens the older messages in that thread. In **Review new emails**, **Show earlier messages** opens what is beneath an email, including a forwarded one; it is already open when the sender wrote nothing themselves.
 - **My other email addresses**: **Add address** for another address you write from; Halley emails a confirmation link, and the address shows **Pending confirmation** until the link is used. If an admin added one, you see **Confirm address** and **Yes, this is my address** / **No**.
 - **Held mail (N)** (staff editors and admins): mail Halley did not act on, with the reason (for example **Halley doesn't know this address.**). **Start a draft for** lets you choose **Me** or someone else, then **Start draft** opens the new draft. **Delete** asks first, because it removes the email from Halley and from the mailbox for good. Mail that uses a colleague's address but could not be confirmed is marked "This may be a fake": ask that person before doing anything with it. **It's real, start a draft as me** is there if it turns out to be genuine.
 

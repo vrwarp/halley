@@ -2,7 +2,7 @@
 topic: chat-and-editor
 title: The editor screen and chatting with Halley
 summary: Editor layout, top-bar buttons, attachments and Google links, queueing or stopping Halley, undo, Browse & Ask, renaming, loading and budget messages.
-reviewed: 49815fe
+reviewed: 4f277dc
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/pages/EditorPage.tsx
@@ -26,6 +26,8 @@ sources:
   - packages/workspace-runner/src/user-frustrated-skill.ts
   - packages/web/src/hooks/useComposer.ts
   - packages/workspace-runner/src/routes/uploads.ts
+  - packages/web/src/lib/copy.ts
+  - packages/shared/src/google-url.ts
 ---
 
 # The editor screen and chatting with Halley
@@ -44,7 +46,7 @@ Left side:
 
 - Back arrow (**Back to edits**): returns to your list of edits.
 - The **title** of this edit; click it to rename.
-- A badge when the draft is not fully editable: **Read-only** (a Browse & Ask chat), **Read-only (owner's name)** (someone else's draft) or **Published archive**. Your own proposal has no badge while it waits for review; the strip under the top bar says **Submitted for review**.
+- A badge when the draft is not fully editable: **Read-only** (a Browse & Ask chat), **Read-only (owner's name)** (someone else's draft) or **Published archive**. A published edit whose live website is still being updated says **Updating live site…** instead: as a badge on its **What changed** screen, and as a button at the right of the top bar after **Browse this version**. Your own proposal has no badge beside its title while it waits for review; **Submitted for review** is shown instead.
 
 Right side, in a draft you can edit:
 
@@ -74,7 +76,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 
 **Add**, bottom left of the message box, opens a menu. On a phone it shows as a plus sign, and it is the only plus on the screen: it attaches things to your message, and is neither "add block" (that is **Add block below** in the preview's **⋯** menu) nor "new page" (that is **New page…** in the **…** menu at the top right).
 
-**Photo or PDF**: images, PDFs, Word .docx files and font files (.woff2, .woff, .ttf, .otf). You can also drag files onto the chat.
+**Photo or file**: images, PDFs, Word .docx files and font files (.woff2, .woff, .ttf, .otf). You can also drag files onto the chat.
 
 - Each attachment shows as a thumbnail or file name with an X to remove it. The button reads **Uploading…** meanwhile.
 - Other file types are left out, and a red note names them: **This file type can't be attached**. Older formats such as .doc, .odt, .rtf and .pages cannot be read; save them as .docx or PDF.
@@ -99,7 +101,7 @@ Under the box (on a phone: **…** at the top right, then **Editor wording**), *
 Paste a Google Docs, Sheets, Slides, Forms or single Drive file link into the message box, or use **Add**, then **Google link**. A pasted link becomes a chip wherever you can chat, including **Browse & Ask**. A link you type letter by letter stays plain text; use **Add**, then **Google link** for that. Halley checks whether website visitors could open it. The check opens the link the way a stranger who is not signed in to Google would. **Private** therefore means such a visitor was turned away. For a Doc, Sheet, Slides or Drive file: in Google, sharing must be set to *Anyone with the link* as a *Viewer*. A Google Form is different: use the link people fill it in with (not the link you edit it with), and in the form's Settings, under Responses, turn off the restriction to your organisation and the one-response limit. The chip's panel lists the right steps for the file in question, and you press **Re-check access** yourself afterwards; Halley cannot re-check for you. Sharing the file with teammates one by one does not help and is not needed.
 
 - Halley never signs in to your Google account. It checks a pasted link the way a stranger without an account would, so it can see that one file only if it is shared publicly, and never anything else in your Drive.
-- Folders are refused: **Google Drive folders aren't supported — please paste a link to a single file instead.**
+- Folders are refused: **Google Drive folders aren't supported**, with **Paste a link to a single file instead.** A link typed into **Attach a Google link** gets the message beside the field; a pasted one gets a notice above the message box.
 - A chip is only attached to the message you are writing; nothing is added to the page until you send the message. Each public chip already has a suggested use selected (for a form, **Embed form**), and Halley acts on that when you send unless you pick another.
 - Click a chip for its status: **Public**, **Private**, **Closed** (a closed form), **Not found** or **Unverified**.
 - Public files show **How should Halley use this?** with up to three choices:
@@ -147,8 +149,8 @@ Shown on published edits (computer only) to people allowed to steer that edit. I
 
 A **Browse & Ask** chat is read-only: Halley can inspect the site, answer questions and plan, but cannot change anything.
 
-- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** Fill in **Edit title** and confirm. The preview stays in Browse afterwards; click **Edit this page** above the preview (or press E) to change things by hand.
-- When you ask for a change, Halley posts a card **Ready to make this edit**. **Start editing & apply** opens the same dialog with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Edit started — full conversation carried over**.
+- **Start editing** turns the chat into a draft. The dialog **Start a website edit** says **Give this edit a name. Nothing goes live until you publish.** and **Moves this chat into Active Drafts with your full conversation preserved.** (a contributor reads **Give this proposal a name. Nothing goes live until an editor reviews and publishes it.** and **Moves this chat into Your Proposals with your full conversation preserved.**). Fill in **Edit title** and confirm. The preview stays in Browse afterwards; click **Edit this page** above the preview (or press E) to change things by hand.
+- When you ask for a change, Halley posts a card headed **Edit plan**. **Start editing & apply** opens a dialog titled **Name this edit** with a suggested title; confirming starts the draft and Halley carries out the plan. The card then reads **Edit started — full conversation carried over**.
 - **Start editing** is disabled while Halley is answering (**Wait for Halley to finish**). Only the chat's owner can start the edit.
 - **Edit this page**, **Page**, visibility and **Rename URL** ask you to start an edit first.
 - If the live site changes meanwhile: **Live site was updated**, with **Refresh preview**.
@@ -164,7 +166,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 - Top bar: grid icon (**All edits**), the page path (tap for **Switch Page**), **Browse** / **Edit**, the main action, and **…**, which opens **Draft menu** with the rest: **Draft title**, **Undo last change**, **Version history**, **Get latest from live site**, **New page…**, **Make a copy…**, **Editor wording**, **Reload preview**, **Diagnostics (for support)**, and **Help** (Halley Help). On someone else's draft, staff editors and admins also get **Take over draft** there, and an editor looking at a contributor's proposal gets **What changed**.
 - The chat card is open when you enter a draft you can chat in. Tap the X at its top right, or anywhere on the preview, to close it and see the whole page; the round button opens it again. In a draft you cannot chat in, the card starts closed. **Show history** opens **Conversation History**.
 - While Halley works you get **Queue** and **Stop** but no **Redirect**.
-- **Add** has **Photo or PDF**, **Google link** and **Earlier edit**; no **Screenshot preview**.
+- **Add** has **Photo or file**, **Google link** and **Earlier edit**; no **Screenshot preview**.
 
 ## Loading, connection and errors
 
@@ -184,7 +186,7 @@ The phone layout is used on narrow screens. Most tablets, and a phone turned sid
 
 ## Daily AI budget
 
-The allowance is a cap in US dollars on what Halley's AI work really costs, and your organisation pays that cost; you are never billed personally, and reaching the cap costs nothing extra. Each person has their own daily allowance for Halley's work (an admin sets the amount, and can give one person extra for today, from the **Admin** page, on the **AI & budget** tab under **Daily AI Spend & Budget**), counted across everything that person does with Halley, **Browse & Ask** chats included. One person reaching their limit does not stop anyone else. Below 75% used, the editor shows nothing about it; the figure is in the account menu on the dashboard. From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
+The allowance is a cap in US dollars on what Halley's AI work really costs, and your organisation pays that cost; you are never billed personally, and reaching the cap costs nothing extra. Each person has their own daily allowance for Halley's work (an admin sets the amount, and can give one person extra for today, from the **Admin** page, on the **AI & budget** tab under **Daily AI Spend & Budget**), counted across everything that person does with Halley, **Browse & Ask** chats included. One person reaching their limit does not stop anyone else. Below 75% used, the editor shows nothing about it; the figure is at the top right of the dashboard (on a phone, inside the account menu there). From 75% used, a line above the message box reads **Daily AI budget 80% used ($8.00 / $10.00)** with your own figures. At the limit the box is replaced by **Daily AI budget reached** and **Ask an admin to grant extra allowance to keep sending requests.** The allowance starts again the next day. The budget only stops new requests to Halley. The live website is unaffected, nothing in the draft is lost, and you can still edit directly in the preview and publish.
 
 ## What the app does not have
 
@@ -212,7 +214,7 @@ Click **Stop** on the amber status bar. If something was already changed that yo
 Not from **Version history**: it only lists restore points, and **Restore** rolls the whole draft back at once. Ask Halley what the page said earlier, or compare with the live site in the **Review & Publish Changes** window.
 
 **Can I email something into the draft I have open?**
-No. Paste the text into the chat, or attach it with **Add**, then **Photo or PDF**. An email sent to you or a colleague personally never reaches Halley and changes nothing. Where email requests are switched on, a new email to Halley starts a new draft of its own; it does not go into a draft you already have open. The `dashboard-and-drafts` topic covers email requests.
+No. Paste the text into the chat, or attach it with **Add**, then **Photo or file**. An email sent to you or a colleague personally never reaches Halley and changes nothing. Where email requests are switched on, a new email to Halley starts a new draft of its own; it does not go into a draft you already have open. The `dashboard-and-drafts` topic covers email requests.
 
 **Why can't Halley change anything in this chat?**
 It is a **Browse & Ask** chat. Click **Start editing**, or **Start editing & apply** on Halley's plan.
@@ -221,7 +223,7 @@ It is a **Browse & Ask** chat. Click **Start editing**, or **Start editing & app
 Visitors can't open it. Follow the steps on the chip, change sharing in Google, then click **Re-check access**; or use the sign-in link button option.
 
 **I don't have "Screenshot preview".**
-It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or PDF** instead.
+It needs a computer and a browser that can capture a tab, such as Chrome. Attach an ordinary screenshot with **Photo or file** instead.
 
 **Can I point at or circle something for Halley?**
 Yes, two ways. On a computer, **Add**, then **Screenshot preview** lets you draw arrows, circles and boxes on a picture of the preview and attach it. On any device, turn Edit on above the preview (**Edit this page** on a computer, **Edit** on a phone), select the thing and press **Ask AI**. Or simply click the thing while in Browse and press **Ask AI** on the small bar that appears. The `editing-in-preview` topic covers both.

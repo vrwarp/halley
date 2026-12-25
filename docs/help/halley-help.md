@@ -2,7 +2,7 @@
 topic: halley-help
 title: Getting help with Halley itself
 summary: Opening Help, how Help answers and Restart my draft, sending a report and your code, the chat's Open Help card, the "That didn't work" card, greyed-out buttons, My help, and the Help board.
-reviewed: 49815fe
+reviewed: 4f277dc
 sources:
   - packages/web/src/help/HelpProvider.tsx
   - packages/web/src/help/sheet/HelpSheet.tsx

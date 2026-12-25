@@ -2,7 +2,7 @@
 topic: editing-in-preview
 title: Editing directly in the preview
 summary: Clicking things in the preview to edit text, links, images, style and blocks; Edit this page, Browse vs Edit; undo; and every "why can't I edit/delete/restyle this?" reason.
-reviewed: d551b26
+reviewed: 4f277dc
 sources:
   - packages/workspace-runner/src/fonts.ts
   - packages/workspace-runner/src/font-skill.ts
@@ -35,7 +35,7 @@ The preview works in one of two ways. In *Browse* it behaves like the real site:
 
 On a computer the button **Edit this page** is above the preview, just after the page name and **Reload preview** (tooltip **Edit page directly (E)**). Click it to turn Edit on. The button then reads **Done editing** and is filled amber (tooltip **Stop editing so links work again (Esc)**), and the preview gets an amber outline. Click **Done editing** to go back to Browse. In a narrow window the same button reads only *Edit* or *Done*. There is no separate **Browse** button on a computer.
 
-The preview always starts in Browse. On a computer, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). If the page list, the visibility choices or the **Change page URL** panel is open, Esc closes that first and Edit stays on. In Edit mode on a computer, hold Ctrl or Cmd while clicking a link to follow it.
+The preview always starts in Browse. On a computer, press **E** to switch to Edit and **Esc** to go back (when you are not typing in a box). With something selected in the page, Esc first closes what is open there (a panel, then the selection); press it once more to leave Edit. If the page list, the visibility choices or the **Change page URL** panel is open, Esc closes that first and Edit stays on. In Edit mode on a computer, hold Ctrl or Cmd while clicking a link to follow it.
 
 - **Phone**: the top bar has a two-button switch, **Browse** and **Edit**, only on drafts you can edit. **Edit** turns amber with a dot while it is on.
 - **Browse & Ask** conversations (computer): clicking **Edit this page** (tooltip **Start an edit to switch to Edit mode**) opens the start-an-edit prompt with the note **Start an edit to edit text directly on the page.** Once the edit is started, the preview switches to Edit.
@@ -73,19 +73,19 @@ Two small tags can appear next to the label:
 - **Enter** adds a line break inside the same block; it does not start a new paragraph (use **Add block below** for that).
 - Highlight some words (or, on a computer, press **Format**; a phone has no **Format** button, the buttons appear after **Edit text**) to show the formatting buttons: **Bold (Cmd+B)**, **Italic (Cmd+I)**, **Underline (Cmd+U)**, **Strikethrough**, **Inline code**, **Font, size & color** (only if the site has style choices set up) and **Link** (**Add or edit link (Cmd+K)**). Ctrl works in place of Cmd.
 - Pasted text keeps only simple formatting (bold, italic, links, line breaks).
-- Your edit is saved when you click somewhere else, press **Esc**, press Ctrl/Cmd+S, or tap **Done**. A small message says **Saved** with an **Undo** button. Using a toolbar action such as **Add block below** while text is still open saves that text first; the only thing that drops an open text edit is Halley starting to work.
+- Your edit is saved when you click somewhere else, press **Esc**, press Ctrl/Cmd+S, or tap **Done**. A small message says **Saved** with an **Undo** button; changes made in the **Style** panel show it too. Using a toolbar action such as **Add block below** while text is still open saves that text first; the only thing that drops an open text edit is Halley starting to work.
 
 ## Links
 
 - For a link inside text: highlight the words, press **Link**, then pick a page from the list or type an address in **Search pages or paste https://...**. Tick **Open in new tab** if wanted. **Apply** saves; **Remove link** removes it.
 - A button's wording and where it goes are two separate things, and neither follows the other: changing the link (for example to a new Google Form) does not change the words on the button, and the words never update from a form's or page's name. Type the new wording yourself. Pointing a button at a new form or page does nothing to the old one: the old Google Form and the answers already in it stay as they are in Google.
-- For a link or button selected as a whole: press **Edit link** (shown as **URL** on a phone) to change where it goes, pick a page or paste an address, and press **Apply**. When a link cannot be changed this way, the **Edit link** button is simply not on the toolbar; ask Halley instead.
+- For a link or button selected as a whole: press **Edit link** (shown as **URL** on a phone) to change where it goes, pick a page or paste an address, and press **Apply**. On a phone the panel's **Done** saves the address too. When a link cannot be changed this way, the **Edit link** button is simply not on the toolbar; ask Halley instead.
 
 ## Images
 
 - **Replace** opens **Replace photo**: choose from the site's photo library (**Search library photos...**) or press **Upload photo**. Uploads may be up to 20 MB; a file that is too big shows **Image exceeds 20 MB limit**. An uploaded photo is not stored exactly as sent: it is turned the right way up, converted to a web-friendly format, and made smaller if it is wider than 2,400 pixels, so large camera photos are fine to upload.
 - If clicking a picture does nothing or **Replace** is missing (other buttons such as **Style** or **⋯** may still be there): check that Edit is switched on (the button above the preview reads **Done editing**), that the draft is yours to edit, and that Halley is not in the middle of a change (direct editing pauses while Halley works). A picture the site chooses automatically also has no **Replace**; ask Halley to change it.
-- **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**.
+- **Alt text** (on a phone: **⋯** → **Edit alt text**) sets the description read by screen readers. **Save** or **Cancel**; on a phone **Done** saves as well.
 - Replacing or deleting a picture changes the page only. The old picture file stays in the site's photo library, and the old page stays live until you publish. If a picture must be gone entirely, ask Halley to delete the file as well, then publish.
 - **Style** on an image offers **Photo focus (crop protection)**: **Top**, **Center**, **Bottom**, **Left**, **Right**, which chooses the part of the photo that stays visible when it is cropped. Until you choose, the middle of the photo is kept. There is no freehand crop tool.
 
@@ -104,7 +104,7 @@ To style only a few words, highlight them while editing and use **Font, size & c
 The **Font** choices are the ones already on the site. To add another, ask Halley in the chat, in one of these ways:
 
 - *Say its name or send a link.* Halley can add any font on Google Fonts (fonts.google.com). Copy the link of the font's page into the chat, or just type "add the font Lora".
-- *Attach the font file*, for a font your organisation owns: in the chat, **Add**, then **Photo or PDF**, and pick the .woff2, .woff, .ttf or .otf file. Attach the regular, bold and italic files together if you have them. A font file over 4 MB is refused, because every visitor would have to download it; Halley can suggest a similar one from Google Fonts.
+- *Attach the font file*, for a font your organisation owns: in the chat, **Add**, then **Photo or file**, and pick the .woff2, .woff, .ttf or .otf file. Attach the regular, bold and italic files together if you have them. A font file over 4 MB is refused, because every visitor would have to download it; Halley can suggest a similar one from Google Fonts.
 - *Describe the look you want* ("something more elegant for headings"), and Halley suggests a few.
 
 Adding a font does not change any text by itself. Say where to use it (all headings, the whole site, or one piece of text), or pick it yourself afterwards under **Font**. Like every change, it is live only after you publish.
@@ -131,10 +131,10 @@ Press **Ask AI** (on a phone it may read **Ask AI to edit**). The selection only
 - Press **Undo** on the **Saved** message, or Ctrl/Cmd+Z. Redo is Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. You see **Undid: …** or **Redid: …**, with a button to reverse it.
 - While typing in a text box, Ctrl/Cmd+Z undoes your typing first.
 - Up to 40 direct edits are remembered. Several style tweaks made in one visit to the Style panel count as one step.
-- **Undo** in the top bar is a different undo: it steps back one restore point. It works on direct edits too. Direct edits made within a few seconds of each other can end up in the same restore point and be taken back together; for a single small step use the **Undo** on the **Saved** message or Ctrl/Cmd+Z.
-- This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; to go further back use **Version history** in the top bar (some messages call its entries Checkpoints).
+- **Undo last change** in the top bar (shortened to **Undo** in a narrower window) is a different undo: it steps back one restore point. It works on direct edits too. Direct edits made within a few seconds of each other can end up in the same restore point and be taken back together; for a single small step use the **Undo** on the **Saved** message or Ctrl/Cmd+Z.
+- This undo covers only your own direct edits. Once Halley starts changing files, the list is cleared; to go further back use **Version history** in the top bar.
 - **Nothing to undo** / **Nothing to redo**: there is no step left.
-- **File was modified since this edit. Use Checkpoints to restore an earlier version.**: something else changed that page afterwards, so the step can't safely be reversed.
+- **File was modified since this edit. Use Version history to restore an earlier version.**: something else changed that page afterwards, so the step can't safely be reversed.
 - **File was modified since undo. Redo is no longer valid.**: same, for redo.
 - **Undid: … (on another page)**: the step you reversed was on a page you are not looking at.
 
@@ -218,7 +218,7 @@ The draft is view-only for you, or (on a phone, where the switch reads **Browse*
 You were in Browse, where a click on text or a picture offers the two ways to change it: **Edit it** switches to Edit with that piece selected, and **Ask AI** attaches it to your chat message. Press the X or click elsewhere if you were only looking.
 
 **I changed the header on one page and it changed everywhere.**
-Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.
+Pieces tagged **Shared** are used by many pages, so one edit updates them all. **Undo** takes the change back everywhere, including on the page where you wanted it (the **Saved** message with its **Undo** button only shows for a few seconds; after that use **Undo last change** in the top bar). To have one page differ from the rest, ask Halley to give that page its own version.
 
 **How do I add a person, event or card to a list of them?**
 Select one item (press **Parent** until the whole card is outlined) and press **⋯**. If the menu offers **Duplicate**, the list is written out by hand: duplicate a card, then edit the copy, and use **Move up** / **Move down** to place it. If it shows **Repeated list item** instead, the list is built from one template: press **Ask AI to add or reorder…** and say what to add and where. You cannot tell which kind it is without looking at the menu.
