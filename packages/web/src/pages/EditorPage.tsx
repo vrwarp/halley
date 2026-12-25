@@ -3382,7 +3382,6 @@ export function EditorPage({
             busy={live.busy}
             chipCount={chips.length}
             needsAttention={needsMobileAttention}
-            entryPulse={entries.length === 0 && !live.busy}
             completionToast={mobileCompletionToast}
             onTapToast={() => {
               setMobileCompletionToast(null);

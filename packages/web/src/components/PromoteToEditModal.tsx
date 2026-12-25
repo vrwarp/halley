@@ -8,8 +8,16 @@ export interface PromoteToEditModalProps {
   initialTitle: string;
   /** Optional contextual description ("What happens next") shown above the title field. */
   contextMessage?: string;
-  /** True when triggered from an agent EditProposalCard ("Start editing & apply"). */
+  /**
+   * True when triggered from an agent EditProposalCard ("Start editing & apply"). The card behind
+   * the dialog already shows the plan, so `contextMessage` (that same plan) is not repeated here.
+   */
   isApply?: boolean;
+  /**
+   * The person proposes changes for an editor to review and publish: they cannot publish, and
+   * their drafts are listed under "Your Proposals". The wording says so.
+   */
+  contributor?: boolean;
   busy?: boolean;
   error?: string | null;
   onCancel: () => void;
@@ -31,6 +39,7 @@ function PromoteToEditModalDialog({
   initialTitle,
   contextMessage,
   isApply = false,
+  contributor = false,
   busy = false,
   error = null,
   onCancel,
@@ -65,6 +74,21 @@ function PromoteToEditModalDialog({
     void onConfirm(trimmed);
   };
 
+  // Sentences are written out in full so they can be found by searching for them.
+  // Under the title "Name this edit" the request to name it would say the same thing twice.
+  const lead = contributor
+    ? isApply
+      ? 'Nothing goes live until an editor reviews and publishes it.'
+      : 'Give this proposal a name. Nothing goes live until an editor reviews and publishes it.'
+    : isApply
+      ? 'Nothing goes live until you publish.'
+      : 'Give this edit a name. Nothing goes live until you publish.';
+  const whatHappensNext =
+    (!isApply && contextMessage) ||
+    (contributor
+      ? 'Moves this chat into Your Proposals with your full conversation preserved.'
+      : 'Moves this chat into Active Drafts with your full conversation preserved.');
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
@@ -79,11 +103,9 @@ function PromoteToEditModalDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="promote-modal-title" className="text-base font-semibold text-stone-900">
-              {isApply ? 'Start editing & apply' : 'Start a website edit'}
+              {isApply ? 'Name this edit' : 'Start a website edit'}
             </h2>
-            <p className="mt-1 text-xs text-stone-500">
-              Give this edit a name. Nothing goes live until you publish.
-            </p>
+            <p className="mt-1 text-xs text-stone-500">{lead}</p>
           </div>
           <button
             type="button"
@@ -98,10 +120,7 @@ function PromoteToEditModalDialog({
 
         <div className="mt-4 rounded-xl border border-stone-200 bg-[#FAF9F7] px-3.5 py-2.5 text-xs text-stone-700 space-y-1">
           <div className="font-semibold text-stone-900">What happens next</div>
-          <p className="leading-relaxed">
-            {contextMessage ||
-              'Moves this chat into Active Drafts with your full conversation preserved.'}
-          </p>
+          <p className="leading-relaxed">{whatHappensNext}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">

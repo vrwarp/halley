@@ -1,4 +1,5 @@
 import {
+  DRIVE_FOLDER_NOTICE_TITLE,
   friendlyGoogleKind,
   type GoogleResourceAttachment,
   type GoogleResourceIntent,
@@ -122,8 +123,12 @@ function chipSubline(res: GoogleResourceAttachment): string {
   return intentLabelFor(res.kind, res.intent, isImg);
 }
 
+/**
+ * The red notice above the message box. By default it reports a pasted Drive folder link; a
+ * folder link typed into "Attach a Google link" is reported next to that field instead.
+ */
 export function GoogleFolderNotice({
-  title = "Google Drive folders aren't supported",
+  title = DRIVE_FOLDER_NOTICE_TITLE,
   message,
   onDismiss,
 }: {
@@ -374,6 +379,8 @@ export function GoogleResourceInspector({
   const res = chip.resource;
   const isDriveImage = Boolean(res.mimeType?.toLowerCase().startsWith('image/'));
   const isPrivate = res.visibility === 'private';
+  /** The steps for a private link end with their own "Open in Google". */
+  const hasFixSteps = isPrivate && res.fixSteps.length > 0;
 
   const handleCopyEmbed = async () => {
     if (!res.embedHtml) return;
@@ -410,7 +417,7 @@ export function GoogleResourceInspector({
   const body = (
     <div className="space-y-3">
       {/* Private recovery guide */}
-      {isPrivate && res.fixSteps.length > 0 && (
+      {hasFixSteps && (
         <>
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-700 space-y-1.5">
             <div className="font-semibold text-stone-900">How to make it visible on your website:</div>
@@ -602,15 +609,18 @@ export function GoogleResourceInspector({
             className="flex items-center gap-2 border-t border-stone-200 bg-white p-4"
             style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
           >
-            <a
-              href={res.viewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700"
-            >
-              Open in Google
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            {/* once is enough: with the steps above, "Open in Google" is already next to them */}
+            {!hasFixSteps && (
+              <a
+                href={res.viewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700"
+              >
+                Open in Google
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <button
               type="button"
               onClick={onClose}

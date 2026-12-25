@@ -13,7 +13,8 @@ interface SiteChecksNoticeProps {
 /**
  * Thin row above the composer for the site checks that run behind the conversation. Silent when
  * they pass. When they fail, the user decides (or Halley fixes it after a short countdown that any
- * activity cancels).
+ * activity cancels). Silent again while Halley is fixing it: the chat says so itself
+ * (`CheckRepairLine`), and a row here would repeat that line.
  */
 export function SiteChecksNotice({ checks, autoFixAt, onFixNow, onHold }: SiteChecksNoticeProps) {
   const [now, setNow] = useState(() => Date.now());
@@ -26,7 +27,7 @@ export function SiteChecksNotice({ checks, autoFixAt, onFixNow, onHold }: SiteCh
 
   if (!checks) return null;
   const { status } = checks;
-  if (status === 'idle' || status === 'passed') return null;
+  if (status === 'idle' || status === 'passed' || status === 'repairing') return null;
 
   if (status === 'running') {
     return (
@@ -37,19 +38,6 @@ export function SiteChecksNotice({ checks, autoFixAt, onFixNow, onHold }: SiteCh
       >
         <Loader2 className="h-3 w-3 animate-spin" />
         <span>Checking the site in the background. You can keep going.</span>
-      </div>
-    );
-  }
-
-  if (status === 'repairing') {
-    return (
-      <div
-        role="status"
-        aria-label="Site checks"
-        className="flex min-h-[34px] items-center gap-2 border-t border-amber-200 bg-amber-50 px-3.5 text-xs text-amber-900"
-      >
-        <Wrench className="h-3.5 w-3.5 shrink-0" />
-        <span>Halley is fixing a problem it found with the last change.</span>
       </div>
     );
   }

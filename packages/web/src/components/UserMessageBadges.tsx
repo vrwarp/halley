@@ -52,6 +52,17 @@ function EmailMessage({ msg, label, emptyText = 'No text in this email.' }: { ms
 type Panel = 'email' | 'earlier';
 
 /**
+ * The one tag that opens the email panel. A message built from several emails has several senders,
+ * but there is one panel, so there is one tag naming them.
+ */
+export function emailChipLabel(senders: string[]): string {
+  if (senders.length === 0) return 'Email';
+  if (senders.length === 1) return `Email from ${senders[0]}`;
+  if (senders.length === 2) return `Emails from ${senders[0]} and ${senders[1]}`;
+  return `Emails from ${senders[0]}, ${senders[1]} and ${senders.length - 2} more`;
+}
+
+/**
  * The tags above a user's chat bubble. On an email turn, "Email from …" opens the email itself (the
  * sender's own words, then anything they forwarded) and "N earlier messages" opens the rest of the
  * thread history that came along with it.
@@ -77,7 +88,7 @@ export function UserMessageBadges({ badges, email }: { badges: string[]; email?:
   return (
     <>
       <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
-        {email && (email.senders.length ? email.senders.map((s) => toggle(`from-${s}`, `Email from ${s}`, 'email')) : toggle('email', 'Email', 'email'))}
+        {email && toggle('email', emailChipLabel(email.senders), 'email')}
         {email && earlier > 0 && toggle('earlier', `${earlier} earlier message${earlier === 1 ? '' : 's'}`, 'earlier')}
         {badges.map((b, idx) => (
           <span key={idx} className={chip}>

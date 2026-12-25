@@ -28,6 +28,15 @@ describe('SiteChecksNotice', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('repairing: no row, because the chat already has the line that says so', () => {
+    const { view } = show({ status: 'repairing', attempts: 1 });
+    expect(view.container.firstChild).toBeNull();
+    cleanup();
+    // the line in the chat is the record of it
+    const line = render(<CheckRepairLine failedChecks={[]} />);
+    expect(line.container.textContent).toBe('Halley found a problem with the last change and is fixing it.');
+  });
+
   it('failed with a countdown: says when the fix starts and offers Fix it / Not now', () => {
     const { onFixNow, onHold } = show({ status: 'awaiting_user', attempts: 0, autoFixInMs: 20_000 }, Date.now() + 20_000);
     expect(screen.getByRole('status').textContent).toMatch(/fix it in (20|19)s/);
