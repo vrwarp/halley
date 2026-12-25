@@ -183,6 +183,8 @@ async function openEnv(device: { viewport?: { width: number; height: number }; i
 <body style="font:16px sans-serif;padding:24px"><h1 id="h">Preview ${sid} ${route}</h1>
 <script>${sid === 'b1' ? bridgeScript : buildClientBridgeScript(`/p/${sid}/`)}</script></body></html>`;
 
+  // The web font comes from the internet; a slow answer would hold up every page load
+  await context.route(/^https:\/\/fonts\./, (r) => r.abort());
   await context.route(/\/p\//, (r) => {
     const u = new URL(r.request().url());
     const m = u.pathname.match(/^\/p\/([^/]+)(\/.*)?$/);

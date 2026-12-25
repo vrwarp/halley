@@ -111,6 +111,8 @@ async function open(opts: { mobile?: boolean; authed?: boolean } = {}): Promise<
     serviceWorkers: 'block',
   });
   const state = { authed: opts.authed ?? true };
+  // The web font comes from the internet; a slow answer would hold up every page load
+  await context.route(/^https:\/\/fonts\./, (r) => r.abort());
   await context.route(`${LAUNCHER}**`, (r) =>
     r.fulfill({ contentType: 'text/html', body: '<title>launcher</title><h1>Outside the app</h1>' }),
   );
@@ -222,16 +224,23 @@ async function readWhere(page: Page): Promise<string> {
 
 // goBack/goForward resolve once the traversal has committed (popstate included), so a check made
 // afterwards cannot be answered by the screen being left.
-const back = async (page: Page, expected: string) => {
-  await page.goBack({ waitUntil: 'commit' });
+const traverse = async (page: Page, go: () => Promise<unknown>, expected: string) => {
+  for (const deadline = Date.now() + 10_000; ; ) {
+    try {
+      await go();
+      break;
+    } catch (err) {
+      // Entering or leaving the app swaps the browser's page. Until that is over Chromium refuses to
+      // look at the history, before anything has moved: the same step can simply be asked for again.
+      if (!/Not attached to an active page/.test(String(err)) || Date.now() > deadline) throw err;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
   await settled(page);
   await expectAt(page, expected);
 };
-const forward = async (page: Page, expected: string) => {
-  await page.goForward({ waitUntil: 'commit' });
-  await settled(page);
-  await expectAt(page, expected);
-};
+const back = (page: Page, expected: string) => traverse(page, () => page.goBack({ waitUntil: 'commit' }), expected);
+const forward = (page: Page, expected: string) => traverse(page, () => page.goForward({ waitUntil: 'commit' }), expected);
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true }).first();
 const allEdits = (page: Page, mobile: boolean) =>
