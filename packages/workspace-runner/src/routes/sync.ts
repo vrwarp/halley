@@ -53,6 +53,10 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     reconcileAstroAfterTreeChange,
   } = ctx;
 
+  /** Every commit an undo makes is an ordinary checkpoint that credits the editor. */
+  const revertCommitMessage = (detail: string) =>
+    `halley-checkpoint: Undo published edit (${detail})\n\nCo-authored-by: ${gitIdentity.editorName} <${gitIdentity.editorEmail}>`;
+
   const resolveConflictCallerModel = async () => {
     const { parseModelRef } = await import('@halley/shared');
     const raw = ctx.CONFLICT_MODEL || ctx.MODEL_ID;
@@ -434,7 +438,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             identity: gitIdentity,
             commitMessage:
               ctx.activeMergeState.kind === 'revert'
-                ? `halley-checkpoint: Undo published edit (resolved conflicts)\n\nCo-authored-by: ${gitIdentity.editorName} <${gitIdentity.editorEmail}>`
+                ? revertCommitMessage('resolved conflicts')
                 : undefined,
             intentKind: ctx.activeMergeState.kind === 'revert' ? 'revert' : 'sync',
           });
@@ -456,7 +460,8 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
               '-c',
               `user.email=${gitIdentity.botEmail}`,
               'commit',
-              '--no-edit',
+              '-m',
+              revertCommitMessage('resolved conflicts'),
             ],
             { GIT_EDITOR: 'true' },
           );
@@ -493,8 +498,10 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     const wasVirtualNeedsChoices = ctx.activeMergeState?.status === 'needs_choices';
     const wasRevert = ctx.activeMergeState?.kind === 'revert';
     const currentHead = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
+    // Undoing several commits at once is done in the working tree, so its conflict must be cleaned up there
+    const inPlaceRevert = wasRevert && !ctx.activeVirtualTreeSha;
     // If the conflict was purely virtual (`needs_choices`), HEAD wasn't moved unless the user edited later
-    if (!wasVirtualNeedsChoices || (currentHead && currentHead !== targetSha)) {
+    if (!wasVirtualNeedsChoices || inPlaceRevert || (currentHead && currentHead !== targetSha)) {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
       if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
       ctx.editUndoStack.clear();
@@ -783,7 +790,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
                 content: rec.resolvedContent ?? '',
               })),
               identity: gitIdentity,
-              commitMessage: `halley-checkpoint: Undo published edit (${targetShas.map((s) => s.slice(0, 7)).join(', ')})\n\nCo-authored-by: ${gitIdentity.editorName} <${gitIdentity.editorEmail}>`,
+              commitMessage: revertCommitMessage(targetShas.map((s) => s.slice(0, 7)).join(', ')),
               intentKind: 'revert',
             });
             if (committed.ok) {
@@ -810,7 +817,8 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
                   '-c',
                   `user.email=${gitIdentity.botEmail}`,
                   'commit',
-                  '--no-edit',
+                  '-m',
+                  revertCommitMessage(targetShas.map((s) => s.slice(0, 7)).join(', ')),
                 ],
                 { GIT_EDITOR: 'true' },
               );

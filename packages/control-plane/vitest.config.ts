@@ -6,6 +6,8 @@ const src = (rel: string) => fileURLToPath(new URL(`../${rel}`, import.meta.url)
 // Resolve workspace packages to their TypeScript sources so `vitest run` works on a clean tree
 // (no prior `pnpm build`). Package exports still point at dist for real consumers.
 export default defineConfig({
+  // Many tests run dozens of git commands, which takes more than the default 5 s on a busy machine
+  test: { testTimeout: 30_000 },
   resolve: {
     alias: [
       { find: /^@halley\/shared\/auth$/, replacement: src('shared/src/auth.ts') },

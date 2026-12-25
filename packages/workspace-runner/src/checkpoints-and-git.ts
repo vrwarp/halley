@@ -1300,6 +1300,37 @@ export async function virtualMergeWithBase(
 }
 
 /**
+ * Three-way merge of any three trees (commits or trees) in the object database, with a base we choose.
+ * `git merge-tree --merge-base` does this too, but only from git 2.40, and the workspace image has
+ * 2.39 (Debian bookworm). So the trees are wrapped in throwaway commits whose common parent is the
+ * base. No ref points at them, and git cleans them up later.
+ */
+async function mergeTreesWithBase(
+  repoRoot: string,
+  trees: { base: string; ours: string; theirs: string },
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const env = {
+    GIT_AUTHOR_NAME: 'Halley',
+    GIT_AUTHOR_EMAIL: 'halley@localhost',
+    GIT_COMMITTER_NAME: 'Halley',
+    GIT_COMMITTER_EMAIL: 'halley@localhost',
+  };
+  const wrap = (treeish: string, parent?: string) =>
+    gitUnlocked(
+      repoRoot,
+      ['commit-tree', `${treeish}^{tree}`, ...(parent ? ['-p', parent] : []), '-m', 'halley: temporary merge input'],
+      env,
+    );
+  const base = await wrap(trees.base);
+  if (base.code !== 0) return base;
+  const ours = await wrap(trees.ours, base.stdout.trim());
+  if (ours.code !== 0) return ours;
+  const theirs = await wrap(trees.theirs, base.stdout.trim());
+  if (theirs.code !== 0) return theirs;
+  return gitUnlocked(repoRoot, ['merge-tree', '--write-tree', '--name-only', ours.stdout.trim(), theirs.stdout.trim()]);
+}
+
+/**
  * Builds and commits a resolved virtual merge using an isolated temporary `GIT_INDEX_FILE`
  * so the live working tree is never touched until the complete, validated 2-parent merge
  * commit is ready, then atomically switches `HEAD` and updates only changed files.
@@ -1327,13 +1358,12 @@ export async function commitVirtualMergeResolution(
 
     let seedTreeSha = opts.virtualTreeSha;
     if (!seedTreeSha || currentHeadSha !== opts.preSyncSha) {
-      const recomputed = await gitUnlocked(repoRoot, [
-        'merge-tree',
-        '--write-tree',
-        '--name-only',
-        currentHeadSha,
-        opts.newBaseSha,
-      ]);
+      // An undo's `newBaseSha` is an ancestor of HEAD, so merging it would change nothing. Carry the
+      // edits made since the question was asked over to the undone tree instead.
+      const recomputed =
+        opts.intentKind === 'revert' && seedTreeSha
+          ? await mergeTreesWithBase(repoRoot, { base: opts.preSyncSha, ours: currentHeadSha, theirs: seedTreeSha })
+          : await gitUnlocked(repoRoot, ['merge-tree', '--write-tree', '--name-only', currentHeadSha, opts.newBaseSha]);
       const candidate = recomputed.stdout.trim().split(/\r?\n/)[0]?.trim() ?? '';
       if (!/^[0-9a-f]{40}$/i.test(candidate)) {
         return { ok: false, error: 'Failed to construct base merge tree' };
@@ -1384,11 +1414,13 @@ export async function commitVirtualMergeResolution(
         }
       }
 
-      // Ensure .github matches newBaseSha (protected workflows never overridden by draft)
-      const baseHasGithub = await gitUnlocked(repoRoot, ['cat-file', '-e', `${opts.newBaseSha}:.github`]);
+      // Ensure .github matches newBaseSha (protected workflows never overridden by draft). An undo
+      // keeps the current one: its `newBaseSha` is an old commit.
+      const githubSha = opts.intentKind === 'revert' ? currentHeadSha : opts.newBaseSha;
+      const baseHasGithub = await gitUnlocked(repoRoot, ['cat-file', '-e', `${githubSha}:.github`]);
       await gitUnlocked(repoRoot, ['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', '.github'], idxEnv);
       if (baseHasGithub.code === 0) {
-        await gitUnlocked(repoRoot, ['read-tree', '--prefix=.github/', `${opts.newBaseSha}:.github`], idxEnv);
+        await gitUnlocked(repoRoot, ['read-tree', '--prefix=.github/', `${githubSha}:.github`], idxEnv);
       }
 
       const writtenTree = await gitUnlocked(repoRoot, ['write-tree'], idxEnv);
@@ -1544,21 +1576,14 @@ export async function startRevertCommits(
     });
     const preRevertSha = (await gitUnlocked(repoRoot, ['rev-parse', 'HEAD'])).stdout.trim();
 
-    // For single-SHA reverts, use non-destructive `git merge-tree --merge-base <sha> HEAD <sha>~1`
+    // For single-SHA reverts, merge <sha>~1 into HEAD with <sha> as the base, in the object database only,
     // so conflicting reverts ALSO keep `/workspace` completely clean of `<<<<<<<` markers!
     if (shas.length === 1) {
       const targetSha = shas[0]!;
       const parentRes = await gitUnlocked(repoRoot, ['rev-parse', `${targetSha}^1`]);
       const parentSha = parentRes.stdout.trim();
       if (parentRes.code === 0 && parentSha) {
-        const mt = await gitUnlocked(repoRoot, [
-          'merge-tree',
-          '--write-tree',
-          '--name-only',
-          `--merge-base=${targetSha}`,
-          preRevertSha,
-          parentSha,
-        ]);
+        const mt = await mergeTreesWithBase(repoRoot, { base: targetSha, ours: preRevertSha, theirs: parentSha });
         const lines = mt.stdout.trim().split(/\r?\n/);
         const treeSha = lines[0]?.trim() ?? '';
         if (mt.code === 0 && /^[0-9a-f]{40}$/i.test(treeSha)) {

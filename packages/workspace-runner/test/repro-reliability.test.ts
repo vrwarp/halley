@@ -444,7 +444,9 @@ http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'applicat
       expect(runner.execArgv).toEqual([]);
       // heap cap merged into the inherited NODE_OPTIONS (other flags kept, old cap replaced)
       expect(runner.nodeOptions).toBe(withMaxOldSpace(process.env.NODE_OPTIONS, 1536));
-      expect(runner.heapLimitMb).toBeLessThan(1700);
+      // V8 adds its young generation on top, and how much depends on the Node version and processor
+      expect(runner.heapLimitMb).toBeGreaterThanOrEqual(1536);
+      expect(runner.heapLimitMb).toBeLessThan(1536 + 256);
 
       type Health = { activeSessionIds: string[]; crashedSessions: Array<{ id: string; code: number | null; signal: string | null; oom: boolean }> };
       const health = async (s: typeof sup) => (await (await s.app.request('/health')).json()) as Health;
