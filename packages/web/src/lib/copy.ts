@@ -67,3 +67,7 @@ export function attachmentLabel(filename: string): string {
   const earlier = /^Earlier edit - (.+)\.md$/.exec(filename);
   return earlier ? `Earlier edit: ${earlier[1]}` : filename;
 }
+
+/** The first entry of the Add menu beside the message box, and the small print under it. */
+export const ADD_FILE_LABEL = 'Photo or file';
+export const ADD_FILE_HINT = 'A photo, PDF, Word document or font';

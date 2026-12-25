@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ATTACH_ACCEPT } from '../hooks/useComposer.js';
+import { ADD_FILE_HINT, ADD_FILE_LABEL, BUDGET_REACHED_BODY, BUDGET_REACHED_TITLE } from '../lib/copy.js';
 
 export interface DesktopComposerProps {
   composerRef: RefObject<HTMLDivElement | null>;
@@ -140,10 +141,8 @@ export function DesktopComposer({
       >
         <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-amber-950">Daily AI budget reached</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-amber-900">
-            Ask an admin to grant extra allowance to keep sending requests.
-          </p>
+          <p className="text-xs font-semibold text-amber-950">{BUDGET_REACHED_TITLE}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-amber-900">{BUDGET_REACHED_BODY}</p>
         </div>
       </div>
     );
@@ -153,7 +152,7 @@ export function DesktopComposer({
 
   return (
     <div ref={addMenuContainerRef} className="relative">
-      {/* Hidden file input shared with + Add -> Photo or PDF */}
+      {/* Hidden file input shared with + Add -> Photo or file */}
       <input
         ref={fileInputRef}
         type="file"
@@ -185,10 +184,10 @@ export function DesktopComposer({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-semibold leading-tight text-stone-900">
-                Photo or PDF
+                {ADD_FILE_LABEL}
               </span>
               <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-stone-500">
-                JPG, PNG, PDF, or Word
+                {ADD_FILE_HINT}
               </span>
             </span>
           </button>

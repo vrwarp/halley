@@ -42,7 +42,6 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   let mode = 'browse';
   let readOnly = false;
-  let persona = 'non-technical';
   let touchLayout = false;
   const NARROW_VIEWPORT_PX = 520;
   function isNarrowLayout() {
@@ -104,6 +103,10 @@ export function buildClientBridgeScript(previewBase: string): string {
   let moreSubmode = 'root'; // 'root' | 'add'
   let openPopover = null; // 'link' | 'image' | 'alt' | 'style' | 'more' | null
   let popoverTriggerEl = null;
+  // What the link and alt-text panels opened with, so "Done" can tell whether anything was typed
+  let linkPopInitialHref = '';
+  let linkPopInitialNewTab = false;
+  let altPopInitial = '';
 
   // Client DOM undo/redo stack paired 1:1 with server EditUndoStack
   const clientUndoStack = [];
@@ -434,7 +437,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  </div>',
     '  <div class="touch-bot-row">',
     '    <div class="fmt-wrap">',
-    '      <button type="button" class="btn muted fmt-back" data-act="format-back" title="Back to block tools">' + SVG.backLeft + '<span class="fmt-back-lbl">Block</span></button>',
+    '      <button type="button" class="btn muted fmt-back" data-act="format-back" title="Back to block tools">' + SVG.backLeft + '<span class="fmt-back-lbl"></span></button>',
     '      <span class="sep fmt-back"></span>',
     '      <span class="fmt fmt-tools">',
     '        <button type="button" class="btn icon-only" data-cmd="bold" title="Bold (Cmd+B)">' + SVG.bold + '</button>',
@@ -485,7 +488,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '</div>',
 
     '<div class="popover alt-pop">',
-    '  <div class="pop-head"><div class="pop-title alt-pop-title">Image alt text</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
+    '  <div class="pop-head"><div class="pop-title alt-pop-title">Alt text</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <input class="pop-input alt-input" type="text" placeholder="Describe this photo for screen readers..." />',
     '  <div class="pop-actions">',
     '    <button type="button" class="btn muted" data-alt="cancel">Cancel</button>',
@@ -1186,12 +1189,10 @@ export function buildClientBridgeScript(previewBase: string): string {
         pop.style.top = '';
         pop.style.bottom = (kb > 0 ? kb : floatBottom) + 'px';
       }
-      if (toastEl) {
-        const barH = (mode === 'edit' && selEl && toolbar.classList.contains('open'))
-          ? (toolbar.offsetHeight || 56) + 10
-          : 0;
-        toastEl.style.bottom = Math.max(16, barBottom + barH) + 'px';
-      }
+      const barH = (mode === 'edit' && selEl && toolbar.classList.contains('open'))
+        ? (toolbar.offsetHeight || 56) + 10
+        : 0;
+      placeToast(Math.max(16, barBottom + barH));
       if (touchLayout && kb > lastKbOffset + 40) {
         ensureActiveVisibleAboveKeyboard();
       }
@@ -1200,7 +1201,6 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
 
     lastKbOffset = 0;
-    if (toastEl) toastEl.style.bottom = '';
     toolbar.style.bottom = '';
     for (const key of Object.keys(allPopovers)) {
       allPopovers[key].classList.remove('kb-open');
@@ -1263,6 +1263,33 @@ export function buildClientBridgeScript(previewBase: string): string {
       pop.style.left = pLeft + 'px';
       pop.style.top = pTop + 'px';
     }
+    placeToast(16);
+  }
+
+  // Puts the toast at its resting place, or clear of an open panel that would be under it: the
+  // Style panel stays open while it saves, and "Saved · Undo" must not sit on its buttons.
+  function placeToast(restBottom) {
+    if (!toastEl) return;
+    let bottom = restBottom;
+    const pop = openPopover ? allPopovers[openPopover] : null;
+    if (pop) {
+      const vh = window.innerHeight;
+      const th = toastEl.offsetHeight || 32;
+      const half = (toastEl.offsetWidth || 180) / 2;
+      const mid = window.innerWidth / 2;
+      // Would the toast, its lower edge this far above the bottom of the window, lie on the box?
+      const covers = (r, b) => r.left < mid + half && r.right > mid - half && r.bottom > vh - b - th && r.top < vh - b;
+      const pr = pop.getBoundingClientRect();
+      if (covers(pr, restBottom)) {
+        // A phone's panel is a sheet over the bar, so the toast goes just above the sheet. On a
+        // computer the panel hangs off the bar beside what is being styled, so the toast goes to
+        // the top of the window instead (and stays put if the bar or the panel is there too).
+        const moved = isNarrowLayout() ? vh - pr.top + 8 : vh - 16 - th;
+        const free = moved + th <= vh - 8 && !covers(pr, moved) && (isNarrowLayout() || !covers(toolbar.getBoundingClientRect(), moved));
+        if (free) bottom = moved;
+      }
+    }
+    toastEl.style.bottom = bottom + 'px';
   }
 
   function layout() {
@@ -2915,9 +2942,8 @@ export function buildClientBridgeScript(previewBase: string): string {
           layout();
         }
       }
-      if (!keepPopoverOpen) {
-        showToast('Saved', true);
-      }
+      // Also while the Style panel stays open: on a phone this toast is the quick way to undo.
+      showToast('Saved', true);
       window.parent.postMessage({
         type: 'halley:patch-saved',
         file,
@@ -2941,13 +2967,12 @@ export function buildClientBridgeScript(previewBase: string): string {
     await loadRoutes();
     let existingHref = '';
     let existingNewTab = false;
+    setSheetTitle(linkPopTitle, 'Page or URL');
     if (modeKind === 'element' && selInfo && selInfo.capabilities && selInfo.capabilities.link) {
       existingHref = selInfo.capabilities.link.href || '';
       existingNewTab = selInfo.capabilities.link.target === '_blank';
-      setSheetTitle(linkPopTitle, 'Page or URL');
       linkRemoveBtn.style.display = 'none';
     } else {
-      setSheetTitle(linkPopTitle, 'Page or URL');
       linkRemoveBtn.style.display = '';
       const sel = window.getSelection();
       if (sel && sel.anchorNode && activeEl) {
@@ -2961,6 +2986,8 @@ export function buildClientBridgeScript(previewBase: string): string {
     }
     linkInput.value = existingHref;
     linkNewTab.checked = existingNewTab;
+    linkPopInitialHref = existingHref;
+    linkPopInitialNewTab = existingNewTab;
     renderRoutes('');
     showPopover('link', triggerEl);
     setTimeout(() => linkInput.focus(), 10);
@@ -3033,8 +3060,33 @@ export function buildClientBridgeScript(previewBase: string): string {
     const curAlt = (selInfo && selInfo.capabilities && selInfo.capabilities.image && selInfo.capabilities.image.alt) || (selEl && selEl.getAttribute('alt')) || '';
     setSheetTitle(altPopTitle, 'Alt text');
     altInput.value = curAlt;
+    altPopInitial = curAlt;
     showPopover('alt', triggerEl);
     setTimeout(() => altInput.focus(), 10);
+  }
+
+  function saveAltFromPop() {
+    const val = altInput.value;
+    closePopovers();
+    void runMutation({ kind: 'set-image', alt: val });
+  }
+
+  // "Done" in a panel's header (phones). On the link and alt-text panels it keeps what was typed,
+  // as Apply and Save do: tapping Done must not throw the typing away. A field left as it was
+  // (or an empty address) has nothing to save, so the panel just closes, as it does elsewhere.
+  function donePopover() {
+    if (openPopover === 'link') {
+      const raw = linkInput.value.trim();
+      const changed = raw !== linkPopInitialHref || Boolean(linkNewTab.checked) !== linkPopInitialNewTab;
+      if (raw && changed) {
+        applyLinkFromPop();
+        return;
+      }
+    } else if (openPopover === 'alt' && altInput.value !== altPopInitial) {
+      saveAltFromPop();
+      return;
+    }
+    closePopovers();
   }
 
   // ---------- Curated Typography Helpers (Client Parity + Contrast + Inline Spans) ----------
@@ -4259,7 +4311,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     const closePop = e.target.closest && e.target.closest('button[data-pop-close]');
     if (closePop) {
       e.preventDefault();
-      closePopovers();
+      donePopover();
     }
   });
 
@@ -4313,19 +4365,13 @@ export function buildClientBridgeScript(previewBase: string): string {
   altInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const val = altInput.value;
-      closePopovers();
-      void runMutation({ kind: 'set-image', alt: val });
+      saveAltFromPop();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closePopovers();
     }
   });
-  shadow.querySelector('[data-alt="save"]').addEventListener('click', () => {
-    const val = altInput.value;
-    closePopovers();
-    void runMutation({ kind: 'set-image', alt: val });
-  });
+  shadow.querySelector('[data-alt="save"]').addEventListener('click', () => saveAltFromPop());
   shadow.querySelector('[data-alt="cancel"]').addEventListener('click', () => closePopovers());
 
   stylePop.addEventListener('click', (e) => {
@@ -4775,9 +4821,15 @@ export function buildClientBridgeScript(previewBase: string): string {
         renderToolbar();
         return;
       }
-      if (!selEl) return;
       e.preventDefault();
-      void clearSelection(true);
+      if (selEl) {
+        void clearSelection(true);
+        return;
+      }
+      // Nothing open and nothing selected: Esc leaves Edit, as "Done editing (Esc)" promises.
+      // The editor owns the mode, so ask it; it answers with halley:set-mode. A held-down key
+      // that just closed the selection does not count as asking to leave.
+      if (!e.repeat) window.parent.postMessage({ type: 'halley:request-mode', mode: 'browse' }, '*');
       return;
     }
 
@@ -4863,14 +4915,12 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (msg.type === 'halley:set-mode') {
       hostKnown = true;
       readOnly = Boolean(msg.readOnly);
-      if (msg.persona) persona = msg.persona;
       if (typeof msg.touchLayout === 'boolean') touchLayout = msg.touchLayout;
       lastNarrowLayout = isNarrowLayout();
       if (typeof msg.safeAreaBottom === 'number' && Number.isFinite(msg.safeAreaBottom)) {
         safeAreaBottom = Math.max(0, Math.round(msg.safeAreaBottom));
       }
-      const next = readOnly ? 'browse' : (msg.mode === 'select' ? 'edit' : (msg.mode || 'browse'));
-      mode = next;
+      mode = readOnly ? 'browse' : (msg.mode || 'browse');
       // which mode the editor last asked for (tests wait on it; handy when looking at the page)
       host.setAttribute('data-mode', mode);
       syncCursorStyle();

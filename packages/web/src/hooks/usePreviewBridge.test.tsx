@@ -494,3 +494,49 @@ describe('usePreviewBridge refreshPreview', () => {
     expect(t.api().liveRefresh).toBe('live');
   });
 });
+
+describe('usePreviewBridge mode requests from the page', () => {
+  function setup(onRequestMode: (mode: 'browse' | 'edit') => void) {
+    let api: ReturnType<typeof usePreviewBridge> | null = null;
+    function Harness() {
+      api = usePreviewBridge({
+        session: baseSession,
+        mode: 'edit',
+        persona: 'non-technical',
+        isMobile: false,
+        onElementContext: () => {},
+        onPreviewPointerDown: () => {},
+        onRequestMode,
+        onPatchSaved: () => {},
+      });
+      return null;
+    }
+    render(<Harness />);
+    const contentWindow = { location: { href: `${window.location.origin}/p/${baseSession.id}/` }, postMessage: () => {} };
+    (api!.iframeRef as { current: unknown }).current = { src: '', contentDocument: null, contentWindow };
+    return (data: unknown, source: unknown = contentWindow) =>
+      act(() => {
+        const e = new MessageEvent('message', { data, origin: window.location.origin });
+        Object.defineProperty(e, 'source', { value: source });
+        window.dispatchEvent(e);
+      });
+  }
+
+  it('passes on a request to leave Edit (Esc pressed in the page with nothing selected) as well as one to enter it', () => {
+    const onRequestMode = vi.fn();
+    const say = setup(onRequestMode);
+    say({ type: 'halley:request-mode', mode: 'browse' });
+    expect(onRequestMode).toHaveBeenLastCalledWith('browse');
+    say({ type: 'halley:request-mode', mode: 'edit' });
+    expect(onRequestMode).toHaveBeenLastCalledWith('edit');
+    expect(onRequestMode).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a mode it does not know, and a request that does not come from the preview', () => {
+    const onRequestMode = vi.fn();
+    const say = setup(onRequestMode);
+    say({ type: 'halley:request-mode', mode: 'select' });
+    say({ type: 'halley:request-mode', mode: 'browse' }, window);
+    expect(onRequestMode).not.toHaveBeenCalled();
+  });
+});

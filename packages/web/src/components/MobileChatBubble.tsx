@@ -14,7 +14,6 @@ interface Props {
   busy: boolean;
   chipCount: number;
   needsAttention: boolean;
-  entryPulse: boolean;
   completionToast: string | null;
   onTapToast: () => void;
 }
@@ -46,7 +45,6 @@ export function MobileChatBubble({
   busy,
   chipCount,
   needsAttention,
-  entryPulse,
   completionToast,
   onTapToast,
 }: Props) {

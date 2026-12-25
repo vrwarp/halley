@@ -202,7 +202,7 @@ export function formatRunFailureMessage(raw: string | null | undefined): string 
     // Preserve the dollar figure if present in a clean sentence
     const budgetMatch = trimmed.match(/Daily AI editing budget[^"\n}]*/i);
     if (budgetMatch) return budgetMatch[0].trim();
-    return 'Daily AI editing budget reached for today. Ask an admin to grant extra allowance.';
+    return 'Daily AI budget reached. Ask an admin to grant extra allowance to keep sending requests.';
   }
 
   // Try extracting nested JSON `error.message` from SDK wrappers like `429: {"type":"error","error":{"message":"..."}}`

@@ -24,7 +24,19 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { defaultPromptFor } from '../hooks/useComposer.js';
 import { useVisualViewport } from '../hooks/useVisualViewport.js';
+import {
+  ADD_FILE_HINT,
+  ADD_FILE_LABEL,
+  attachmentLabel,
+  BUDGET_REACHED_BODY,
+  BUDGET_REACHED_TITLE,
+  budgetUsedLine,
+  chatStarters,
+  newEmailsLabel,
+  RUN_FAILED_LABEL,
+} from '../lib/copy.js';
 import { ChatMessageContent, parseUserMessageDisplay } from './ChatMessageContent.js';
 import { EditProposalCard } from './EditProposalCard.js';
 import { OpenHelpCard } from './OpenHelpCard.js';
@@ -271,15 +283,14 @@ export function MobileChatCard({
   const submitPrompt = (whenBusy?: 'steer' | 'followUp', overrideText?: string) => {
     const raw = (overrideText ?? input).trim();
     if (!raw && attachments.length === 0 && chips.length === 0 && readyGoogleChips.length === 0) return;
+    // With nothing typed, the bubble shows the message that is sent in its place
     const displayText =
       raw ||
-      (readyGoogleChips.length > 0 && chips.length === 0 && attachments.length === 0
-        ? `Add ${readyGoogleChips[0]!.resource.title}`
-        : attachments.length > 0 && chips.length === 0
-          ? 'Use attached photo'
-          : chips.length === 1
-            ? 'Update selected section'
-            : 'Update selected sections');
+      defaultPromptFor({
+        chipCount: chips.length,
+        attachments,
+        googleTitles: readyGoogleChips.map((c) => c.resource.title),
+      });
     if (!live.busy) {
       setPendingSend({ text: displayText, baselineEntryCount: entries.length });
     }
@@ -325,15 +336,21 @@ export function MobileChatCard({
   const spendPct = totalBudget > 0 ? Math.round((spend.spentTodayUsd / totalBudget) * 100) : 0;
 
   const isWorking = live.busy || Boolean(pendingSend);
+  // A new-page request is shown by its card, which has the title and the address; a bubble above
+  // the card would say the same again.
+  const showsPageCard = Boolean(liveTurnPageRequest && onRetryPageRequest && onDeletePageRequest);
   const displayedUserText = pendingSend
     ? pendingSend.text
     : lastUser
       ? lastUser.checkRepair
         ? lastUser.text
         : lastUser.pageRequest
-        ? `New page: ${lastUser.pageRequest.title} (${lastUser.pageRequest.route})`
-        : parseUserMessageDisplay(lastUser.text).body
+          ? showsPageCard
+            ? null
+            : `New page: ${lastUser.pageRequest.title} (${lastUser.pageRequest.route})`
+          : parseUserMessageDisplay(lastUser.text).body
       : null;
+  const starters = chatStarters(currentRoute);
 
   const isEmpty = !displayedUserText && !lastAssistant && !liveTurnPageRequest && !isWorking && !live.runFailure;
   const keyboardOpen = vvMetrics.offsetBottom > 80;
@@ -417,9 +434,7 @@ export function MobileChatCard({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-950">
           <span className="flex items-center gap-1.5 truncate">
             <Mail className="h-3 w-3 shrink-0 text-amber-700" />
-            <span className="truncate">
-              {emailReview.count} email{emailReview.count === 1 ? '' : 's'} waiting to add
-            </span>
+            <span className="truncate">{newEmailsLabel(emailReview.count)}</span>
           </span>
           <button
             type="button"
@@ -446,17 +461,17 @@ export function MobileChatCard({
               </button>
               <button
                 type="button"
-                onClick={() => submitPrompt(undefined, `What's on this page (${currentRoute})?`)}
+                onClick={() => submitPrompt(undefined, starters.whatsOnThisPage)}
                 className="rounded-full border border-stone-200 bg-[#FAF9F7] px-2.5 py-1 text-[11px] font-medium text-stone-700"
               >
-                What&apos;s on this page?
+                {starters.whatsOnThisPage}
               </button>
               <button
                 type="button"
-                onClick={() => submitPrompt(undefined, 'Add a new upcoming event')}
+                onClick={() => submitPrompt(undefined, starters.addEvent)}
                 className="rounded-full border border-stone-200 bg-[#FAF9F7] px-2.5 py-1 text-[11px] font-medium text-stone-700"
               >
-                Add upcoming event
+                {starters.addEvent}
               </button>
             </div>
           ) : (
@@ -538,7 +553,7 @@ export function MobileChatCard({
             {live.runFailure && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-800">
                 <div>
-                  <strong>Error:</strong>{' '}
+                  <strong>{RUN_FAILED_LABEL}</strong>{' '}
                   {formatRunFailureMessage(live.runFailure.detail || live.runFailure.reason)}
                 </div>
                 {canEdit && !spend.capped && !live.busy && onContinueRun && live.runFailure.reason !== 'nothing_to_answer' && (
@@ -577,7 +592,7 @@ export function MobileChatCard({
         <div className="shrink-0 rounded-b-2xl border-t border-stone-100 bg-white px-2.5 py-2 space-y-1.5">
           {!spend.capped && spendPct >= 75 && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
-              {spendPct}% of today&apos;s AI editing budget used (${spend.spentTodayUsd.toFixed(2)} / ${totalBudget.toFixed(2)}).
+              {budgetUsedLine(spendPct, spend.spentTodayUsd, totalBudget)}
             </div>
           )}
 
@@ -662,10 +677,8 @@ export function MobileChatCard({
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-amber-950">Daily AI budget reached</p>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-amber-900">
-                  Ask an admin for extra allowance to keep sending requests.
-                </p>
+                <p className="text-xs font-semibold text-amber-950">{BUDGET_REACHED_TITLE}</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-amber-900">{BUDGET_REACHED_BODY}</p>
               </div>
             </div>
           ) : (
@@ -699,7 +712,7 @@ export function MobileChatCard({
                   />
                 )}
 
-                {showAddMenu && onAttachGoogleUrl && (
+                {showAddMenu && (
                   <div
                     role="menu"
                     aria-label="Add to message"
@@ -720,35 +733,37 @@ export function MobileChatCard({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">
-                          Photo or PDF
+                          {ADD_FILE_LABEL}
                         </span>
                         <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
-                          From your photos or files
+                          {ADD_FILE_HINT}
                         </span>
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setShowAddMenu(false);
-                        setShowAddGoogle(true);
-                      }}
-                      className="flex min-h-[54px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition hover:bg-stone-100 active:bg-stone-100"
-                    >
-                      <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
-                        <Link2 className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">
-                          Google link
+                    {onAttachGoogleUrl && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowAddMenu(false);
+                          setShowAddGoogle(true);
+                        }}
+                        className="flex min-h-[54px] w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition hover:bg-stone-100 active:bg-stone-100"
+                      >
+                        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] border border-stone-200 bg-[#FAF9F7] text-stone-700">
+                          <Link2 className="h-4 w-4" />
                         </span>
-                        <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
-                          Docs, Sheets, Slides, or Drive
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13.5px] font-semibold leading-tight text-stone-900">
+                            Google link
+                          </span>
+                          <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
+                            Docs, Sheets, Slides, or Drive
+                          </span>
                         </span>
-                      </span>
-                    </button>
+                      </button>
+                    )}
 
                     {onOpenEarlierEdit && (
                       <button
@@ -807,7 +822,7 @@ export function MobileChatCard({
                                     <FileText className="h-3.5 w-3.5" />
                                   </span>
                                 )}
-                                <span className="max-w-[128px] truncate">{a.filename}</span>
+                                <span className="max-w-[128px] truncate">{attachmentLabel(a.filename)}</span>
                                 <button
                                   type="button"
                                   aria-label={`Remove ${a.filename}`}
@@ -868,16 +883,6 @@ export function MobileChatCard({
                           >
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             <span>Uploading…</span>
-                          </button>
-                        ) : !onAttachGoogleUrl ? (
-                          <button
-                            type="button"
-                            onClick={onTriggerPhotoUpload}
-                            aria-label="Attach photo or PDF"
-                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[#E2DFDA] bg-white px-3 text-[13px] font-medium text-stone-700 transition active:bg-stone-100"
-                          >
-                            <ImagePlus className="h-3.5 w-3.5" />
-                            <span>Photo / PDF</span>
                           </button>
                         ) : (
                           <button
