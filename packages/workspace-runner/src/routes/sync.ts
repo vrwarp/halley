@@ -274,7 +274,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
             workspaceToken: ctx.workspaceToken,
             provider: conflictModel.provider,
             modelId: conflictModel.modelId,
-            thinkingLevel: ctx.THINKING_LEVEL,
+            thinkingLevel: ctx.CONFLICT_THINKING_LEVEL,
             purpose: 'conflict',
             completePrompt: conflictModel.completePrompt,
           });
@@ -386,7 +386,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
               workspaceToken: ctx.workspaceToken,
               provider: conflictModel.provider,
               modelId: conflictModel.modelId,
-              thinkingLevel: ctx.THINKING_LEVEL,
+              thinkingLevel: ctx.CONFLICT_THINKING_LEVEL,
               purpose: 'conflict',
               completePrompt: conflictModel.completePrompt,
             },
@@ -761,7 +761,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
               workspaceToken: ctx.workspaceToken,
               provider: conflictModel.provider,
               modelId: conflictModel.modelId,
-              thinkingLevel: ctx.THINKING_LEVEL,
+              thinkingLevel: ctx.CONFLICT_THINKING_LEVEL,
               purpose: 'conflict',
               completePrompt: conflictModel.completePrompt,
             });

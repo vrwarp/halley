@@ -1,4 +1,12 @@
-import { formatModelRef, type AdminModelsResponseDto, type CatalogModelDto } from '@halley/shared';
+import { formatModelRef, type AdminModelsResponseDto, type CatalogModelDto, type ThinkingLevel } from '@halley/shared';
+
+/** How much a model thinks before it answers: the choices of every thinking picker in Admin. */
+export const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = [
+  { value: 'off', label: 'Off' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
 
 /**
  * The AI models an admin can pick from, by provider (as `GET /api/admin/models` sends them). One

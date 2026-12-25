@@ -55,6 +55,8 @@ export interface HalleyConfig {
   thinkingLevel: ThinkingLevel;
   conflictModelId: string;
   escalationModelId: string;
+  /** Thinking for first-pass conflict resolution (`HALLEY_CONFLICT_THINKING`; unset: the chat level). */
+  conflictThinkingLevel: ThinkingLevel;
   escalationThinkingLevel: ThinkingLevel;
   escalationMaxUsd: number;
   dailyCostCapUsd: number;
@@ -227,6 +229,12 @@ export function loadConfig(): HalleyConfig {
       `Invalid HALLEY_THINKING_LEVEL=${JSON.stringify(rawThinking)}: expected off, low, medium, or high`,
     );
   }
+  const rawConflictThinking = (process.env.HALLEY_CONFLICT_THINKING || rawThinking).trim();
+  if (!isThinkingLevel(rawConflictThinking)) {
+    throw new ConfigError(
+      `Invalid HALLEY_CONFLICT_THINKING=${JSON.stringify(rawConflictThinking)}: expected off, low, medium, or high`,
+    );
+  }
   const rawEscalationThinking = (process.env.HALLEY_ESCALATION_THINKING || 'medium').trim();
   if (!isThinkingLevel(rawEscalationThinking)) {
     throw new ConfigError(
@@ -297,6 +305,7 @@ export function loadConfig(): HalleyConfig {
     thinkingLevel: rawThinking,
     conflictModelId,
     escalationModelId,
+    conflictThinkingLevel: rawConflictThinking,
     escalationThinkingLevel: rawEscalationThinking,
     escalationMaxUsd: envNumber('HALLEY_ESCALATION_MAX_USD', 2, { min: 0 }),
     dailyCostCapUsd: envNumber('HALLEY_DAILY_COST_CAP_USD', 10, { min: 0 }),

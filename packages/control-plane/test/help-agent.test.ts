@@ -10,6 +10,7 @@ import type { FetchFn } from '../src/clock.js';
 import { loadConfig } from '../src/config.js';
 import type { WorkspaceDriver } from '../src/drivers/workspace-driver.js';
 import { HELP_AGENT_READ_TOOLS, HELP_AGENT_SUPPORT_TOOLS, HELP_AGENT_TOOLS, isHelpAgentTool, parseModelAnswer, runHelpAgentTool } from '../src/help/agent.js';
+import { anthropicThinkingParams, HELP_THINKING_ROOM_TOKENS, usesThinkingBudget } from '../src/help/model.js';
 import { resetServiceOutcomes } from '../src/help/outcomes.js';
 import { createControlPlane } from '../src/index.js';
 
@@ -40,7 +41,10 @@ function mockDriver(extra: Partial<WorkspaceDriver> = {}): WorkspaceDriver {
 let codeCounter = 100;
 const newCode = () => makeReferenceCode({ atMs: Date.now(), deviceId: '7K', random: () => ((codeCounter++ * 37) % 576) / 576 });
 
-type Answer = { status?: number; blocks: Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }> };
+type Answer = {
+  status?: number;
+  blocks: Array<{ type: 'text'; text: string } | { type: 'thinking'; signature: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }>;
+};
 
 /** A Messages answer as a stream, as the real provider and the e2e fake send it. */
 function sse(a: Answer): Response {
@@ -51,6 +55,10 @@ function sse(a: Answer): Response {
     if (b.type === 'text') {
       emit('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
       emit('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } });
+    } else if (b.type === 'thinking') {
+      // As the API sends it by default: the thinking text left out, only the signature
+      emit('content_block_start', { type: 'content_block_start', index, content_block: { type: 'thinking', thinking: '', signature: '' } });
+      emit('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: b.signature } });
     } else {
       emit('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } });
       const json = JSON.stringify(b.input);
@@ -65,7 +73,7 @@ function sse(a: Answer): Response {
 
 interface Fakes {
   ai: Answer[];
-  aiCalls: Array<{ tools: Array<{ name: string }>; system: string }>;
+  aiCalls: Array<{ tools: Array<{ name: string }>; system: string; body: Record<string, unknown> }>;
   runnerCalls: string[];
   afterRestart: () => void;
 }
@@ -79,7 +87,7 @@ async function setup(driver: Partial<WorkspaceDriver> = {}, opts: { aiKey?: bool
     if (url.startsWith('http://ai.test/')) {
       if (url.endsWith('/v1/models')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
       const body = JSON.parse(String(init?.body)) as { tools: Array<{ name: string }>; system: string };
-      fakes.aiCalls.push({ tools: body.tools, system: body.system });
+      fakes.aiCalls.push({ tools: body.tools, system: body.system, body: body as unknown as Record<string, unknown> });
       const next = fakes.ai.shift();
       return next ? sse(next) : new Response('{}', { status: 529 });
     }
@@ -266,14 +274,56 @@ describe('Halley Help: the agent', () => {
   it('never prose: a text answer, an answer that does something it cannot, or developer words are refused', async () => {
     const t = await setup();
     const code = await t.file(t.ruth);
-    t.fakes.ai.push({ blocks: [{ type: 'text', text: 'Hello! How can I help you today?' }] });
+    // With thinking on the tool cannot be forced: prose is asked once for the card, then refused
+    t.fakes.ai.push({ blocks: [{ type: 'text', text: 'Hello! How can I help you today?' }] }, { blocks: [{ type: 'text', text: 'Of course. What do you need?' }] });
     expect(await ask(t, code)).toEqual({ ok: false, reason: 'not_a_card' });
+    expect(t.fakes.aiCalls).toHaveLength(2);
+    expect((t.fakes.aiCalls[1]!.body.messages as Array<{ role: string; content: unknown }>).at(-1)).toEqual({ role: 'user', content: 'Answer by calling the show_card tool.' });
+    t.fakes.ai.push({ blocks: [{ type: 'text', text: 'Hello!' }] }, { blocks: [{ type: 'tool_use', id: 't', name: 'show_card', input: card }] });
+    expect(await ask(t, code)).toMatchObject({ ok: true });
     for (const gone of [{ kind: 'goal', goalId: 'publish', words: 'publish' }, { kind: 'point', goalId: 'publish' }, { kind: 'watch' }, { kind: 'prepare_request', text: 'x' }, { kind: 'edit_file' }]) {
       t.fakes.ai.push({ blocks: [{ type: 'tool_use', id: 't', name: 'show_card', input: { ...card, answers: [{ label: 'Do it', do: gone }] } }] });
       expect(await ask(t, code)).toEqual({ ok: false, reason: 'not_a_card' });
     }
     t.fakes.ai.push({ blocks: [{ type: 'tool_use', id: 't', name: 'show_card', input: { ...card, line: 'The server answered with error 502!' } }] });
     expect(await ask(t, code)).toEqual({ ok: false, reason: 'not_a_card' });
+  });
+
+  it('thinks at the level an admin picked (medium unless changed), and sends thinking back unchanged', async () => {
+    const t = await setup();
+    const code = await t.file(t.ruth);
+    expect(t.cp.help.settings().thinkingLevel).toBe('medium');
+    t.fakes.ai.push(
+      { blocks: [{ type: 'thinking', signature: 'sig-1' }, { type: 'tool_use', id: 't1', name: 'check_lens', input: { lens: 'health' } }] },
+      { blocks: [{ type: 'thinking', signature: 'sig-2' }, { type: 'tool_use', id: 't2', name: 'show_card', input: card }] },
+    );
+    expect(await ask(t, code)).toMatchObject({ ok: true });
+    const [first, second] = t.fakes.aiCalls.map((c) => c.body);
+    // Thinking on: adaptive with the level as effort, room for it in the output cap, and no forced tool (that would skip thinking)
+    expect(first).toMatchObject({ thinking: { type: 'adaptive' }, output_config: { effort: 'medium' }, max_tokens: 700 + HELP_THINKING_ROOM_TOKENS.medium });
+    expect(first).not.toHaveProperty('tool_choice');
+    expect((second!.messages as Array<{ role: string; content: unknown[] }>)[1]).toEqual({
+      role: 'assistant',
+      content: [{ type: 'thinking', thinking: '', signature: 'sig-1' }, { type: 'tool_use', id: 't1', name: 'check_lens', input: { lens: 'health' } }],
+    });
+
+    // Off: as before the setting, the tool is forced and nothing asks for thinking
+    const put = await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null, thinkingLevel: 'off' });
+    expect(((await put.json()) as { thinkingLevel: string }).thinkingLevel).toBe('off');
+    t.fakes.aiCalls.length = 0;
+    t.fakes.ai.push({ blocks: [{ type: 'tool_use', id: 't', name: 'show_card', input: card }] });
+    expect(await ask(t, code)).toMatchObject({ ok: true });
+    expect(t.fakes.aiCalls[0]!.body).toMatchObject({ tool_choice: { type: 'any' }, max_tokens: 700 });
+    expect(t.fakes.aiCalls[0]!.body).not.toHaveProperty('thinking');
+    // A save that names no level keeps it
+    await t.call(t.admin, 'PUT', '/settings', { helpDailyCapUsd: 0.5, developerName: null });
+    expect(t.cp.help.settings().thinkingLevel).toBe('off');
+
+    // Older models take a budget in tokens; later ones refuse one
+    expect(anthropicThinkingParams('claude-haiku-4-5-20251001', 'low')).toEqual({ thinking: { type: 'enabled', budget_tokens: HELP_THINKING_ROOM_TOKENS.low } });
+    expect(anthropicThinkingParams('claude-haiku-5-5', 'high')).toEqual({ thinking: { type: 'adaptive' }, output_config: { effort: 'high' } });
+    expect(usesThinkingBudget('claude-sonnet-4-6')).toBe(false);
+    expect(usesThinkingBudget('claude-opus-4-20250514')).toBe(true);
   });
 
   it('falls back when the AI is away, the allowance is used, or nobody is signed in', async () => {

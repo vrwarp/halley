@@ -327,6 +327,7 @@ export function createProcessManager(ctx: SupervisorContext) {
         HALLEY_CONFLICT_MODEL: spawnedModelConfig.conflictModelId,
         HALLEY_ESCALATION_MODEL: spawnedModelConfig.escalationModelId,
         HALLEY_THINKING_LEVEL: spawnedModelConfig.thinkingLevel,
+        HALLEY_CONFLICT_THINKING: spawnedModelConfig.conflictThinkingLevel ?? spawnedModelConfig.thinkingLevel,
         HALLEY_PERSONA: params.persona,
         HALLEY_GIT_BOT_NAME: opts.gitBotName,
         HALLEY_GIT_BOT_EMAIL: opts.gitBotEmail,

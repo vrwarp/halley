@@ -24,6 +24,8 @@ export const RuntimeModelConfigSchema = z.object({
   modelId: z.string().trim().min(1),
   thinkingLevel: ThinkingLevelSchema,
   conflictModelId: z.string().trim().min(1),
+  /** Thinking for first-pass conflict resolution. Left out (an older peer): the chat level. */
+  conflictThinkingLevel: ThinkingLevelSchema.optional(),
   escalationModelId: z.string().trim().min(1),
   escalationThinkingLevel: ThinkingLevelSchema,
 });
@@ -35,6 +37,8 @@ export const UpdateRuntimeModelConfigRequestSchema = z.object({
   modelId: z.string().trim().min(1),
   thinkingLevel: ThinkingLevelSchema,
   conflictModelId: z.string().trim().min(1),
+  /** Left out: conflict resolution thinks at the chat level. */
+  conflictThinkingLevel: ThinkingLevelSchema.optional(),
   escalationModelId: z.string().trim().min(1),
   escalationThinkingLevel: ThinkingLevelSchema,
 });

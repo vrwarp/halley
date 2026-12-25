@@ -23,6 +23,7 @@ import {
 import { HELP_DOCS } from '@halley/shared/help-docs';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore, logger } from '../log.js';
+import type { ThinkingLevel } from '@halley/shared';
 import { HelpModelError, openHelpConversation, type HelpModelConversation, type HelpModelTurn } from './model.js';
 import { noteServiceOutcome } from './outcomes.js';
 import type { HelpService } from './service.js';
@@ -162,6 +163,8 @@ function systemPrompt(developer: string): string {
 
 const MAX_ROUNDS = 4;
 const MAX_TOKENS = 700;
+/** How long one agent turn may take, all rounds together. Thinking takes time, so a higher level waits longer. */
+export const HELP_AGENT_TIMEOUT_MS: Record<ThinkingLevel, number> = { off: 10_000, low: 15_000, medium: 20_000, high: 30_000 };
 
 /**
  * One agent turn: the next card for the person, or why the sheet should show its plain form.
@@ -173,18 +176,20 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
   const ref = help.helpModel();
   if (!ref) return { ok: false, reason: 'no_ai' };
   if (!help.canSpendHelpAllowance(0)) return { ok: false, reason: 'allowance_used' };
-  const deadline = ctx.clock.now() + (d.timeoutMs ?? 10_000);
+  const thinkingLevel = help.thinkingLevel();
+  const deadline = ctx.clock.now() + (d.timeoutMs ?? HELP_AGENT_TIMEOUT_MS[thinkingLevel]);
   const system = systemPrompt(help.developerName());
   const q: ToolQuery = { user, sessionId: req.context.sessionId, code: req.code };
   const user0 = `The person's situation, from Halley's own evidence, and the conversation so far (JSON):\n${JSON.stringify(req.context)}\n\nShow the next card.`;
   let convo: HelpModelConversation;
   try {
-    convo = await openHelpConversation(ctx, ref, { system, user: user0, tools: HELP_AGENT_TOOLS, maxTokens: MAX_TOKENS, requireTool: true });
+    convo = await openHelpConversation(ctx, ref, { system, user: user0, tools: HELP_AGENT_TOOLS, maxTokens: MAX_TOKENS, requireTool: true, thinkingLevel });
   } catch (err) {
     ignore(err, 'help agent: the model could not be prepared', { caseCode: req.code });
     return { ok: false, reason: 'ai_failed' };
   }
   const used: string[] = [];
+  let reminded = false;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (!help.canSpendHelpAllowance(convo.estimateUsd(convo.size(), MAX_TOKENS))) return { ok: false, reason: 'allowance_used' };
     const left = deadline - ctx.clock.now();
@@ -202,7 +207,13 @@ export async function runHelpAgent(d: HelpAgentDeps, req: HelpAgentRequest, user
     noteServiceOutcome('ai', 200, ctx.clock.now());
     help.recordHelpSpend(answer.costUsd);
     const calls = answer.calls;
-    if (calls.length === 0) return { ok: false, reason: 'not_a_card' };
+    if (calls.length === 0) {
+      // With thinking on, the tool cannot be forced, so a model may answer in prose: ask once for the card
+      if (reminded || thinkingLevel === 'off') return { ok: false, reason: 'not_a_card' };
+      reminded = true;
+      convo.addUserNote('Answer by calling the show_card tool.');
+      continue;
+    }
     // The boundary: any tool not on the list ends the turn; nothing it asked for runs
     const refused = calls.find((c) => !isHelpAgentTool(c.name));
     if (refused) {

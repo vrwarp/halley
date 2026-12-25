@@ -209,7 +209,8 @@ describe('Preview toolbar layout', () => {
 
       await page.setViewportSize({ width: 768, height: 800 });
       await inBar.waitFor();
-      expect(await inBar.innerText()).toContain('Get latest');
+      // The update just started may still be running (the button then says "Updating…"): wait for it to end
+      await inBar.filter({ hasText: 'Get latest' }).waitFor();
       await more.click();
       await page.getByRole('menuitem', { name: /Help/ }).waitFor();
       expect(await inMenu.isVisible()).toBe(false);

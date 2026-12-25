@@ -8,14 +8,7 @@ import {
 import { AlertTriangle, Check, Cpu, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { catalogModelRefs, ModelOptionGroups } from './ModelOptions.js';
-
-const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = [
-  { value: 'off', label: 'Off' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-];
+import { catalogModelRefs, ModelOptionGroups, THINKING_OPTIONS } from './ModelOptions.js';
 
 export function AdminModelsPanel() {
   const [data, setData] = useState<AdminModelsResponseDto | null>(null);
@@ -30,6 +23,7 @@ export function AdminModelsPanel() {
   const [chatRef, setChatRef] = useState('');
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const [conflictRef, setConflictRef] = useState('');
+  const [conflictThinking, setConflictThinking] = useState<ThinkingLevel>('medium');
   const [escalationRef, setEscalationRef] = useState('');
   const [escalationThinking, setEscalationThinking] = useState<ThinkingLevel>('medium');
 
@@ -41,6 +35,7 @@ export function AdminModelsPanel() {
     setConflictRef(formatModelRef(parseModelRef(cfg.conflictModelId, cfg.modelProvider)));
     setEscalationRef(formatModelRef(parseModelRef(cfg.escalationModelId, cfg.modelProvider)));
     setEscalationThinking(cfg.escalationThinkingLevel);
+    setConflictThinking(cfg.conflictThinkingLevel ?? cfg.thinkingLevel);
   };
 
   const load = async (refresh = false) => {
@@ -74,6 +69,7 @@ export function AdminModelsPanel() {
         modelProvider: parsedChat.provider,
         modelId: parsedChat.modelId,
         conflictModelId: conflictRef,
+        conflictThinkingLevel: conflictThinking,
         escalationModelId: escalationRef,
         thinkingLevel,
         escalationThinkingLevel: escalationThinking,
@@ -123,6 +119,21 @@ export function AdminModelsPanel() {
       </select>
     );
   };
+
+  const renderThinkingSelect = (id: string, value: ThinkingLevel, onChange: (next: ThinkingLevel) => void) => (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value as ThinkingLevel)}
+      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
+    >
+      {THINKING_OPTIONS.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  );
 
   const renderProviderBadge = (provider: LlmProvider, label: string) => {
     const configured = data?.providers[provider].configured ?? false;
@@ -197,26 +208,23 @@ export function AdminModelsPanel() {
               <label htmlFor="admin-chat-thinking" className="block text-xs font-medium text-stone-700 mb-1">
                 Chat Thinking
               </label>
-              <select
-                id="admin-chat-thinking"
-                value={thinkingLevel}
-                onChange={(e) => setThinkingLevel(e.target.value as ThinkingLevel)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                {THINKING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              {renderThinkingSelect('admin-chat-thinking', thinkingLevel, setThinkingLevel)}
             </div>
           </div>
 
-          <div>
-            <label htmlFor="admin-conflict-model" className="block text-xs font-medium text-stone-700 mb-1">
-              Conflict Resolution Model
-            </label>
-            {renderModelSelect('admin-conflict-model', conflictRef, setConflictRef)}
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <label htmlFor="admin-conflict-model" className="block text-xs font-medium text-stone-700 mb-1">
+                Conflict Resolution Model
+              </label>
+              {renderModelSelect('admin-conflict-model', conflictRef, setConflictRef)}
+            </div>
+            <div>
+              <label htmlFor="admin-conflict-thinking" className="block text-xs font-medium text-stone-700 mb-1">
+                Conflict Thinking
+              </label>
+              {renderThinkingSelect('admin-conflict-thinking', conflictThinking, setConflictThinking)}
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
@@ -230,18 +238,7 @@ export function AdminModelsPanel() {
               <label htmlFor="admin-escalation-thinking" className="block text-xs font-medium text-stone-700 mb-1">
                 Escalation Thinking
               </label>
-              <select
-                id="admin-escalation-thinking"
-                value={escalationThinking}
-                onChange={(e) => setEscalationThinking(e.target.value as ThinkingLevel)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 outline-none focus:border-amber-600"
-              >
-                {THINKING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              {renderThinkingSelect('admin-escalation-thinking', escalationThinking, setEscalationThinking)}
             </div>
           </div>
 

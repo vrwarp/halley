@@ -4,11 +4,11 @@
  * evidence and the replay. Editors and admins also have the Help board; admins set Help's own AI
  * model and allowance and how the developer is named.
  */
-import { HELP_MOMENT_LABELS, repairLine, type HelpAnswer, type HelpCase, type HelpCaseDetail, type HelpSettings } from '@halley/shared';
+import { DEFAULT_HELP_THINKING_LEVEL, HELP_MOMENT_LABELS, repairLine, type HelpAnswer, type HelpCase, type HelpCaseDetail, type HelpSettings, type ThinkingLevel } from '@halley/shared';
 import { ArrowLeft } from 'lucide-react';
 import { Children, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../api.js';
-import { catalogModelRefs, ModelOptionGroups, type ModelCatalog } from '../../components/ModelOptions.js';
+import { catalogModelRefs, ModelOptionGroups, THINKING_OPTIONS, type ModelCatalog } from '../../components/ModelOptions.js';
 import { helpApi, plainHelpError } from '../api.js';
 import { useHelp } from '../HelpProvider.js';
 import { DeveloperPanel } from './FeedbackPanels.js';
@@ -253,6 +253,8 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
   const [repo, setRepo] = useState('');
   // Help's own AI model as `provider/modelId`; empty follows the install
   const [model, setModel] = useState('');
+  // How much that model thinks before it answers
+  const [thinking, setThinking] = useState<ThinkingLevel>(DEFAULT_HELP_THINKING_LEVEL);
   // The models to pick from: the same list as the editing models on the AI & budget tab
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [catalogFailed, setCatalogFailed] = useState(false);
@@ -267,6 +269,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
         setName(s.developerName ?? '');
         setRepo(s.repo ?? '');
         setModel(s.model ?? '');
+        setThinking(s.thinkingLevel);
         setDiskCap(String(s.helpCapMb));
       })
       .catch((err) => setNotice(plainHelpError(err)));
@@ -286,11 +289,13 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
         developerName: name.trim() || null,
         repo: repo.trim() || null,
         model: model || null,
+        thinkingLevel: thinking,
         // Decision 64: the one disk cap, saved with the other settings
         ...(Number(diskCap) >= 100 ? { helpCapMb: Math.round(Number(diskCap)) } : {}),
       });
       setSettings(s);
       setModel(s.model ?? '');
+      setThinking(s.thinkingLevel);
       setNotice('Saved.');
     } catch (err) {
       setNotice(plainHelpError(err));
@@ -335,6 +340,17 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
               {catalog && <ModelOptionGroups catalog={catalog} />}
             </select>
             {catalogFailed && <span className="mt-1 block font-normal text-stone-500">The list of AI models didn't load. Reload the page to choose a different one.</span>}
+          </label>
+          <label className="text-xs font-medium text-stone-700" data-testid="admin-help-thinking">
+            Help Thinking
+            <select id="admin-help-thinking" value={thinking} onChange={(e) => setThinking(e.target.value as ThinkingLevel)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm">
+              {THINKING_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block font-normal text-stone-500">More thinking uses more of Help's allowance, and answers take longer.</span>
           </label>
           <label className="text-xs font-medium text-stone-700" data-testid="admin-help-disk-cap">
             Help's disk cap (MB; the oldest goes first)

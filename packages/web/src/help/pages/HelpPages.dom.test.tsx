@@ -117,18 +117,24 @@ describe("Halley Help's settings in one place", () => {
     const select = await picker();
     await waitFor(() => expect(select.options).toHaveLength(3));
     fireEvent.change(select, { target: { value: 'opencode-go/glm-5' } });
+    // Help's thinking level sits beside its model and goes in the same call
+    const thinking = screen.getByLabelText(/Help Thinking/) as HTMLSelectElement;
+    expect([...thinking.options].map((o) => o.textContent)).toEqual(['Off', 'Low', 'Medium', 'High']);
+    expect(thinking.value).toBe('medium');
+    fireEvent.change(thinking, { target: { value: 'high' } });
     fireEvent.change(field(/daily AI allowance/), { target: { value: '0.75' } });
     fireEvent.change(field(/Name the developer as/), { target: { value: ' Benson ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
-    expect(puts).toEqual([{ helpDailyCapUsd: 0.75, developerName: 'Benson', repo: null, model: 'opencode-go/glm-5', helpCapMb: 2048 }]);
+    expect(puts).toEqual([{ helpDailyCapUsd: 0.75, developerName: 'Benson', repo: null, model: 'opencode-go/glm-5', thinkingLevel: 'high', helpCapMb: 2048 }]);
     expect(select.value).toBe('opencode-go/glm-5');
+    expect(thinking.value).toBe('high');
 
     // Back to following the install: the model is cleared, in the same one call
     fireEvent.change(select, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
     await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts[1]).toMatchObject({ helpDailyCapUsd: 0.75, developerName: 'Benson', model: null });
+    expect(puts[1]).toMatchObject({ helpDailyCapUsd: 0.75, developerName: 'Benson', model: null, thinkingLevel: 'high' });
   });
 
   it('keeps a saved model the list does not have, and says so when the list did not load', async () => {

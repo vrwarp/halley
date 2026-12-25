@@ -8,6 +8,9 @@
  * the assistant runs on Anthropic, the assistant's own model otherwise. Every call is paid from
  * **Help's own daily allowance** by the caller, never the editing allowance.
  *
+ * How much the model thinks before it answers is the Help setting `thinking_level` (Admin → Models).
+ * Thinking is paid for like the answer, so a higher level costs more of Help's allowance.
+ *
  * - Anthropic: the Messages API, called directly (streamed).
  * - OpenCode Go: through the same library the main assistant and the optimizer use, so every
  *   protocol OpenCode Go serves (Anthropic messages, OpenAI chat completions and responses, Google)
@@ -16,7 +19,7 @@
 import { createModels } from '@earendil-works/pi-ai/models';
 import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go';
 import type { AssistantMessage, Message, Tool } from '@earendil-works/pi-ai';
-import { formatModelRef, parseModelRef, type ModelRef } from '@halley/shared';
+import { formatModelRef, parseModelRef, type ModelRef, type ThinkingLevel } from '@halley/shared';
 import type { ControlPlaneContext } from '../control-plane-context.js';
 import { ignore } from '../log.js';
 import { computeCostUsd, getModelRate } from '../proxy/llm-proxy.js';
@@ -58,8 +61,45 @@ export interface HelpModelConversation {
   estimateUsd(inputChars: number, maxTokens: number): number;
   turn(signal: AbortSignal): Promise<HelpModelTurn>;
   addToolResults(results: Array<{ id: string; name: string; content: string }>): void;
+  /** A plain note to the model as the next user message (used when it answered without a tool). */
+  addUserNote(text: string): void;
   /** Characters sent so far (for the estimate). */
   size(): number;
+}
+
+export interface HelpConversationOptions {
+  system: string;
+  user: string;
+  tools: readonly HelpModelTool[];
+  /** Room for the answer itself; room for thinking is added on top. */
+  maxTokens: number;
+  requireTool: boolean;
+  thinkingLevel: ThinkingLevel;
+}
+
+/**
+ * Output tokens set aside for thinking at each level, on top of the answer: thinking counts toward
+ * the request's output cap, so without this room a thinking model can run out before it answers.
+ * On models that take a thinking budget, this is also the budget.
+ */
+export const HELP_THINKING_ROOM_TOKENS: Record<ThinkingLevel, number> = { off: 0, low: 1500, medium: 4000, high: 8000 };
+
+/**
+ * Anthropic models that take a thinking budget in tokens (Claude 3.x, 4, 4.1 and 4.5). Later ones
+ * decide how much to think themselves, steered by an effort level, and refuse a budget.
+ */
+export function usesThinkingBudget(modelId: string): boolean {
+  return /^claude-3/.test(modelId) || /^claude-(opus|sonnet|haiku)-4(-[015])?(-\d{8})?$/.test(modelId);
+}
+
+/**
+ * What a Messages request carries for a thinking level. With thinking on, the tool is not forced:
+ * a forced tool call skips thinking (or is refused with it), so the system prompt asks for the tool.
+ */
+export function anthropicThinkingParams(modelId: string, level: ThinkingLevel): Record<string, unknown> {
+  if (level === 'off') return {};
+  if (usesThinkingBudget(modelId)) return { thinking: { type: 'enabled', budget_tokens: HELP_THINKING_ROOM_TOKENS[level] } };
+  return { thinking: { type: 'adaptive' }, output_config: { effort: level } };
 }
 
 /**
@@ -99,7 +139,7 @@ export function helpModelLabel(ref: ModelRef | null): string {
 export async function openHelpConversation(
   ctx: ControlPlaneContext,
   ref: ModelRef,
-  opts: { system: string; user: string; tools: readonly HelpModelTool[]; maxTokens: number; requireTool: boolean },
+  opts: HelpConversationOptions,
 ): Promise<HelpModelConversation> {
   let convo: HelpModelConversation;
   if (ref.provider === 'anthropic') {
@@ -112,7 +152,12 @@ export async function openHelpConversation(
   return convo;
 }
 
-type ContentBlock = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> };
+/** Thinking blocks are kept exactly as they came: the next request must send them back unchanged. */
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string };
 type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
 
 /** Reads a Messages answer, streamed (SSE) or plain JSON. */
@@ -121,7 +166,7 @@ export function parseModelAnswer(body: string, contentType: string): { content: 
     const j = JSON.parse(body) as { content?: ContentBlock[]; usage?: Usage };
     return { content: j.content ?? [], usage: j.usage ?? {} };
   }
-  const blocks: Array<{ type: string; id?: string; name?: string; text: string; json: string }> = [];
+  const blocks: Array<{ type: string; id?: string; name?: string; text: string; json: string; thinking: string; signature: string; data: string }> = [];
   const usage: Usage = {};
   for (const chunk of body.split(/\n\n/)) {
     const dataLine = chunk.split('\n').find((l) => l.startsWith('data:'));
@@ -136,16 +181,21 @@ export function parseModelAnswer(body: string, contentType: string): { content: 
     const type = ev.type;
     if (type === 'message_start') Object.assign(usage, ((ev.message as { usage?: Usage })?.usage ?? {}) as Usage);
     else if (type === 'content_block_start') {
-      const cb = ev.content_block as { type: string; id?: string; name?: string; text?: string };
-      blocks[ev.index as number] = { type: cb.type, id: cb.id, name: cb.name, text: cb.text ?? '', json: '' };
+      const cb = ev.content_block as { type: string; id?: string; name?: string; text?: string; thinking?: string; signature?: string; data?: string };
+      blocks[ev.index as number] = { type: cb.type, id: cb.id, name: cb.name, text: cb.text ?? '', json: '', thinking: cb.thinking ?? '', signature: cb.signature ?? '', data: cb.data ?? '' };
     } else if (type === 'content_block_delta') {
       const b = blocks[ev.index as number];
-      const delta = ev.delta as { type: string; text?: string; partial_json?: string };
+      const delta = ev.delta as { type: string; text?: string; partial_json?: string; thinking?: string; signature?: string };
       if (b && delta.type === 'text_delta') b.text += delta.text ?? '';
       if (b && delta.type === 'input_json_delta') b.json += delta.partial_json ?? '';
+      if (b && delta.type === 'thinking_delta') b.thinking += delta.thinking ?? '';
+      if (b && delta.type === 'signature_delta') b.signature += delta.signature ?? '';
     } else if (type === 'message_delta') Object.assign(usage, (ev.usage ?? {}) as Usage);
   }
-  const content: ContentBlock[] = blocks.filter(Boolean).map((b) => {
+  const content: ContentBlock[] = blocks.filter(Boolean).flatMap((b): ContentBlock[] => {
+    // A thinking block is kept even when its text is empty (the default): its signature is what counts
+    if (b.type === 'thinking') return [{ type: 'thinking', thinking: b.thinking, signature: b.signature }];
+    if (b.type === 'redacted_thinking') return [{ type: 'redacted_thinking', data: b.data }];
     if (b.type === 'tool_use') {
       let input: Record<string, unknown> = {};
       try {
@@ -153,9 +203,10 @@ export function parseModelAnswer(body: string, contentType: string): { content: 
       } catch (err) {
         ignore(err, 'help model: a tool call was not readable', {}, 'debug');
       }
-      return { type: 'tool_use', id: b.id ?? '', name: b.name ?? '', input };
+      return [{ type: 'tool_use', id: b.id ?? '', name: b.name ?? '', input }];
     }
-    return { type: 'text', text: b.text };
+    // Empty text (and any kind of block Help does not read) is left out: the API refuses it sent back
+    return b.type === 'text' && b.text ? [{ type: 'text', text: b.text }] : [];
   });
   return { content, usage };
 }
@@ -168,9 +219,13 @@ class AnthropicConversation implements HelpModelConversation {
   constructor(
     private readonly ctx: ControlPlaneContext,
     readonly ref: ModelRef,
-    private readonly opts: { system: string; user: string; tools: readonly HelpModelTool[]; maxTokens: number; requireTool: boolean },
+    private readonly opts: HelpConversationOptions,
   ) {
     this.messages = [{ role: 'user', content: opts.user }];
+  }
+
+  addUserNote(text: string): void {
+    this.messages.push({ role: 'user', content: text });
   }
 
   size(): number {
@@ -179,11 +234,12 @@ class AnthropicConversation implements HelpModelConversation {
 
   estimateUsd(inputChars: number, maxTokens: number): number {
     const rate = getModelRate(this.ref.modelId);
-    return ((inputChars / EST_CHARS_PER_TOKEN) * rate.input + maxTokens * rate.output) / 1_000_000;
+    return ((inputChars / EST_CHARS_PER_TOKEN) * rate.input + (maxTokens + HELP_THINKING_ROOM_TOKENS[this.opts.thinkingLevel]) * rate.output) / 1_000_000;
   }
 
   async turn(signal: AbortSignal): Promise<HelpModelTurn> {
     const { ctx, opts } = this;
+    const thinking = opts.thinkingLevel !== 'off';
     let res: Response;
     try {
       res = await (ctx.deps.fetch ?? fetch)(`${ctx.config.anthropicBaseUrl}/v1/messages`, {
@@ -191,11 +247,12 @@ class AnthropicConversation implements HelpModelConversation {
         headers: { 'Content-Type': 'application/json', 'x-api-key': ctx.config.anthropicApiKey, 'anthropic-version': '2023-06-01', 'x-halley-purpose': 'help' },
         body: JSON.stringify({
           model: this.ref.modelId,
-          max_tokens: opts.maxTokens,
+          max_tokens: opts.maxTokens + HELP_THINKING_ROOM_TOKENS[opts.thinkingLevel],
           stream: true,
           system: opts.system,
           messages: this.messages,
-          ...(opts.tools.length > 0 ? { tools: opts.tools, ...(opts.requireTool ? { tool_choice: { type: 'any' } } : {}) } : {}),
+          ...anthropicThinkingParams(this.ref.modelId, opts.thinkingLevel),
+          ...(opts.tools.length > 0 ? { tools: opts.tools, ...(opts.requireTool && !thinking ? { tool_choice: { type: 'any' } } : {}) } : {}),
         }),
         signal,
       });
@@ -205,7 +262,7 @@ class AnthropicConversation implements HelpModelConversation {
     }
     if (!res.ok) throw new HelpModelError(res.status, 'failed', `the AI answered ${res.status}`);
     const answer = parseModelAnswer(await res.text(), res.headers.get('content-type') ?? '');
-    this.messages.push({ role: 'assistant', content: answer.content });
+    if (answer.content.length > 0) this.messages.push({ role: 'assistant', content: answer.content });
     return {
       calls: answer.content.filter((b): b is Extract<ContentBlock, { type: 'tool_use' }> => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input })),
       text: answer.content.filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text').map((b) => b.text).join(''),
@@ -224,9 +281,13 @@ class GoConversation implements HelpModelConversation {
   constructor(
     private readonly ctx: ControlPlaneContext,
     readonly ref: ModelRef,
-    private readonly opts: { system: string; user: string; tools: readonly HelpModelTool[]; maxTokens: number; requireTool: boolean },
+    private readonly opts: HelpConversationOptions,
   ) {
     this.messages = [{ role: 'user', content: opts.user, timestamp: ctx.clock.now() }];
+  }
+
+  addUserNote(text: string): void {
+    this.messages.push({ role: 'user', content: text, timestamp: this.ctx.clock.now() });
   }
 
   size(): number {
@@ -239,7 +300,7 @@ class GoConversation implements HelpModelConversation {
 
   estimateUsd(inputChars: number, maxTokens: number): number {
     const rate = this.rate();
-    return ((inputChars / EST_CHARS_PER_TOKEN) * rate.input + maxTokens * rate.output) / 1_000_000;
+    return ((inputChars / EST_CHARS_PER_TOKEN) * rate.input + (maxTokens + HELP_THINKING_ROOM_TOKENS[this.opts.thinkingLevel]) * rate.output) / 1_000_000;
   }
 
   async turn(signal: AbortSignal): Promise<HelpModelTurn> {
@@ -270,7 +331,15 @@ class GoConversation implements HelpModelConversation {
       msg = await models.completeSimple(
         piModel,
         { systemPrompt: this.opts.system, messages: this.messages, ...(tools.length > 0 ? { tools } : {}) },
-        { maxTokens: this.opts.maxTokens, sessionId: 'halley-help', signal, maxRetries: 0, ...(ctx.deps.fetch ? { fetch: ctx.deps.fetch } : {}) },
+        {
+          maxTokens: this.opts.maxTokens + HELP_THINKING_ROOM_TOKENS[this.opts.thinkingLevel],
+          sessionId: 'halley-help',
+          signal,
+          maxRetries: 0,
+          // Never pass reasoning: 'off' (pi-ai treats it as a level to think at)
+          ...(this.opts.thinkingLevel === 'off' ? {} : { reasoning: this.opts.thinkingLevel }),
+          ...(ctx.deps.fetch ? { fetch: ctx.deps.fetch } : {}),
+        },
       );
     } catch (err) {
       const timeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');

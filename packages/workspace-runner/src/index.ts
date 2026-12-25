@@ -103,6 +103,7 @@ export interface RunnerConfig {
   conflictModelId?: string;
   escalationModelId?: string;
   thinkingLevel: ThinkingLevel;
+  conflictThinkingLevel?: ThinkingLevel;
   gitBotName: string;
   gitBotEmail: string;
   speculativeIdleMs: number;
@@ -154,6 +155,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
     conflictModelId: env.HALLEY_CONFLICT_MODEL || modelId,
     escalationModelId: env.HALLEY_ESCALATION_MODEL || 'claude-opus-5-5',
     thinkingLevel: (env.HALLEY_THINKING_LEVEL || 'high') as ThinkingLevel,
+    conflictThinkingLevel: (env.HALLEY_CONFLICT_THINKING || env.HALLEY_THINKING_LEVEL || 'high') as ThinkingLevel,
     gitBotName: env.HALLEY_GIT_BOT_NAME || 'Halley Bot',
     gitBotEmail: env.HALLEY_GIT_BOT_EMAIL || 'halley-bot@users.noreply.github.com',
     speculativeIdleMs: Number(env.HALLEY_SPECULATIVE_IDLE_MS || 15_000),
@@ -287,6 +289,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   let conflictModel = config.conflictModelId || config.modelId;
   let escalationModel = config.escalationModelId || 'claude-opus-5-5';
   let thinkingLevel = config.thinkingLevel;
+  let conflictThinkingLevel = config.conflictThinkingLevel ?? config.thinkingLevel;
   let modelConfigVersion = 1;
   let persona: 'non-technical' | 'developer' =
     explicitEnvPersona === 'developer' ? 'developer' : 'non-technical';
@@ -1398,6 +1401,12 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     },
     set THINKING_LEVEL(v) {
       thinkingLevel = v;
+    },
+    get CONFLICT_THINKING_LEVEL() {
+      return conflictThinkingLevel;
+    },
+    set CONFLICT_THINKING_LEVEL(v) {
+      conflictThinkingLevel = v;
     },
     get modelConfigVersion() {
       return modelConfigVersion;

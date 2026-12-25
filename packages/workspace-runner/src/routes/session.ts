@@ -74,6 +74,7 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     ctx.CONFLICT_MODEL = cfg.conflictModelId;
     ctx.ESCALATION_MODEL = cfg.escalationModelId;
     ctx.THINKING_LEVEL = cfg.thinkingLevel;
+    ctx.CONFLICT_THINKING_LEVEL = cfg.conflictThinkingLevel ?? cfg.thinkingLevel;
     await ctx.piRuntime?.updateDefaultModel?.(cfg);
   }
 
