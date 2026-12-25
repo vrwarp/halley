@@ -2674,6 +2674,7 @@ export function EditorPage({
                 syncReview.records.length > 0) && (
                 <ConflictCards
                   sessionId={session.id}
+                  persona={persona}
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);
@@ -3737,6 +3738,7 @@ export function EditorPage({
                 syncReview.records.length > 0) && (
                 <ConflictCards
                   sessionId={session.id}
+                  persona={persona}
                   review={syncReview}
                   onUpdated={(next) => {
                     setSyncReview(next);

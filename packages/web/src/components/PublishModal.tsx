@@ -905,7 +905,7 @@ export function PublishModal({
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/60 pt-2.5">
                 <details className="text-xs text-stone-600">
                   <summary className="cursor-pointer font-medium text-stone-500 hover:text-stone-800">
-                    Error details
+                    Update details
                   </summary>
                   <div className="mt-2 space-y-1.5 rounded-lg bg-amber-50/80 px-3 py-2 text-[11px] text-stone-600">
                     {errorMsg && <p>{errorMsg}</p>}

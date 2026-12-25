@@ -335,7 +335,7 @@ describe('PublishModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('calls the branch and GitHub link "GitHub details", and a stuck update\'s error "Error details"', async () => {
+  it('calls the branch and GitHub link "GitHub details", and a stuck update\'s error "Update details"', async () => {
     const withPr = { ...session, prUrl: 'https://github.com/org/site/pull/7' } as unknown as EditorSessionDto;
     const first = renderModal(vi.fn(), null, { session: withPr });
     await act(async () => {});
@@ -347,7 +347,7 @@ describe('PublishModal', () => {
 
     renderModal(vi.fn(), { state: 'failed_deploy', error: 'Pages build timed out' }, { session: withPr });
     await act(async () => {});
-    expect(screen.getByText('Error details')).toBeTruthy();
+    expect(screen.getByText('Update details')).toBeTruthy();
     expect(screen.queryByText('Technical details')).toBeNull();
   });
 
