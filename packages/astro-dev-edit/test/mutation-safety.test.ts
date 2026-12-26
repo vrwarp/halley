@@ -109,7 +109,7 @@ describe('mutations never write a file that would not re-parse to the expected s
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.code).toBe(422);
-        expect(res.error).toMatch(/set:html|is:raw/);
+        expect(res.error).toMatch(/Content is inserted automatically/);
       }
       const dup = await mutate(tmp, loc, { kind: 'duplicate' });
       expect(dup.ok).toBe(false);
@@ -135,7 +135,7 @@ describe('mutations never write a file that would not re-parse to the expected s
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.code).toBe(422);
-      expect(res.error).toMatch(/Inline editing is disabled/);
+      expect(res.error).toMatch(/Direct editing is disabled/);
     }
     expect(await fs.readFile(abs, 'utf8')).toBe(source);
   });
@@ -195,7 +195,7 @@ describe('mutation staleness', () => {
     expect(ambiguous.ok).toBe(false);
     if (!ambiguous.ok) {
       expect(ambiguous.code).toBe(409);
-      expect(ambiguous.error).toMatch(/no longer unique/);
+      expect(ambiguous.error).toMatch(/could not be matched safely/);
     }
     expect((await fs.readFile(abs, 'utf8')).match(/Other/g)).toHaveLength(2);
   });

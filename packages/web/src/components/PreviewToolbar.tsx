@@ -126,7 +126,7 @@ export function PreviewToolbar({
       onRequireEdit(
         which === 'visibility'
           ? 'Start an edit to change page visibility.'
-          : 'Start an edit to rename this page URL.',
+          : "Start an edit to change this page's URL.",
       );
       return;
     }
@@ -209,7 +209,7 @@ export function PreviewToolbar({
               type="button"
               onClick={toggleSwitcher}
               data-help-id="page.switcher"
-              title={isHome ? 'Home Page (/) — click to switch pages' : `${currentRoute} — click to switch pages`}
+              title={isHome ? 'Home page (/) — click to switch pages' : `${currentRoute} — click to switch pages`}
               aria-label="Switch page"
               aria-expanded={showPageSwitcher}
               className={`inline-flex min-w-0 flex-1 items-center px-2.5 text-left transition max-w-[215px] xl:max-w-[265px] ${
@@ -217,7 +217,7 @@ export function PreviewToolbar({
               }`}
             >
               {isHome ? (
-                <span className="truncate text-xs font-medium text-stone-800">Home Page</span>
+                <span className="truncate text-xs font-medium text-stone-800">Home page</span>
               ) : (
                 <span className="truncate font-mono text-[11.5px] text-stone-800">{currentRoute}</span>
               )}
@@ -227,8 +227,8 @@ export function PreviewToolbar({
               <button
                 type="button"
                 onClick={() => toggleToolPopover('rename')}
-                title="Rename URL"
-                aria-label="Rename URL"
+                title="Change page URL"
+                aria-label="Change page URL"
                 aria-expanded={activeToolPopover === 'rename'}
                 className={`inline-flex w-7 shrink-0 items-center justify-center border-l border-[#EFECE7] transition ${
                   activeToolPopover === 'rename'
@@ -262,7 +262,7 @@ export function PreviewToolbar({
                 <div className="border-b border-[#E7E5E4] bg-[#FAF9F7] px-3 py-2.5">
                   <div className="mb-0.5 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-stone-400">
-                      Current Page
+                      Current page
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
                       <span
@@ -297,7 +297,7 @@ export function PreviewToolbar({
                       className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] border border-[#E2DFDA] bg-white px-2 text-[11px] font-medium text-stone-800 shadow-[0_1px_1px_rgba(0,0,0,0.02)] transition hover:border-stone-300 hover:bg-stone-50"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      <span>Rename URL</span>
+                      <span>Change URL</span>
                     </button>
                   </div>
                 </div>
@@ -330,7 +330,7 @@ export function PreviewToolbar({
                         }`}
                       >
                         <span className={isRouteHome ? 'truncate font-medium' : 'truncate font-mono'}>
-                          {isRouteHome ? 'Home Page' : r.route}
+                          {isRouteHome ? 'Home page' : r.route}
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
                           {isRouteHome && (
@@ -428,7 +428,7 @@ export function PreviewToolbar({
               type="button"
               onClick={() => {
                 if (isBrowseOnly && onRequireEdit) {
-                  onRequireEdit('Start an edit to edit text directly on the page.', 'edit-mode');
+                  onRequireEdit('Start a draft to edit text directly on the page.', 'edit-mode');
                 } else {
                   onChangeMode(editing ? 'browse' : 'edit');
                 }
@@ -438,7 +438,7 @@ export function PreviewToolbar({
                 editing
                   ? 'Stop editing so links work again (Esc)'
                   : isBrowseOnly
-                    ? 'Start an edit to switch to Edit mode'
+                    ? 'Start an edit to edit this page directly'
                     : 'Edit page directly (E)'
               }
               className={`inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold whitespace-nowrap transition ${
@@ -465,7 +465,7 @@ export function PreviewToolbar({
         )}
 
         {showViewportSwitcher && (
-          <div role="group" aria-label="Preview viewport" className="ml-auto inline-flex shrink-0 items-center gap-0.5">
+          <div role="group" aria-label="Preview screen size" className="ml-auto inline-flex shrink-0 items-center gap-0.5">
             {(
               [
                 { id: 'desktop', label: 'Desktop view', Icon: Monitor },

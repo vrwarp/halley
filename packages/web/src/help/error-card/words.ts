@@ -22,5 +22,5 @@ export const ERROR_CARD_WORDS = {
   code: 'Your code',
   /** The fold over the technical words (an HTTP status): there for whoever wants it, not in the way. */
   more: 'Technical details',
-  stillNot: 'It still didn’t work. Help can look into it with you.',
+  stillNot: "It still didn't work. Help can look into it with you.",
 } as const;

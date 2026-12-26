@@ -150,8 +150,8 @@ describe('Word documents in email', () => {
       { filename: 'broken.docx', reason: 'damaged' },
     ]);
     expect(skippedLines(prep.skipped)).toEqual([
-      "Couldn't read: broken.docx — the file seems damaged; send it again, or as a PDF",
-      "Couldn't read: notes.doc, flyer.odt — save it as .docx or PDF and send it again",
+      "Couldn't read: broken.docx. The file seems damaged; send it again, or as a PDF.",
+      "Couldn't read: notes.doc, flyer.odt. Save them as .docx or PDF and send them again.",
     ]);
   });
 });

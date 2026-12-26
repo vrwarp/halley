@@ -186,7 +186,7 @@ describe('useChatSocket', () => {
     act(() => ws().drop(1006));
     vi.mocked(api.sendClientMessage).mockRejectedValueOnce(new Error('offline'));
     await expect(hook.result.current.dispatchClientMessage({ type: 'x' })).resolves.toBe(false);
-    expect(onSendError).toHaveBeenCalledWith("Couldn't send to Halley: offline");
+    expect(onSendError).toHaveBeenCalledWith("Couldn't send your message. Try again.");
   });
 });
 

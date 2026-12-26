@@ -116,7 +116,7 @@ describe('for the developer', () => {
     render(<DeveloperPanel detail={detail} />);
     expect((await screen.findByTestId('help-brief-triage')).textContent).toContain('Reproduced: not attempted');
     const brief = screen.getByTestId('help-brief').textContent!;
-    for (const label of ['What happened', 'Expected', 'Steps', 'Evidence', 'Already tried', 'Suspected component', 'Likely cause', 'Would prove it', 'Severity', 'Since last good']) expect(brief).toContain(label);
+    for (const label of ['What happened', 'Expected', 'Steps', 'Evidence', 'Already tried', 'Suspected component', 'Likely cause', 'What would prove it', 'Severity', 'Since last working']) expect(brief).toContain(label);
     expect(brief).toContain('server error PUBLISH_FAILED · control-plane/publish-service.ts');
     expect(brief).not.toMatch(/\(likely\)\s*·|seen live|abcdef123456|Completeness/);
     expect(screen.getByTestId('help-dev-trace').textContent).toContain('server control-plane error PUBLISH_FAILED');
@@ -140,10 +140,10 @@ describe('the case page', () => {
     expect(title()).toBe('Help report');
     expect(screen.getByTestId('help-case-page-code').textContent).toBe(CODE);
     const issue = screen.getByTestId('help-case-issue');
-    expect(issue.textContent).toBe('GitHub: #42 · Open. Close the issue on GitHub to close this case.');
+    expect(issue.textContent).toBe('GitHub: #42 · Open. Close the issue on GitHub to close this report.');
     expect(issue.querySelector('a')!.getAttribute('href')).toBe('https://github.com/vrwarp/halley/issues/42');
     expect(screen.queryByText('Conversation')).toBeNull();
-    expect(screen.getByTestId('help-case-noted').textContent).toBe('Typed: “The notice did not go up”');
+    expect(screen.getByTestId('help-case-noted').textContent).toBe('Typed: "The notice did not go up"');
     expect(screen.queryByText(/What they saw in Help|Help them now|Try it while I watch/)).toBeNull();
   });
 

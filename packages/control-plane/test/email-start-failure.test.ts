@@ -23,7 +23,7 @@ describe('email: workspace fails to start on the first email', () => {
     const status = (await mail.sent()).find((m) => m.to[0]!.address === 'office@church.org')!;
     expect(status.subject).toBe('Re: Sunday Worship Thread');
     expect(status.text).toMatch(/^I couldn't start on this\./);
-    expect(status.text).toContain('Reply "try again"');
+    expect(status.text).toContain('Reply "Try again"');
     expect(status.text).toContain(`Open the draft in Halley: https://halley.church.org/?session=${session!.id}\n`);
 
     // The draft shows the email as waiting, instead of opening blank

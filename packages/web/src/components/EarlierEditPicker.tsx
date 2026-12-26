@@ -95,7 +95,7 @@ export function EarlierEditPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by title, person, date, page or what was asked"
+              placeholder="Search by title, person, date, page, or what was asked"
               className="w-full rounded-xl border border-stone-200 py-2 pl-9 pr-3 text-sm focus:border-stone-400 focus:outline-none"
             />
           </label>

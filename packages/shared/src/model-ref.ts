@@ -181,33 +181,37 @@ export function isAiKeyRejected(raw: string | null | undefined): boolean {
   return /^\s*(?:\w+:\s*)?401\b|authentication_error|invalid (?:x-api-key|api key)|api key is (?:invalid|expired|disabled)/i.test(text);
 }
 
+const RUN_CEILING_REACHED_MESSAGE = 'Stopped to stay within the estimated cost limit.';
+const OPENCODE_GO_QUOTA_MESSAGE =
+  'OpenCode Go quota exceeded (5-hour, weekly, or monthly plan limit reached). Wait for the limit to reset, or ask an admin to switch models in Admin → Models.';
+
 /**
  * Unwraps raw SDK JSON error payloads (e.g. `429: {"type":"error","error":{"message":"..."}}`)
  * and normalizes Halley/OpenCode quota and ceiling errors into clean human-readable prose.
  */
 export function formatRunFailureMessage(raw: string | null | undefined): string {
   const trimmed = (raw ?? '').trim();
-  if (!trimmed) return 'The AI model request failed. Please try again.';
+  if (!trimmed) return "The assistant couldn't finish that. Please try again.";
 
   if (isAiKeyRejected(trimmed)) return AI_KEY_REJECTED_TEXT;
 
   const lower = trimmed.toLowerCase();
   if (lower.includes('run_ceiling_reached') || lower.includes(RUN_CEILING_REACHED_MARKER)) {
-    return 'Stopped to stay within the cost estimate ceiling.';
+    return RUN_CEILING_REACHED_MESSAGE;
   }
   if (
     lower.includes('opencode_go_quota_exceeded') ||
     lower.includes('opencode go quota exceeded') ||
     lower.includes('gousagelimiterror')
   ) {
-    return 'OpenCode Go quota exceeded (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin → Models.';
+    return OPENCODE_GO_QUOTA_MESSAGE;
   }
   // "Daily AI editing budget" is how servers before this wording put it
   if (lower.includes('daily ai budget') || lower.includes('daily ai editing budget')) {
     // Preserve the dollar figure if present in a clean sentence
     const budgetMatch = trimmed.match(/Daily AI (?:editing )?budget[^"\n}]*/i);
     if (budgetMatch) return budgetMatch[0].trim();
-    return 'Daily AI budget reached. Ask an admin to grant extra allowance to keep sending requests.';
+    return 'Daily AI budget reached. Ask an admin for extra budget to keep sending messages.';
   }
 
   // Try extracting nested JSON `error.message` from SDK wrappers like `429: {"type":"error","error":{"message":"..."}}`
@@ -229,14 +233,14 @@ export function formatRunFailureMessage(raw: string | null | undefined): string 
         // Re-check extracted message for known markers
         const nestedLower = nested.toLowerCase();
         if (nestedLower.includes('run_ceiling_reached')) {
-          return 'Stopped to stay within the cost estimate ceiling.';
+          return RUN_CEILING_REACHED_MESSAGE;
         }
         if (
           nestedLower.includes('opencode_go_quota_exceeded') ||
           nestedLower.includes('opencode go quota exceeded') ||
           nestedLower.includes('gousagelimiterror')
         ) {
-          return 'OpenCode Go quota exceeded (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin → Models.';
+          return OPENCODE_GO_QUOTA_MESSAGE;
         }
         return nested;
       }

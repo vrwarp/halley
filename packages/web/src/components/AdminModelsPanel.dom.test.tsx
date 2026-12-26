@@ -36,14 +36,14 @@ describe('AI models: a thinking level for every editing model', () => {
     render(<AdminModelsPanel />);
 
     // A choice saved before conflict thinking had its own setting shows the chat level (what it did then)
-    const conflict = (await screen.findByLabelText('Conflict Thinking')) as HTMLSelectElement;
+    const conflict = (await screen.findByLabelText('Conflict thinking')) as HTMLSelectElement;
     expect(conflict.value).toBe('high');
     // Help's model and thinking are picked with Help's other settings, on the Help tab
-    expect(screen.queryByLabelText('Help Thinking')).toBeNull();
-    expect(screen.queryByLabelText('Halley Help Model')).toBeNull();
+    expect(screen.queryByLabelText('Help thinking')).toBeNull();
+    expect(screen.queryByLabelText("Help's AI model")).toBeNull();
 
     fireEvent.change(conflict, { target: { value: 'low' } });
-    fireEvent.click(screen.getByText(/Save & Apply Live/));
+    fireEvent.click(screen.getByText(/Save and apply live/));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].url.startsWith('/api/admin/models')).toBe(true);
     expect(puts[0].body).toMatchObject({ thinkingLevel: 'high', conflictThinkingLevel: 'low' });

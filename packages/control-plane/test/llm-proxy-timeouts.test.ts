@@ -142,7 +142,7 @@ describe('LLM proxy upstream headers & SSE idle watchdogs', () => {
     const errBody = (await res1.json()) as { type: string; error: { type: string; message: string } };
     expect(errBody.type).toBe('error');
     expect(errBody.error.type).toBe('api_error');
-    expect(errBody.error.message).toMatch(/timed out/i);
+    expect(errBody.error.message).toMatch(/took too long to respond/i);
     expect(p.db.getSpendStatus(p.user.id).spentTodayUsd).toBe(0);
 
     // Reservation was cleanly released, so immediate retry succeeds instead of 429
@@ -217,7 +217,7 @@ describe('LLM proxy upstream headers & SSE idle watchdogs', () => {
     expect(errChunk.done).toBe(false);
     const errText = dec.decode(errChunk.value);
     expect(errText).toContain('event: error');
-    expect(errText).toMatch(/timed out/i);
+    expect(errText).toMatch(/stopped responding/i);
 
     const end = await reader.read();
     expect(end.done).toBe(true);

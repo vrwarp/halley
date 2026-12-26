@@ -84,7 +84,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   let actionsTokenCache: { at: number; value: { configured: boolean; ok: boolean; detail: string } } | null = null;
   const githubActionsSection = async () => {
     if (!config.actionsGithubToken) {
-      return { configured: false, ok: true, detail: 'HALLEY_ACTIONS_GITHUB_TOKEN is not set: Retry deploy only re-checks; failed deploys are re-run from GitHub.' };
+      return { configured: false, ok: true, detail: 'HALLEY_ACTIONS_GITHUB_TOKEN is not set: Check again only rechecks; failed deploys must be rerun from GitHub.' };
     }
     if (actionsTokenCache && Date.now() - actionsTokenCache.at < 10 * 60_000) return actionsTokenCache.value;
     const t = await ctx.github.testActionsToken();

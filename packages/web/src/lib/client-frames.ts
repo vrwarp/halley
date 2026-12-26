@@ -51,5 +51,5 @@ export function parseServerFrame(data: unknown): ChatServerMessage | null {
 
 /** Notice text for a server `error` frame (falls back when the message is missing/empty). */
 export function errorFrameText(msg: { message?: unknown }): string {
-  return typeof msg.message === 'string' && msg.message ? msg.message : 'Server error';
+  return typeof msg.message === 'string' && msg.message ? msg.message : "That didn't work.";
 }

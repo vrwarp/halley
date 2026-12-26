@@ -45,7 +45,7 @@ export function PageVisibilityPopover({
       onClose();
       await onVisibilityChanged(currentRoute, next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update page visibility');
+      setError(err instanceof Error ? err.message : "Couldn't update page visibility.");
     } finally {
       setBusy(null);
     }
@@ -107,7 +107,7 @@ export function PageVisibilityPopover({
           onClick={onClose}
           className="rounded-lg px-2.5 py-1.5 text-xs text-stone-500 hover:bg-stone-100"
         >
-          Cancel
+          Close
         </button>
       </div>
     </div>
@@ -173,7 +173,7 @@ export function PageRenamePopover({
         valid: false,
         route: toSection === '/' ? '/' : `${toSection}/`,
         normalizedSlug: '',
-        error: 'Enter a page address.',
+        error: 'Enter a page URL.',
       };
     }
     const existingRoutes = (options?.routes ?? [])
@@ -190,7 +190,7 @@ export function PageRenamePopover({
       return {
         ...res,
         valid: false,
-        error: 'Enter a different path than the current URL.',
+        error: 'Enter a different URL from the current one.',
       };
     }
     return res;
@@ -206,7 +206,7 @@ export function PageRenamePopover({
       onClose();
       await onRenamed(res.toRoute);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to change page URL');
+      setError(err instanceof Error ? err.message : "Couldn't change the page URL.");
     } finally {
       setBusy(false);
     }
@@ -242,7 +242,7 @@ export function PageRenamePopover({
         </div>
         <div>
           <label className="block text-[11px] font-medium text-stone-600 mb-0.5" htmlFor="rename-slug">
-            Page address
+            Page URL
           </label>
           <input
             id="rename-slug"
@@ -351,7 +351,7 @@ export function PageToolbarControls({
           } min-h-[38px]`}
         >
           <Pencil className="h-3.5 w-3.5" />
-          <span>Rename URL</span>
+          <span>Change URL</span>
         </button>
       </div>
 

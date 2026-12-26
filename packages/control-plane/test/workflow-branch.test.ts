@@ -177,6 +177,6 @@ describe('optimizer workflow branch (admin, branch only)', () => {
 
   it('explains the missing Workflows permission when GitHub refuses the branch', async () => {
     const t = await setup({ findings: [finding('f1', CI, 'new ci\n')], refStatus: 403 });
-    await expect(t.svc.createWorkflowBranch(t.user, { sha: SHA, findingIds: ['f1'] })).rejects.toThrow(/"Workflows" read & write/);
+    await expect(t.svc.createWorkflowBranch(t.user, { sha: SHA, findingIds: ['f1'] })).rejects.toThrow(/"Workflows" "Read and write"/);
   });
 });

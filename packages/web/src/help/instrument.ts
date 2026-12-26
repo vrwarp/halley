@@ -102,7 +102,7 @@ function safeJson(v: unknown): string {
   try {
     return JSON.stringify(v) ?? String(v);
   } catch (err) {
-    return `${String(v)} [${err instanceof Error ? err.name : 'unserialisable'}]`;
+    return `${String(v)} [${err instanceof Error ? err.name : 'unserializable'}]`;
   }
 }
 

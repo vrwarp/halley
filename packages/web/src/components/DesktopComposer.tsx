@@ -213,7 +213,7 @@ export function DesktopComposer({
                 <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-stone-500">
                   {isPreviewPaused
                     ? 'Resume preview to capture'
-                    : 'Capture & mark up the page'}
+                    : 'Capture and mark up the page'}
                 </span>
               </span>
             </button>
@@ -236,7 +236,7 @@ export function DesktopComposer({
                 Google link
               </span>
               <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-stone-500">
-                Docs, Sheets, Slides, or Drive
+                Docs, Sheets, Slides, Forms, or Drive
               </span>
             </span>
           </button>
@@ -299,11 +299,11 @@ export function DesktopComposer({
                   : `What should Halley change about ${chipsCount === 1 ? 'this' : 'these'}?`
                 : googleChipsCount > 0
                   ? isBrowseOnly
-                    ? 'Ask Halley to compare or inspect these Google links…'
-                    : 'What should Halley do with these Google links?'
+                    ? `Ask Halley to compare or inspect ${googleChipsCount === 1 ? 'this Google link' : 'these Google links'}…`
+                    : `What should Halley do with ${googleChipsCount === 1 ? 'this Google link' : 'these Google links'}?`
                   : isBrowseOnly
                     ? 'Ask a question about the site, or describe a change you\'d like to plan…'
-                    : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}, or paste a Google link…`
+                    : `Ask Halley about ${currentRoute === '/' ? 'the home page' : currentRoute}, or paste a Google link…`
           }
           className="w-full resize-none bg-transparent text-sm leading-snug text-stone-900 placeholder:text-stone-400 outline-none"
         />
@@ -457,7 +457,7 @@ export function DesktopComposer({
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-stone-900">Developer</span>
                   <span className="mt-0.5 block text-[10.5px] leading-snug text-stone-500">
-                    Include file paths, code, &amp; CSS details
+                    Include file paths, code, and CSS details
                   </span>
                 </span>
                 {persona === 'developer' && (
@@ -478,7 +478,7 @@ export function DesktopComposer({
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
                   >
                     <Activity className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                    <span>Diagnostics (for support)</span>
+                    <span>Diagnostics (for Help)</span>
                   </button>
                 </>
               )}

@@ -77,7 +77,7 @@ export function MailSection({
                 <p className="min-w-0 flex-1 basis-60 text-sm leading-relaxed text-stone-700">
                   <strong className="font-semibold text-stone-900">{w.title}</strong> has {w.count} email{w.count === 1 ? '' : 's'} waiting to be added.
                 </p>
-                <button type="button" className={btn} aria-label={`Review the emails for ${w.title}`} onClick={() => onOpenSession(w.sessionId, { openEmailReview: true })}>
+                <button type="button" className={btn} aria-label={`Review the ${w.count === 1 ? 'email' : 'emails'} for ${w.title}`} onClick={() => onOpenSession(w.sessionId, { openEmailReview: true })}>
                   Review
                 </button>
               </li>
@@ -210,7 +210,7 @@ function MailDetails({ row, onClose, onOpenSession, onDeleted }: { row: EmailLog
         <div>
           <h3 className="text-sm font-semibold text-stone-900">What happened</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-stone-700">
-            {(row.steps.length ? row.steps : [`${row.did}.`]).map((s) => (
+            {(row.steps.length ? row.steps : [`${row.did}${/[.!?]$/.test(row.did) ? '' : '.'}`]).map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>

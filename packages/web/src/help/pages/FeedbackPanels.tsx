@@ -59,9 +59,9 @@ export function DeveloperPanel({ detail }: { detail: HelpCaseDetail }) {
           {row('Already tried', b.alreadyTried.length ? <ul>{b.alreadyTried.map((t) => <li key={t}>{t}</li>)}</ul> : 'Nothing')}
           {row('Suspected component', b.component)}
           {row('Likely cause', `${b.likelyCause.text}${b.likelyCause.codeArea ? ` · ${b.likelyCause.codeArea}` : ''}`)}
-          {row('Would prove it', b.wouldProve)}
+          {row('What would prove it', b.wouldProve)}
           {row('Severity', b.severity.words)}
-          {row('Since last good', b.sinceLastGood ?? 'Not known')}
+          {row('Since last working', b.sinceLastGood ?? 'Unknown')}
         </dl>
         {/* Nothing to replay on a failure in front of Halley or a stuck case */}
         {!dev.noReplay && (
@@ -73,7 +73,7 @@ export function DeveloperPanel({ detail }: { detail: HelpCaseDetail }) {
           <button
             type="button"
             data-testid="help-copy-for-agent"
-            onClick={() => void copy(dev.forCodingAgent).then(() => setNotice('Copied. Paste it to your coding agent.'))}
+            onClick={() => void copy(dev.forCodingAgent).then(() => setNotice('Copied. Paste it into your coding agent.'))}
             className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white"
             style={{ background: C.accent }}
           >

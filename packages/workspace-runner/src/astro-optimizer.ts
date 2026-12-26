@@ -538,7 +538,7 @@ export async function scanBareGitRepo(
         source: 'static',
         title: `Split large ${totalLines}-line Astro template (${path.basename(filePath)})`,
         description:
-          'Files over 500 lines consume a large share of Haiku’s 64K–80K active context window and increase exact-match edit retries.',
+          "Files over 500 lines consume a large share of the model's 64K–80K active context window and increase exact-match edit retries.",
         impactLabel: `Shrinks ${totalLines} lines into focused sub-components`,
         files: [{ path: filePath, line: 1, detail: `${totalLines} lines` }],
         scorePenalty: totalLines > 800 ? 6 : 4,
@@ -733,7 +733,7 @@ export async function scanBareGitRepo(
       source: 'static',
       title: `Wrap text beside inline icons in <span> (${nestedSvgHits.length} element${nestedSvgHits.length === 1 ? '' : 's'})`,
       description:
-        'Headings or paragraphs containing an inline `<svg>` directly beside raw text are marked dynamic by the AST classifier. Wrapping the text in a `<span>` makes the copy click-to-editable for $0.',
+        'Headings or paragraphs containing an inline `<svg>` directly beside raw text are marked dynamic by the AST classifier. Wrapping the text in a `<span>` makes the copy inline-editable for $0.',
       impactLabel: `Unlocks $0 inline editing on ${nestedSvgHits.length} icon+text element${nestedSvgHits.length === 1 ? '' : 's'}`,
       files: nestedSvgHits.slice(0, 6),
       scorePenalty: Math.min(6, nestedSvgHits.length * 2),
@@ -748,10 +748,10 @@ export async function scanBareGitRepo(
       severity: 'low',
       actionKind: 'agent_refactor',
       source: 'static',
-      title: `Unroll small frontmatter prose arrays (${staticArrayMapHits.length} file${staticArrayMapHits.length === 1 ? '' : 's'})`,
+      title: `Unroll small frontmatter prose arrays (${staticArrayMapHits.length} array${staticArrayMapHits.length === 1 ? '' : 's'})`,
       description:
         'Small 2–6 item static string arrays in frontmatter rendered via `.map()` prevent inline `contenteditable` editing without saving meaningful code.',
-      impactLabel: `Unlocks direct inline text editing in ${staticArrayMapHits.length} page${staticArrayMapHits.length === 1 ? '' : 's'}`,
+      impactLabel: `Unlocks direct inline text editing for ${staticArrayMapHits.length} prose array${staticArrayMapHits.length === 1 ? '' : 's'}`,
       files: staticArrayMapHits.slice(0, 6),
       scorePenalty: Math.min(6, staticArrayMapHits.length * 2),
       agentInstructions: `In ${staticArrayMapHits.map((h) => `\`${h.path}:${h.line}\``).join(', ')}, replace the small static frontmatter prose array \`.map()\` with static Astro HTML markup (or a lightweight local component with \`<slot />\`) so editors can click and edit the copy inline, keeping identical rendered HTML and classes.`,
@@ -783,15 +783,15 @@ export async function scanBareGitRepo(
         source: 'static',
         title: 'Curate editor typography presets in `.halley.json`',
         description:
-          'Adding curated `editor.fonts`, `editor.textSizes`, and brand `editor.textColors` to `.halley.json` unlocks human-friendly font, responsive size, and brand color pickers directly in Edit Mode without exposing raw surface or border tokens.',
-        impactLabel: 'Unlocks $0 curated font, size & brand color pickers in Edit Mode',
+          'Adding curated `editor.fonts`, `editor.textSizes`, and brand `editor.textColors` to `.halley.json` unlocks human-friendly font, responsive size, and brand color pickers directly in Edit mode without exposing raw surface or border tokens.',
+        impactLabel: 'Unlocks $0 curated font, size & brand color pickers in Edit mode',
         files: [
           { path: '.halley.json', line: 1, detail: halleyRaw ? 'Missing editor presets' : 'Create .halley.json' },
           ...(cssFile !== '.halley.json' ? [{ path: cssFile, line: 1, detail: 'Theme font & color source' }] : []),
         ],
         scorePenalty: 3,
         agentInstructions:
-          'Inspect the site CSS/theme (`src/styles/global.css` or Tailwind config) and layouts, then add or update the `"editor"` section of `.halley.json` with curated, human-friendly presets: `fonts` (`{ id, label, className, cssFamily? }`, collapsing duplicate stacks like `--font-display`/`--font-sans`), `textSizes` (`{ id, label, className }`, supporting responsive classes like `"text-3xl md:text-5xl"`), and `textColors` (`{ id, label, className, swatch }`, including only intentional text/brand colors with hex swatches—skipping background, border, or hover-only tokens). Preserve any existing `.halley.json` keys.',
+          'Inspect the site CSS/theme (`src/styles/global.css` or Tailwind config) and layouts, then add or update the `"editor"` section of `.halley.json` with curated, human-friendly presets: `fonts` (`{ id, label, className, cssFamily? }`, collapsing duplicate stacks like `--font-display`/`--font-sans`), `textSizes` (`{ id, label, className }`, supporting responsive classes like `"text-3xl md:text-5xl"`), and `textColors` (`{ id, label, className, swatch }`, including only intentional text/brand colors with hex swatches — skipping background, border, or hover-only tokens). Preserve any existing `.halley.json` keys.',
       });
     }
 
@@ -804,16 +804,16 @@ export async function scanBareGitRepo(
         source: 'static',
         title: `Move unlayered \`<style>\` typography rules into Tailwind utilities (${unlayeredStyleHits.length} file${unlayeredStyleHits.length === 1 ? '' : 's'})`,
         description:
-          'Unlayered `<style>` blocks setting `font-family`, `font-size`, or `color` override Tailwind v4 `@layer utilities`, locking those controls in Edit Mode.',
-        impactLabel: `Unlocks Edit Mode typography controls in ${unlayeredStyleHits.length} file${unlayeredStyleHits.length === 1 ? '' : 's'}`,
+          'Unlayered `<style>` blocks setting `font-family`, `font-size`, or `color` override Tailwind v4 `@layer utilities`, locking those controls in Edit mode.',
+        impactLabel: `Unlocks Edit mode typography controls in ${unlayeredStyleHits.length} file${unlayeredStyleHits.length === 1 ? '' : 's'}`,
         files: unlayeredStyleHits.slice(0, 6),
         scorePenalty: Math.min(4, unlayeredStyleHits.length * 2),
-        agentInstructions: `In ${unlayeredStyleHits.slice(0, 8).map((h) => `\`${h.path}:${h.line}\``).join(', ')}, replace unlayered \`<style>\` \`font-family\` / \`font-size\` / \`color\` rules with Tailwind utility classes on the elements (or wrap them inside \`@layer base { ... }\` / \`@layer components { ... }\`) so Edit Mode typography presets can override them cleanly without changing rendered appearance.`,
+        agentInstructions: `In ${unlayeredStyleHits.slice(0, 8).map((h) => `\`${h.path}:${h.line}\``).join(', ')}, replace unlayered \`<style>\` \`font-family\` / \`font-size\` / \`color\` rules with Tailwind utility classes on the elements (or wrap them inside \`@layer base { ... }\` / \`@layer components { ... }\`) so Edit mode typography presets can override them cleanly without changing rendered appearance.`,
       });
     }
   }
 
-  // Emit Pillar 2 findings (Haiku Context-Cliff Hazards)
+  // Emit Pillar 2 findings (Context-Cliff Hazards)
   for (const entry of treeEntries) {
     if (
       entry.path.startsWith('src/') &&
@@ -829,7 +829,7 @@ export async function scanBareGitRepo(
         source: 'static',
         title: `Split monolithic data file \`${entry.path}\` (${formatBytes(entry.size)})`,
         description:
-          'Large single-file datasets consume thousands of tokens on every `read` tool call, pushing Haiku toward its 64K compaction cliff.',
+          'Large single-file datasets consume thousands of tokens on every `read` tool call, pushing the model toward its 64K compaction cliff.',
         impactLabel: `Avoids reading ${formatBytes(entry.size)} per edit turn`,
         files: [{ path: entry.path, detail: formatBytes(entry.size) }],
         scorePenalty: entry.size >= 40 * 1024 ? 10 : 6,
@@ -874,7 +874,7 @@ export async function scanBareGitRepo(
       source: 'static',
       title: `Convert static JSX component${compNames.length === 1 ? '' : 's'} (${compNames.join(', ')}) to .astro`,
       description:
-        'Framework components (`.tsx`/`.vue`) rendered without a `client:*` directive ship zero client interactivity yet strip Astro’s `data-astro-source-loc` attributes, blinding click-to-edit and element selection.',
+        "Framework components (`.tsx`/`.vue`) rendered without a `client:*` directive ship zero client interactivity yet strip Astro's `data-astro-source-loc` attributes, disabling click-to-edit and element selection.",
       impactLabel: `Restores exact source-location mapping & inline editing on ${compNames.length} component${compNames.length === 1 ? '' : 's'}`,
       files: allRefs.slice(0, 6),
       scorePenalty: Math.min(10, 4 + compNames.length * 2),
@@ -893,8 +893,8 @@ export async function scanBareGitRepo(
       source: 'static',
       title: 'Add an AGENTS.md guide tailored to this Astro site',
       description:
-        'Without `AGENTS.md`, Haiku has to infer routing, base-path link helpers, asset folders, and typography conventions by reading extra files every session.',
-      impactLabel: 'Gives Pi instant zero-turn repo conventions & fewer check failures',
+        'Without `AGENTS.md`, the assistant has to infer routing, base-path link helpers, asset folders, and typography conventions by reading extra files every session.',
+      impactLabel: 'Gives Halley instant zero-turn repo conventions & fewer check failures',
       files: [{ path: 'AGENTS.md', detail: 'Missing file' }],
       scorePenalty: 10,
       agentInstructions: `Inspect \`astro.config.*\`, \`package.json\`, \`src/layouts/\`, \`src/components/\`, and \`public/\`, then create a concise, accurate \`AGENTS.md\` documenting base-path/link conventions${astroBase !== '/' ? ` (including \`base: '${astroBase}'\` subpath link handling)` : ''}, asset paths, content collection schemas, styling tokens, and verification commands.`,
@@ -907,7 +907,7 @@ export async function scanBareGitRepo(
       actionKind: 'agent_refactor',
       source: 'static',
       title: `Document subpath base (\`${astroBase}\`) link rules in AGENTS.md`,
-      description: `\`astro.config\` sets \`base: '${astroBase}'\`, but \`AGENTS.md\` does not mention subpath link/asset helpers—a common cause of broken links on GitHub Pages.`,
+      description: `\`astro.config\` sets \`base: '${astroBase}'\`, but \`AGENTS.md\` does not mention subpath link/asset helpers — a common cause of broken links on GitHub Pages.`,
       impactLabel: 'Prevents root-relative link mistakes on first attempt',
       files: [{ path: 'AGENTS.md', line: 1 }],
       scorePenalty: 5,
@@ -927,7 +927,7 @@ export async function scanBareGitRepo(
       source: 'static',
       title: 'Add Zod schema validation (`src/content.config.ts`) for `src/content/`',
       description:
-        'Typed Zod schemas turn malformed frontmatter or JSON typos into immediate `astro check` compiler errors that Haiku can self-correct deterministically.',
+        'Typed Zod schemas turn malformed frontmatter or JSON typos into immediate `astro check` compiler errors that the assistant can self-correct deterministically.',
       impactLabel: 'Catches content schema mistakes during pre-publish checks',
       files: [{ path: 'src/content.config.ts', detail: 'Missing Zod collection schema' }],
       scorePenalty: 6,
@@ -1090,7 +1090,7 @@ export async function scanBareGitRepo(
         source: 'static',
         title: `Remove duplicate \`push: ${opts.baseBranch}\` build from \`${path.basename(wfPath)}\``,
         description:
-          'PRs already run full CI before merging, and `deploy.yml` already builds on `main` pushes—running both burns a duplicate Actions runner on every publish.',
+          'PRs already run full CI before merging, and `deploy.yml` already builds on `main` pushes — running both burns a duplicate Actions runner on every publish.',
         impactLabel: 'Cuts post-merge GitHub Actions runner usage by 50%',
         files: [{ path: wfPath, line: 1 }],
         scorePenalty: 3,
@@ -1393,7 +1393,7 @@ export async function runDeterministicOptimizationPrePass(
   if (completedSummaries.length > 0) {
     checkpoint = await createCheckpoint(
       repoRoot,
-      `Optimize static assets & config (${completedSummaries.length} item${completedSummaries.length === 1 ? '' : 's'})`,
+      `Optimized static assets & config (${completedSummaries.length} item${completedSummaries.length === 1 ? '' : 's'})`,
       identity,
     );
   }

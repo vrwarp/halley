@@ -385,7 +385,7 @@ describe('deploy workflow matching & deploy check reliability', () => {
     expect(failCalls).toBe(12);
     expect(second.db.getSession(second.session.id)?.status).toBe('merged');
     expect(second.db.getSession(second.session.id)?.publish_state).toBe('failed_deploy');
-    expect(second.db.getSession(second.session.id)?.publish_error).toContain('failed repeatedly');
+    expect(second.db.getSession(second.session.id)?.publish_error).toContain('could not check the live site update');
   });
 
   it('fails closed immediately on 403 permission error without marking published', async () => {
@@ -465,7 +465,7 @@ describe('deploy workflow matching & deploy check reliability', () => {
     await second.publish.retryDeployCheck(second.session);
     expect(second.db.getSession(second.session.id)?.status).toBe('merged');
     expect(second.db.getSession(second.session.id)?.publish_state).toBe('failed_deploy');
-    expect(second.db.getSession(second.session.id)?.publish_error).toContain('no live site deploy workflow run appeared');
+    expect(second.db.getSession(second.session.id)?.publish_error).toContain('no live site deploy run appeared yet');
   });
 
   it('waits past 45s for delayed GitHub Actions deploy registration and backs off polling while waiting', async () => {

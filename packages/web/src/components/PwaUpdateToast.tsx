@@ -30,7 +30,7 @@ export function PwaUpdateToast() {
       <button
         type="button"
         onClick={dismissUpdate}
-        aria-label="Dismiss update notification"
+        aria-label="Close update notification"
         className="rounded-md p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
       >
         <X className="h-3.5 w-3.5" />

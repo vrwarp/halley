@@ -9,7 +9,7 @@ const BADGE: Record<PendingEmailDto['badge'], { label: string; cls: string }> = 
   editor: { label: 'Editor', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
   outsider: { label: 'Outsider', cls: 'bg-stone-100 text-stone-700 border-stone-200' },
   outsider_unverified: { label: 'Outsider · not verified', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  failed_verification: { label: 'Failed verification', cls: 'bg-red-50 text-red-800 border-red-200' },
+  failed_verification: { label: 'Sender not verified', cls: 'bg-red-50 text-red-800 border-red-200' },
 };
 
 /** "3 new emails · Review": follow-up emails waiting in this session's thread. */
@@ -94,7 +94,7 @@ export function EmailReviewModal({
         </div>
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
           <p className="text-xs text-stone-500">
-            Nothing from these emails has reached Halley yet. Tick the ones to add; Halley works on them together in one go.
+            Nothing from these emails has reached Halley yet. Check the ones to add; Halley works on them all at once.
             {published ? ' This draft is already live, so adding starts a follow-up draft from the live site.' : ''}
           </p>
           {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p>}
@@ -116,7 +116,7 @@ export function EmailReviewModal({
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${BADGE[e.badge].cls}`}>{BADGE[e.badge].label}</span>
                     <span className="text-xs text-stone-400">{new Date(e.receivedAt).toLocaleString()}</span>
                   </div>
-                  <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-stone-800">{e.text || '(no text of their own)'}</p>
+                  <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-stone-800">{e.text || '(No message text)'}</p>
                   {e.quoted && (
                     <button
                       type="button"
@@ -143,7 +143,7 @@ export function EmailReviewModal({
           {emails && emails.some((e) => e.badge.startsWith('outsider')) && (
             <label className="flex items-center gap-2 text-xs text-stone-600">
               <input type="checkbox" checked={mute} onChange={(e) => setMute(e.target.checked)} />
-              Dismiss all from this thread: also ignore future emails from outsiders in this thread
+              Also mute future emails from outsiders in this thread
             </label>
           )}
         </div>

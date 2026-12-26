@@ -220,7 +220,7 @@ describe('GoogleResourceService', () => {
     expect(ssrf.ok).toBe(true);
     if (ssrf.ok) {
       expect(ssrf.resource.visibility).toBe('error');
-      expect(ssrf.resource.warnings[0]).toContain('Blocked non-Google host');
+      expect(ssrf.resource.warnings[0]).toContain('redirected outside Google');
     }
   });
 });

@@ -298,7 +298,7 @@ export function ProposalReviewView({
                 type="button"
                 disabled={!canApprove}
                 onClick={onApproveAndPublish}
-                title={canApprove ? 'Review, then publish to the live site' : 'No file changes to publish'}
+                title={canApprove ? 'Review, then publish to the live site' : 'No page changes to publish'}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-40"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -361,14 +361,14 @@ export function ProposalReviewView({
               className="inline-flex items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
             >
               <MessageSquare className="h-3.5 w-3.5 text-stone-500" />
-              Show review thread{threadCount > 0 ? ` (${threadCount})` : ''}
+              Show review notes{threadCount > 0 ? ` (${threadCount})` : ''}
             </button>
           )}
 
           {waking ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-              Preparing the Live vs Draft comparison…
+              Preparing the Live vs. Draft comparison…
             </div>
           ) : loadingReview ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-stone-500">
@@ -379,10 +379,10 @@ export function ProposalReviewView({
             <div className="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-center">
               <Camera className="mx-auto h-6 w-6 text-stone-400" />
               <h2 className="mt-3 text-sm font-semibold text-stone-900">
-                Couldn&apos;t load the Live vs Draft comparison
+                Couldn&apos;t load the Live vs. Draft comparison
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-                You can still open the full live preview to inspect or edit this proposal, or send feedback right away.
+                You can still open the full preview to inspect or edit this proposal, or send feedback right away.
               </p>
               <div className="mt-4 flex justify-center">
                 <button
@@ -400,14 +400,16 @@ export function ProposalReviewView({
               <Camera className="mx-auto h-6 w-6 text-stone-400" />
               <h2 className="mt-3 text-sm font-semibold text-stone-900">No page changes in this proposal</h2>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-                All page changes have been undone. Open {browseLabel} to make updates or request changes from {authorName}.
+                {session.canEdit
+                  ? `All page changes have been undone. Choose "Browse & edit" to make updates, or request changes from ${authorName}.`
+                  : `All page changes have been undone. Choose "Browse draft" to inspect the draft, or request changes from ${authorName}.`}
               </p>
             </div>
           ) : (
             <>
               <p className="text-xs text-stone-500">
                 What this proposal changes: <span className="font-medium text-stone-700">Live</span> is the
-                current site, <span className="font-medium text-stone-700">Draft</span> is {authorName}&apos;s
+                current site; <span className="font-medium text-stone-700">Draft</span> is {authorName}&apos;s
                 proposed edit.
               </p>
               <VisualReview

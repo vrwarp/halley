@@ -38,7 +38,7 @@ describe('defaultPromptFor (what is sent when nothing is typed)', () => {
   it('calls an attachment a photo only when every one is', () => {
     expect(defaultPromptFor({ chipCount: 0, attachments: [photo], googleTitles: [] })).toBe('Please use the attached photo.');
     expect(defaultPromptFor({ chipCount: 0, attachments: [pdf], googleTitles: [] })).toBe('Please use the attached file.');
-    expect(defaultPromptFor({ chipCount: 0, attachments: [photo, pdf], googleTitles: [] })).toBe('Please use the attached file.');
+    expect(defaultPromptFor({ chipCount: 0, attachments: [photo, pdf], googleTitles: [] })).toBe('Please use the attached files.');
     // Word files and fonts often arrive without a type
     expect(defaultPromptFor({ chipCount: 0, attachments: [{ mimeType: '' }], googleTitles: [] })).toBe('Please use the attached file.');
   });
@@ -51,10 +51,10 @@ describe('defaultPromptFor (what is sent when nothing is typed)', () => {
       'How could I update or improve these selected sections?',
     );
     expect(defaultPromptFor({ chipCount: 0, attachments: [], googleTitles: ['Sign-Up'] })).toBe(
-      'Please add "Sign-Up" to this page using my selected mode.',
+      'Please add "Sign-Up" to this page.',
     );
     expect(defaultPromptFor({ chipCount: 0, attachments: [], googleTitles: ['A', 'B'] })).toBe(
-      'Please add these attached Google resources to this page.',
+      'Please add these Google files to this page.',
     );
   });
 });
@@ -76,7 +76,7 @@ describe('useComposer', () => {
     act(() => {
       error = t.composer().attachGoogleUrl(FOLDER);
     });
-    expect(error).toBe("Google Drive folders aren't supported — please paste a link to a single file instead.");
+    expect(error).toBe("Google Drive folders aren't supported. Paste a link to a single file instead.");
     expect(t.composer().folderNotice).toBeNull();
     expect(t.composer().googleChips).toHaveLength(0);
   });

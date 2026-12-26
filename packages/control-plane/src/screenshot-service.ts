@@ -63,7 +63,8 @@ const CHANGE_PICTURE_JS = `async (live, draft) => {
 export class ScreenshotBusyError extends Error {
   readonly status = 503;
   constructor(queued: number) {
-    super(`Screenshot service is busy (${queued} captures already queued); please retry shortly`);
+    const waiting = queued > 0 ? ` (${queued} ${queued === 1 ? 'capture' : 'captures'} already waiting)` : '';
+    super(`Halley is busy preparing other previews right now${waiting}. Please try again in a moment.`);
     this.name = 'ScreenshotBusyError';
   }
 }
@@ -71,7 +72,8 @@ export class ScreenshotBusyError extends Error {
 export class ScreenshotTimeoutError extends Error {
   readonly status = 504;
   constructor(ms: number) {
-    super(`Screenshot capture did not finish within ${ms}ms`);
+    const sec = Math.max(1, Math.round(ms / 1000));
+    super(`Preview capture did not finish within ${sec} ${sec === 1 ? 'second' : 'seconds'}.`);
     this.name = 'ScreenshotTimeoutError';
   }
 }

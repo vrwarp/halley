@@ -56,6 +56,24 @@ function extractErrorMessage(body: unknown): string | null {
   return null;
 }
 
+/** Translates a RunnerError into plain user-facing copy without internal route paths or raw Zod issues. */
+export function friendlyRunnerError(
+  err: unknown,
+  fallback = 'Your draft did not respond as expected. Please try again.',
+): string {
+  if (err instanceof RunnerError) {
+    if (err.kind === 'http') {
+      const fromBody = extractErrorMessage(err.body);
+      if (fromBody) return fromBody;
+      return fallback;
+    }
+    if (err.kind === 'timeout') return 'Your draft took too long to respond. Please try again.';
+    if (err.kind === 'network') return 'Lost connection to your draft. Please try again.';
+    return fallback;
+  }
+  return fallback;
+}
+
 export async function callRunner<S extends z.ZodTypeAny>(
   runnerUrl: string,
   path: string,

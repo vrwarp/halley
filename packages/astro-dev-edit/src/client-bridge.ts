@@ -470,7 +470,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
     '<div class="popover link-pop">',
     '  <div class="pop-head"><div class="pop-title link-pop-title">Page or URL</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
-    '  <input class="pop-input link-input" type="text" placeholder="Search pages or paste https://..." />',
+    '  <input class="pop-input link-input" type="text" placeholder="Search pages or paste https://…" />',
     '  <label class="pop-check"><input type="checkbox" class="link-newtab" style="accent-color:#F59E0B;" /> Open in new tab</label>',
     '  <div class="route-list"></div>',
     '  <div class="pop-actions">',
@@ -483,13 +483,13 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  <div class="pop-head"><div class="pop-title img-pop-title">Replace photo</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <button type="button" class="upload-btn" data-img="upload">' + SVG.upload + '<span>Upload photo</span></button>',
     '  <input type="file" class="img-file-input" accept="image/*" style="display:none" />',
-    '  <input class="pop-input img-search" type="text" placeholder="Search library photos..." />',
+    '  <input class="pop-input img-search" type="text" placeholder="Search library photos…" />',
     '  <div class="img-grid"></div>',
     '</div>',
 
     '<div class="popover alt-pop">',
     '  <div class="pop-head"><div class="pop-title alt-pop-title">Alt text</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
-    '  <input class="pop-input alt-input" type="text" placeholder="Describe this photo for screen readers..." />',
+    '  <input class="pop-input alt-input" type="text" placeholder="Describe this photo for screen readers…" />',
     '  <div class="pop-actions">',
     '    <button type="button" class="btn muted" data-alt="cancel">Cancel</button>',
     '    <button type="button" class="btn light-primary" data-alt="save">Save</button>',
@@ -564,7 +564,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     '  <div class="pop-head touch-only"><div class="pop-title more-touch-title">Actions</div><button type="button" class="pop-close" data-pop-close="1" aria-label="Done">Done</button></div>',
     '  <div class="pop-ctx-note more-shared-note hidden">Shared &middot; updates across all pages</div>',
     '  <div class="more-loop-view hidden" style="padding:4px;">',
-    '    <div class="loop-card"><strong>Repeated list item</strong>Text &amp; style changes apply across this list. Adding, moving, or deleting items is managed by Halley.</div>',
+    '    <div class="loop-card"><strong>Repeated list item</strong>Text and style changes apply across this list. Ask Halley to add, move, or delete items.</div>',
     '    <button type="button" class="btn ask" data-more="ask-loop" style="width:100%;height:36px;justify-content:center;">' + SVG.sparkle + '<span>Ask AI to add or reorder&hellip;</span></button>',
     '  </div>',
     '  <div class="more-root-view">',
@@ -1419,7 +1419,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
     let pillHtml = '';
     if (ctx && ctx.inLoopOrConditional) {
-      pillHtml = ' <span class="ctx-pill warn" title="Repeated list item — text &amp; style edits apply across this list">Repeated</span>';
+      pillHtml = ' <span class="ctx-pill warn" title="Repeated list item — text and style edits apply across this list">Repeated</span>';
     } else if (ctx && ctx.isSharedFile) {
       pillHtml = ' <span class="ctx-pill" title="Shared across pages">Shared</span>';
     }
@@ -1544,7 +1544,7 @@ export function buildClientBridgeScript(previewBase: string): string {
 
   async function inspect(meta, opts) {
     if (!meta || !meta.file || !meta.loc) {
-      return { editability: 'dynamic', reason: 'Could not inspect element' };
+      return { editability: 'dynamic', reason: 'Could not check this item' };
     }
     const force = Boolean(opts && opts.force);
     const key = keyOf(meta);
@@ -1584,7 +1584,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           inspectInFlight.delete(key);
         }
       }
-      return { editability: 'dynamic', reason: 'Could not inspect element' };
+      return { editability: 'dynamic', reason: 'Could not check this item' };
     })();
 
     inspectInFlight.set(key, reqPromise);
@@ -2402,7 +2402,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.style.cssText = 'grid-column:1/-1;font-size:11.5px;color:#A1A1AA;padding:8px 2px;';
-      empty.textContent = 'No matching photos found in library';
+      empty.textContent = 'No matching photos in the library';
       imgGrid.appendChild(empty);
       return;
     }
@@ -2592,6 +2592,26 @@ export function buildClientBridgeScript(previewBase: string): string {
   function performUndo() { return queueUndoRedo('undo'); }
   function performRedo() { return queueUndoRedo('redo'); }
 
+  function formatUndoSummary(rawSummary) {
+    const raw = String(rawSummary || '').trim();
+    if (!raw) return 'edit';
+    const base = raw.replace(/\s+in\s+[^\s]+$/, '');
+    if (/^Inline edit$/i.test(base)) return 'text edit';
+    if (/^Updated link$/i.test(base)) return 'link change';
+    if (/^Replaced image$/i.test(base)) return 'image change';
+    if (/^Updated image alt(?:\s+text)?$/i.test(base)) return 'alt text change';
+    if (/^Updated style$/i.test(base)) return 'style change';
+    let m = /^Duplicated\s+(.+)$/i.exec(base);
+    if (m) return m[1] + ' copy';
+    m = /^Deleted\s+(.+)$/i.exec(base);
+    if (m) return m[1] + ' deletion';
+    m = /^Moved\s+(.+)$/i.exec(base);
+    if (m) return 'move ' + m[1];
+    m = /^Added\s+(.+)$/i.exec(base);
+    if (m) return 'new ' + m[1];
+    return base;
+  }
+
   async function applyUndoRedo(direction) {
     if (workspaceLocked || readOnly) return;
     if (activeEl) await finishEditing(true);
@@ -2616,13 +2636,14 @@ export function buildClientBridgeScript(previewBase: string): string {
         return;
       }
       hotDone({ file: data.relFile, hash: data.newFileHash });
-      const label = (isUndo ? 'Undid: ' : 'Redid: ') + (data.summary || 'edit');
+      const summaryPhrase = formatUndoSummary(data.summary);
+      const label = (isUndo ? 'Undid: ' : 'Redid: ') + summaryPhrase;
       const notifyParent = () => {
         window.parent.postMessage({
           type: 'halley:patch-saved',
           file: data.relFile || '',
           loc: '',
-          summary: (isUndo ? 'Undid ' : 'Redid ') + (data.summary || 'edit'),
+          summary: (isUndo ? 'Undid ' : 'Redid ') + summaryPhrase,
         }, window.location.origin);
       };
       const entry = from[from.length - 1];
@@ -2696,7 +2717,7 @@ export function buildClientBridgeScript(previewBase: string): string {
       if (!res.ok) {
         if (res.status === 409) invalidateInspectCache(meta.file);
         showToast(data.error || 'Could not apply change');
-        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Mutation failed' }, window.location.origin);
+        window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Could not apply change' }, window.location.origin);
         return null;
       }
 
@@ -3684,7 +3705,7 @@ export function buildClientBridgeScript(previewBase: string): string {
     row.className = 'style-locked-row';
     const left = document.createElement('span');
     left.className = 'style-locked-left';
-    left.innerHTML = SVG.lock + '<span>Styled in CSS</span>';
+    left.innerHTML = SVG.lock + '<span>Set by page styles</span>';
     const askMini = document.createElement('button');
     askMini.type = 'button';
     askMini.className = 'style-ask-mini';
@@ -3818,7 +3839,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const isDefActive = !activeSize && !sizeCustom;
         defRow.className = 'style-drill-row' + (isDefActive ? ' active' : '');
         defRow.setAttribute('data-size', '');
-        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Inherited</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
+        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Site default</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
         drillSlot.appendChild(defRow);
         for (let i = 0; i < sizes.length; i++) {
           const sp = sizes[i];
@@ -3860,7 +3881,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         const isDefActive = !activeFont && !fontCustom;
         defRow.className = 'style-drill-row' + (isDefActive ? ' active' : '');
         defRow.setAttribute('data-font', '');
-        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Inherited</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
+        defRow.innerHTML = '<span class="style-drill-left"><span class="style-drill-name" style="font-size:13px;">Default</span><span class="style-drill-meta">Site default</span></span>' + (isDefActive ? '<span class="style-drill-check">' + SVG.check + '</span>' : '');
         drillSlot.appendChild(defRow);
         for (let i = 0; i < fonts.length; i++) {
           const fp = fonts[i];
@@ -4039,7 +4060,7 @@ export function buildClientBridgeScript(previewBase: string): string {
           pxHint = getStyleMeasuredPx(isInline);
         } else {
           midLbl.textContent = 'Default';
-          midBtn.title = 'Default (inherited)';
+          midBtn.title = 'Default (from site)';
           pxHint = getStyleMeasuredPx(isInline);
         }
         midBtn.appendChild(midLbl);
@@ -4091,7 +4112,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         defBtn.className = 'swatch-hit' + (!activeColor && !colorCustom ? ' active' : '');
         defBtn.setAttribute('data-color', '');
         defBtn.setAttribute('data-color-label', 'Default');
-        defBtn.title = 'Default (inherited)';
+        defBtn.title = 'Default (from site)';
         defBtn.setAttribute('aria-label', 'Default color');
         const defCircle = document.createElement('span');
         defCircle.className = 'swatch-circle default';
@@ -4606,7 +4627,7 @@ export function buildClientBridgeScript(previewBase: string): string {
         // get fresh locs; the next click re-inspects.
         el.innerHTML = prevHtml;
         if (selEl === el) selInfo = null;
-        showToast('This text changed on disk — refreshing…');
+        showToast('This text was updated elsewhere — refreshing…');
         window.parent.postMessage({ type: 'halley:edit-error', message: data.error || 'Edit conflict' }, window.location.origin);
         setTimeout(() => {
           if (activeEl) return; // user started another edit; the next save will 409 again if stale

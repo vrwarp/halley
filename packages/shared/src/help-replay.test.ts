@@ -160,7 +160,7 @@ describe('why the preview loaded', () => {
   it('is a step of its own, except when another page was opened', () => {
     expect(stepStripLine(load('open'))).toBe('preview opened');
     expect(stepStripLine(load('navigate', 900))).toBeNull();
-    expect(stepStripLine(load('unexplained', 20_140))).toBe('preview reloaded: unexplained (20.1 s after the load before)');
+    expect(stepStripLine(load('unexplained', 20_140))).toBe('preview reloaded: unexplained (20.1 s after the previous load)');
   });
   it('keeps the changed files inside', () => {
     const ev = { ...load('file_change', 5), inside: { detail: 'src/pages/index.astro' } };

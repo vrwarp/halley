@@ -815,7 +815,7 @@ process.on('SIGTERM', () => srv.close(() => process.exit(0)));
       const elapsed = Date.now() - t0;
       expect(startRes.status).toBe(500);
       const body = (await startRes.json()) as { error?: string };
-      expect(body.error).toContain('Workspace preview server crashed during startup');
+      expect(body.error).toContain('The preview stopped while starting.');
       expect(body.error).toContain('simulated Astro config failure');
       expect(elapsed).toBeLessThan(10_000);
       await sup.stopAll();

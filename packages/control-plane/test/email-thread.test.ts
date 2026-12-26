@@ -151,7 +151,7 @@ describe('formatEmailThread', () => {
         'Brunch at 10.',
         '  </message>',
         '</earlier_messages>',
-        '<request from="Pastor Dan (pastor@church.org)" role="staff editor" sent="Tue 24 Mar 2026, 9:12 AM" subject="Easter brunch">',
+        '<request from="Pastor Dan (pastor@church.org)" role="staff editor" sent="Tue, Mar 24, 2026, 9:12 AM" subject="Easter brunch">',
         'Put it up.',
         '</request>',
         '</email_thread>',
@@ -218,7 +218,7 @@ describe('formatEmailThread', () => {
       ].join('\r\n'),
     );
     const out = formatEmailThread([{ mail: fwd, role: 'staff editor' }], { ref: 'r4', mailbox, timeZone: TZ });
-    expect(out).toContain('<message n="1" from="Counselor (c@care.org)" sent="Mon 23 Mar 2026, 10:00 AM" forwarded="yes" subject="Grief group">\nTuesdays at 7 in the library.');
+    expect(out).toContain('<message n="1" from="Counselor (c@care.org)" sent="Mon, Mar 23, 2026, 10:00 AM" forwarded="yes" subject="Grief group">\nTuesdays at 7 in the library.');
     expect(out).toContain('Please post the attached.\n</request>');
   });
 
@@ -267,8 +267,8 @@ describe('formatEmailThread', () => {
 
 describe('helpers', () => {
   it('formats times in the church time zone and cleans subjects', () => {
-    expect(formatLocalTime(new Date('2026-03-24T16:12:00Z'), TZ)).toBe('Tue 24 Mar 2026, 9:12 AM');
-    expect(formatLocalTime(new Date('2026-03-24T16:12:00Z'), 'Europe/London')).toBe('Tue 24 Mar 2026, 4:12 PM');
+    expect(formatLocalTime(new Date('2026-03-24T16:12:00Z'), TZ)).toBe('Tue, Mar 24, 2026, 9:12 AM');
+    expect(formatLocalTime(new Date('2026-03-24T16:12:00Z'), 'Europe/London')).toBe('Tue, Mar 24, 2026, 4:12 PM');
     expect(cleanThreadSubject('RE: Fwd: [Halley: Question] Re: Easter brunch')).toBe('Easter brunch');
   });
 });

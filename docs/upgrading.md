@@ -6,21 +6,22 @@ before you update.
 
 ## Halley Help replaces reports
 
-Halley Help replaces "Report a problem", My reports and the Improvements area, and is always on.
+Halley Help replaces **Report a problem**, **My reports**, and the **Improvements** area, and is always on.
 The update turns every existing report into a help case (database migration 18), with its own
 reference code, under the reporter's **My help**; report conversations come along. Pictures that
 were attached to reports are not kept: the folder `<DATA_DIR>/improvements/` can be deleted after
 the update. The activity log of reports is not kept.
 
 `HALLEY_IMPROVEMENTS` is no longer read. Halley starts with any value (it logs a warning while the
-line is there); remove it from `.env` when convenient. Nothing else needs doing.
+line is there); remove it from `.env` when convenient. No other changes are needed.
 
 ## Removing the AI developer and improved version
 
-This release removes the AI developer and the "improved version" of Halley (what
+That earlier release removed the AI developer and the "improved version" of Halley (what
 `HALLEY_IMPROVEMENTS=full` switched on), together with moving drafts between the two versions.
-Reports stay: people can still report a problem or suggest an improvement, and editors and admins
-still read the reports and the activity log, with `HALLEY_IMPROVEMENTS=reports`.
+At that point, reports stayed: people could still report a problem or suggest an improvement, and
+editors and admins could still read the reports and the activity log with
+`HALLEY_IMPROVEMENTS=reports`. (Halley Help has since replaced reports; see above.)
 
 You only have work to do if your install used `HALLEY_IMPROVEMENTS=full` or started the two extra
 containers with `COMPOSE_PROFILES=improvements`. An install that used `off` or `reports` updates
@@ -35,7 +36,7 @@ as usual, and nothing below applies to it.
 | Image | `vrwarp/halley-developer` (an install built from source has a local `<project>-developer` image instead) |
 | `.env` keys | see "Clean up `.env`" below |
 
-Nothing in those volumes is needed any more. Drafts that were on the improved version are not in
+Nothing in those volumes is needed anymore. Drafts that were on the improved version are not in
 them either: a draft's work lives in the normal workspaces storage (the `workspaces/` folder next to
 `docker-compose.prod.yml`, or the `halley-workspaces` volume in older setups) and in the control
 plane's copy of its branch, and the database keeps its row.
@@ -49,8 +50,8 @@ be undone by going back to an older release: see "Going back" below.
 Do it in this order. Each step says how to do it with the Docker Compose command line and with
 Synology Container Manager (DSM).
 
-1. **Back up and update.** Run `scripts/update.sh` as for any update. It backs the database up
-   first, pulls (or builds) the new images and restarts `control-plane` and `workspaces`. It warns
+1. **Back up and update.** Run `scripts/update.sh` as for any update. It backs up the database
+   first, pulls (or builds) the new images, and restarts `control-plane` and `workspaces`. It warns
    when `COMPOSE_PROFILES` still names `improvements` and when the old containers still exist; that
    is expected at this point.
 
@@ -90,9 +91,9 @@ Synology Container Manager (DSM).
    docker volume rm halley_halley-builds halley_halley-canary-workspaces halley_halley-developer
    ```
 
-   If they were folders next to the compose file (the production compose file keeps its data in
+   If they were folders next to the Compose file (the production Compose file keeps its data in
    folders), delete those folders instead, for example in File Station
-   (`/volume1/docker/halley/builds`, `canary-workspaces` and `developer`), if you created
+   (`/volume1/docker/halley/builds`, `canary-workspaces`, and `developer`), if you created
    them.
 
 5. **Remove the image.**
@@ -102,7 +103,7 @@ Synology Container Manager (DSM).
    docker image prune
    ```
 
-   `docker image prune` removes images no container uses any more (it asks before removing
+   `docker image prune` removes images no container uses anymore (it asks before removing
    anything). In Container Manager: **Image**, select `vrwarp/halley-developer`, **Delete**.
 
 6. **Clean up `.env`** (below), and remove the `/next/` reverse-proxy rule if you made one (below).
@@ -110,7 +111,7 @@ Synology Container Manager (DSM).
 ### Clean up `.env`
 
 Remove `improvements` from `COMPOSE_PROFILES`; delete the line if it was the only profile. Then
-delete these keys if they are there. They do nothing any more:
+delete these keys if they are there. They do nothing anymore:
 
 - `HALLEY_CODE_REPO`, `HALLEY_CODE_BASE_BRANCH`, `HALLEY_CODE_UPSTREAM_REPO`,
   `HALLEY_DEV_LOCAL_CODE_REPO`
@@ -122,8 +123,9 @@ delete these keys if they are there. They do nothing any more:
 - `CANARY_WORKSPACES_MEMORY_LIMIT`, `CANARY_MAX_ACTIVE_WORKSPACES`, `CANARY_WARM_POOL_SIZE`
 - `HALLEY_E2E_WATCHDOG_MS` (it was only there for the developer's browser tests)
 
-Keep `HALLEY_IMPROVEMENTS` (now `reports` or `off`), `HALLEY_BUILD_SHA` (an install built from
-source still uses it) and everything else.
+Keep `HALLEY_BUILD_SHA` (an install built from source still uses it) and everything else. Once you
+are on the Halley Help release, you can delete `HALLEY_IMPROVEMENTS` as well (see "Halley Help
+replaces reports" above).
 
 ### Credentials the developer used
 
@@ -151,10 +153,10 @@ docker ps --format '{{.Names}}'
 lists exactly two Halley containers, `…-control-plane-1` and `…-workspaces-1`. In Container
 Manager, **Container** shows the same two running. Then open
 `<your Halley address>/api/health/doctor`: it should report no
-error. (After the Halley Help release, reports are help cases under
+errors. (After the Halley Help release, reports are help cases under
 **My help**; see "Halley Help replaces reports" above.)
 
-### If you skip the clean-up
+### If you skip the cleanup
 
 The update itself works without steps 3 to 6, but the old `canary-workspaces` and `developer`
 containers keep running with nothing to talk to, and keep their memory (up to 8 GB between them)
@@ -166,6 +168,6 @@ step 3 when you can. `scripts/update.sh` reminds you at every update while they 
 `scripts/update.sh --rollback` returns to the images that ran before, and the database backup it
 made can be restored (the script prints how). Without restoring that backup, going back to the
 earlier release does not bring back what this release removed: the developer's changes, its queue
-and spending, invitations, what was on the improved version and the earlier conversations kept for
+and spending, invitations, what was on the improved version, and the earlier conversations kept for
 drafts that moved between versions are gone from the database, and removed volumes are gone for
 good.

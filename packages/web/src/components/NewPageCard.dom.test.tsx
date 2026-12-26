@@ -43,12 +43,12 @@ describe('NewPageCard', () => {
     const question = screen.getByRole('group', { name: 'Delete this page?' });
     expect(question.textContent).toContain('Delete this page?');
     // the question stands in for the buttons: nothing else to press by mistake
-    expect(screen.queryByRole('button', { name: 'Retry writing content' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try writing content again' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByRole('group', { name: 'Delete this page?' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Retry writing content' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try writing content again' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete page' })).toBeTruthy();
   });
 
@@ -88,7 +88,7 @@ describe('NewPageCard', () => {
     again({ ...failed, status: 'writing' });
     again(failed);
     expect(screen.queryByRole('group', { name: 'Delete this page?' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Retry writing content' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try writing content again' })).toBeTruthy();
   });
 
   it('offers no recovery buttons to someone who cannot edit', () => {

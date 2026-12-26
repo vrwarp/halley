@@ -211,8 +211,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
       broadcastToSession(sessionId, {
         type: 'error',
         message: oom
-          ? 'Your workspace ran out of memory and stopped. It will restart when you continue editing.'
-          : 'Your workspace stopped unexpectedly. It will restart when you continue editing.',
+          ? 'Your draft ran out of memory and stopped. It will restart when you keep editing.'
+          : 'Your draft stopped unexpectedly. It will restart when you keep editing.',
       });
       broadcastToSession(sessionId, { type: 'session_meta_updated' });
     }

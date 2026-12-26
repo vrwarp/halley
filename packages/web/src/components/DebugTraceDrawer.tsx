@@ -75,7 +75,7 @@ export function DebugTraceDrawer({
       const data = await api.getDebugTrace(sessionId);
       setTrace(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load debug trace');
+      setError(err instanceof Error ? err.message : 'Try again in a moment.');
     } finally {
       setLoading(false);
     }
@@ -126,7 +126,7 @@ export function DebugTraceDrawer({
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       triggerDownload(`halley-trace-${safeSlug(sessionTitle)}-${stamp}.zip`, blob);
     } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'Failed to download debug trace');
+      setDownloadError(err instanceof Error ? err.message : 'Try again in a moment.');
     } finally {
       setDownloading(false);
     }
@@ -146,10 +146,10 @@ export function DebugTraceDrawer({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-stone-900 truncate">
-                Agent Debug Trace
+                Agent debug trace
               </h2>
               <p className="text-[11px] text-stone-500 truncate">
-                Full prompts, tool calls, outputs &amp; responses for &ldquo;{sessionTitle}&rdquo;
+                Full prompts, tool calls, outputs, and responses for "{sessionTitle}"
               </p>
             </div>
           </div>
@@ -178,7 +178,8 @@ export function DebugTraceDrawer({
             <button
               type="button"
               onClick={onClose}
-              title="Close debug panel"
+              title="Close debug trace"
+              aria-label="Close debug trace"
               className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/70 hover:text-stone-900"
             >
               <X className="h-4 w-4" />
@@ -205,7 +206,7 @@ export function DebugTraceDrawer({
                 <code className="font-mono">{trace.modelId}</code> ({trace.thinkingLevel})
               </span>
               <span>
-                <strong className="text-stone-800">Tone:</strong> {trace.persona}
+                <strong className="text-stone-800">Wording:</strong> {trace.persona}
               </span>
               <span>
                 <strong className="text-stone-800">Cost:</strong> ${trace.usageUsd.toFixed(4)}
@@ -473,7 +474,7 @@ function TraceEntryCard({
             className="inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-800"
           >
             {copiedId === entry.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-            Copy
+            {copiedId === entry.id ? 'Copied' : 'Copy'}
           </button>
         </div>
 
@@ -529,7 +530,7 @@ function TraceEntryCard({
               className="inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-800"
             >
               {copiedId === entry.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              Copy
+              {copiedId === entry.id ? 'Copied' : 'Copy'}
             </button>
           )}
         </div>
@@ -537,7 +538,7 @@ function TraceEntryCard({
         {entry.thinking && (
           <details className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
             <summary className="cursor-pointer text-[11px] font-medium text-stone-600">
-              Thinking ({entry.thinking.length.toLocaleString()} chars)
+              Thinking ({entry.thinking.length.toLocaleString()} {entry.thinking.length === 1 ? 'char' : 'chars'})
             </summary>
             <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-stone-600">
               {entry.thinking}
@@ -580,7 +581,7 @@ function TraceEntryCard({
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
-                    Args
+                    {copiedId === `${entry.id}-call-${i}` ? 'Copied' : 'Copy args'}
                   </button>
                 </div>
                 <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-stone-800">
@@ -616,7 +617,7 @@ function TraceEntryCard({
             <span className="font-mono text-[10px] text-stone-400">{entry.toolCallId}</span>
           )}
           <span className="font-mono text-[10px] text-stone-400">
-            {out.length.toLocaleString()} chars
+            {out.length.toLocaleString()} {out.length === 1 ? 'char' : 'chars'}
           </span>
         </div>
         <button
@@ -625,7 +626,7 @@ function TraceEntryCard({
           className="inline-flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-900"
         >
           {copiedId === entry.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-          Copy output
+          {copiedId === entry.id ? 'Copied' : 'Copy output'}
         </button>
       </div>
       {toolImages.length > 0 && (

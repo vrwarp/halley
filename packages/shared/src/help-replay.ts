@@ -121,7 +121,7 @@ export interface HelpReplayServerInput {
   msg?: string | null;
 }
 
-export const PREVIEW_NOT_RECORDED_NOTE = "The site preview inside the editor can't be recorded. It shows as a grey box.";
+export const PREVIEW_NOT_RECORDED_NOTE = "The site preview inside the editor can't be recorded. It shows as a gray box.";
 
 // ---------------------------------------------------------------------------------------------
 // The step strip: one line per event, plain and masked
@@ -154,7 +154,7 @@ export function stepStripLine(ex: ExportableHelpEvent, v: StripCheck = identity)
 function previewLoadLine(cause: PreviewLoadCause, sinceMs?: number): string | null {
   if (cause === 'navigate') return null;
   if (cause === 'open') return 'preview opened';
-  return `preview reloaded: ${cause}${sinceMs === undefined ? '' : ` (${(sinceMs / 1000).toFixed(1)} s after the load before)`}`;
+  return `preview reloaded: ${cause}${sinceMs === undefined ? '' : ` (${(sinceMs / 1000).toFixed(1)} s after the previous load)`}`;
 }
 
 const PREVIEW_CAUSE_WORDS: Record<Exclude<PreviewLoadCause, 'open' | 'navigate'>, string> = {
@@ -164,17 +164,17 @@ const PREVIEW_CAUSE_WORDS: Record<Exclude<PreviewLoadCause, 'open' | 'navigate'>
   page_action: 'a page was changed or finished',
   turn_end: 'the assistant finished',
   checkpoint: 'a change was saved',
-  resumed: 'the preview was paused before',
+  resumed: 'the preview had been paused',
   reconnect: 'the connection came back',
   recovery: 'the page had not loaded properly',
   starting: 'the preview was still starting',
   server_ready: 'the preview had started',
-  file_change: 'a file of the site changed',
+  file_change: 'a site file changed',
   missed_change: 'a change was noticed late',
   server_restart: 'the preview server had restarted',
-  dev_server: 'the preview server asked for it, without a change we know of',
+  dev_server: 'the preview server asked for it, with no known file change',
   edit: 'an edit needed it',
-  edit_conflict: 'the text had changed meanwhile',
+  edit_conflict: 'the text had changed in the meantime',
   other: 'the editor asked for it',
   unexplained: 'Halley does not know why',
 };
@@ -270,6 +270,10 @@ const ACTION_WORDS: Record<string, string> = {
   'preview.restart': 'Restarted the preview',
 };
 
+function withIndefiniteArticle(noun: string): string {
+  return /^[aeiou]/i.test(noun.trim()) ? `an ${noun}` : `a ${noun}`;
+}
+
 /** One event in plain words (inside the church; never words the person typed), or null. */
 export function stepPlainLine(ev: HelpEvent): string | null {
   switch (ev.kind) {
@@ -281,9 +285,9 @@ export function stepPlainLine(ev: HelpEvent): string | null {
     case 'tap':
       // Help's own controls in Help's words ("In Help: Close Help"), never as ids
       if (ev.label && isHelpOwnEvent(ev)) return `In Help: ${ev.label.startsWith('help-answer-') ? 'chose an answer' : labelWords(ev.label)}.`;
-      return `Tapped ${ev.label ? labelWords(ev.label) : `a ${ev.role}`}${ev.disabled ? ' (it was greyed out)' : ''}.`;
+      return `Tapped ${ev.label ? labelWords(ev.label) : withIndefiniteArticle(ev.role)}${ev.disabled ? ' (it was grayed out)' : ''}.`;
     case 'request':
-      if (ev.outcome === 'ok') return /^(POST|PUT|PATCH|DELETE)$/.test(ev.method) && !isHelpOwnEvent(ev) ? `Halley took it (${ev.status ?? 200}).` : null;
+      if (ev.outcome === 'ok') return /^(POST|PUT|PATCH|DELETE)$/.test(ev.method) && !isHelpOwnEvent(ev) ? `Halley received it (${ev.status ?? 200}).` : null;
       if (ev.outcome === 'hanging' || ev.outcome === 'timeout') return "Halley didn't answer.";
       if (ev.outcome === 'network_error') return "The device couldn't reach Halley.";
       if (ev.outcome === 'aborted') return null;
@@ -317,7 +321,7 @@ export function personStepLine(ev: HelpEvent, failed: boolean): string | null {
     case 'screen':
       return `You opened ${SCREEN_WORDS[ev.screen] ?? ev.screen.replace(/[-_]/g, ' ')}.`;
     case 'tap':
-      return ev.label ? `You pressed ${labelWords(ev.label)}${ev.disabled ? ' (it was greyed out)' : ''}.` : null;
+      return ev.label ? `You pressed ${labelWords(ev.label)}${ev.disabled ? ' (it was grayed out)' : ''}.` : null;
     case 'intent': {
       const w = ACTION_WORDS[ev.action];
       return w ? `You ${w.charAt(0).toLowerCase()}${w.slice(1)}.` : null;

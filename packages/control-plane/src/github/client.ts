@@ -170,10 +170,10 @@ export interface CiRunInfo {
   htmlUrl?: string;
 }
 
-/** Thrown when a re-run is requested but `HALLEY_ACTIONS_GITHUB_TOKEN` is not set. */
+/** Thrown when a rerun is requested but `HALLEY_ACTIONS_GITHUB_TOKEN` is not set. */
 export class ActionsTokenMissingError extends Error {
   constructor() {
-    super('Re-running GitHub workflows is not enabled: set HALLEY_ACTIONS_GITHUB_TOKEN (a fine-grained token with only Actions read & write on this repository).');
+    super('Rerunning GitHub workflows is not enabled: set HALLEY_ACTIONS_GITHUB_TOKEN (a fine-grained token with only Actions "Read and write" on this repository).');
     this.name = 'ActionsTokenMissingError';
   }
 }
@@ -183,7 +183,7 @@ const INFRA_CONCLUSIONS = new Set(['cancelled', 'timed_out', 'startup_failure', 
 /** Steps that only set up the machine: a failure there is not about the change. */
 const SETUP_STEP_RE = /^(set up job|complete job|post |run actions\/checkout|checkout|run actions\/setup-node|set ?up node|setup node|use node|install dependencies|run npm ci|npm ci|run npm install|npm install|cache|run actions\/cache)/i;
 /** Log text GitHub or npm prints when the machine or network failed. */
-const INFRA_TEXT_RE = /runner has received a shutdown signal|lost communication with the server|the operation was canceled|no space left on device|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|npm (ERR!|error) (network|code E(CONNRESET|TIMEDOUT|AI_AGAIN|NOTFOUND))|50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)|internal server error/i;
+const INFRA_TEXT_RE = /runner has received a shutdown signal|lost communication with the server|the operation was canceled|no space left on device|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|npm (ERR!|error) (network|code E(CONNRESET|ETIMEDOUT|AI_AGAIN|NOTFOUND))|50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)|internal server error/i;
 
 /** Text from failed checks that points at GitHub's machines or network rather than the change. */
 export function looksLikeInfraFailureText(text: string | undefined | null): boolean {
@@ -205,7 +205,7 @@ export class GitHubApiError extends Error {
 export class WorkflowTokenMissingError extends Error {
   constructor() {
     super(
-      'Creating workflow branches is not enabled: set HALLEY_WORKFLOW_GITHUB_TOKEN to a separate fine-grained token with Contents and Workflows read & write on this repository. Until then, copy the YAML and apply it on GitHub.',
+      'Creating workflow branches is not enabled: set HALLEY_WORKFLOW_GITHUB_TOKEN to a separate fine-grained token with Contents and Workflows "Read and write" on this repository. Until then, copy the YAML and apply it on GitHub.',
     );
     this.name = 'WorkflowTokenMissingError';
   }
@@ -719,7 +719,7 @@ export class GitHubService {
       return {
         state: 'failed',
         totalCount,
-        failedSummary: `GitHub checks failed: ${names}`,
+        failedSummary: `GitHub's checks did not pass: ${names}`,
         failedLogs: details || names,
         maxCheckRunId,
       };
@@ -767,10 +767,15 @@ export class GitHubService {
           });
           if (pr?.merged && pr.mergeCommitSha) return pr.mergeCommitSha;
           if (status === 409 && pr && input.headSha && pr.headSha !== input.headSha) {
+            logger.warn('github: pull request head changed before merge', {
+              prNumber: input.prNumber,
+              actualHeadSha: pr.headSha,
+              expectedHeadSha: input.headSha,
+            });
             throw new GitHubApiError(
               409,
               `/repos/${owner}/${repo}/pulls/${input.prNumber}/merge`,
-              `Pull request head changed (${pr.headSha.slice(0, 7)}), refusing to merge unverified commit ${input.headSha.slice(0, 7)}`,
+              'The pull request changed before merging, so Halley stopped to avoid publishing unchecked changes.',
             );
           }
         }

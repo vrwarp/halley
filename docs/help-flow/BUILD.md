@@ -16,14 +16,14 @@ the server-side evidence collector. No Help UI yet.
   `screen`, `intent`, `tap`, `request`, `live_message`, `live_connection`, `preview_load`, `assistant_run`,
   `error`, `freeze`, `console_error`, `service_worker`, `network`, `device`, `recorder`, `repeat`.
 - **Two zones by construction.** Top-level fields only accept ids, codes, enums, numbers, route
-  templates, fixed labels and normalised stack frames (patterns and enums, objects are strict).
+  templates, fixed labels and normalized stack frames (patterns and enums, objects are strict).
   Free text may only live in the optional `inside` object (`message`, `stack`, `path`, `detail`).
   `toExportableEvent(ev)` drops `inside` and re-checks against `ExportableHelpEventSchema`
   (strict, no `inside` allowed); it returns `null` if anything would not pass. The export gate
   (a later slice) should use it.
 - Helpers: `parseHelpEvent`, `routeTemplate(path)` (literal words only from `HALLEY_ROUTE_WORDS`,
   everything else `:x`; `/p/<id>/…` becomes `/p/:x/*`; query dropped), `normalizeStack(stack)`
-  (Halley's own frames as `{file, line, col, fn}`, e.g. `assets/index-Ab12.js` or
+  (Halley's own frames as `{file, line, col, fn}`, e.g., `assets/index-Ab12.js` or
   `control-plane/dist/routes/publish.js`; anything else one `<external>` frame).
   `control-plane/test/help-route-words.test.ts` fails when a new route word is missing.
 - `FrozenCaseSchema` / `FrozenCase`: `{v, code, createdAt, expiresAt, deviceId, trigger, events}`.
@@ -33,7 +33,7 @@ the server-side evidence collector. No Help UI yet.
 
 ### Reference codes (`packages/shared/src/reference-code.ts`)
 
-Format `HLP-DDDN-NRRC`, e.g. `HLP-7K2Q-M4XA`: `DDD` the UTC day since 2025-01-01 (base 24, good
+Format `HLP-DDDN-NRRC`, e.g., `HLP-7K2Q-M4XA`: `DDD` the UTC day since 2025-01-01 (base 24, good
 until 2062), `NN` the device's short id, `RR` randomness, `C` a Luhn mod-24 check character
 (catches every single wrong character). Alphabet `23456789ACDEFHJKMNPRTWXY` (no 0/O, 1/I/L, B/8,
 S/5, Z/2, G/6, Q, U/V). Made on the device, offline; the device never repeats a code it made
@@ -67,7 +67,7 @@ random characters (about 1 in 330,000 per pair of codes made that day).
   `runId = submit's requestId`), so the assistant turn's lines carry the run id.
 - Assistant runs: `createAssistantRunTracker` records `assistant_run` start/end with
   `runId` = the `submit_input` `requestId`, and the outcome (`ok`, `error`, `aborted`).
-- Control plane: honours a well-formed incoming `X-Request-Id` (`resolveRequestId`), echoes it,
+- Control plane: honors a well-formed incoming `X-Request-Id` (`resolveRequestId`), echoes it,
   and sends `X-Halley-Time` on every response (`control-plane/test/help-trace.test.ts`).
 
 ### Flight recorder (`packages/web/src/help/`)
@@ -79,8 +79,8 @@ random characters (about 1 in 330,000 per pair of codes made that day).
   `t`, `cases` keyed by code, `meta`), or `MemoryRecorderStore`.
 - Limits (`RECORDER_LIMITS`, overridable per instance): window 10 min, ~5 MB, frozen cases 7 days
   (max 30, each up to 512 KB of the newest events, one per failure kind/route/status a minute), hanging 30 s, freeze 2 s, overhead budget
-  2 % of wall time per 10 s, 5 own errors, 5 freezes a minute, heap 90 %, flush every 1 s, a
-  repeated failure summarised after 30 s quiet.
+  2% of wall time per 10 s, 5 own errors, 5 freezes a minute, heap 90%, flush every 1 s, a
+  repeated failure summarized after 30 s quiet.
 - API for later slices:
   - `record(input)`, `recordIntent(action, ref?)`, `recentIntent()`,
     `nextRequestId()`, `nextMessageId()`.
@@ -140,13 +140,14 @@ Layout under the log directory:
   `runner/` (JSON lines as they are, other lines wrapped with `stream`) and a crash note on every
   unexpected runner exit (`writeRunnerCrashNote`; in-flight ids from the runner's fatal line, else
   the request ids in its last minute of lines). The runner's fatal line names its in-flight ids.
-- Docker: both Compose files mount a `halley-logs` volume at `/logs` in **both** containers and
+- Docker: both Compose files mount `/logs` in **both** containers (`halley-logs:/logs` in
+  `docker-compose.yml`; updated to bind mount `./logs:/logs` in `docker-compose.prod.yml`) and
   set `HALLEY_LOG_DIR=/logs`; the entrypoints create and own it. The collector in the control
   plane therefore reads the supervisor's and runners' files too.
 
 ### Structured log codes
 
-- Every server error line has a `code` (written right after `level`), e.g.
+- Every server error line has a `code` (written right after `level`), e.g.,
   `PUBLISH_FAILED`, `SESSION_START_FAILED`, `RUNNER_EXITED_UNEXPECTEDLY`, `LOG_GAP`.
   Numbers and ids are typed fields (`exitCode`, `durationMs`, `requestId`, `runId`).
 - `scripts/check-log-codes.mjs` (`pnpm check:log-codes`, run first in `pnpm test`) fails when a
@@ -732,7 +733,7 @@ container) hold throughout.
   `HELP_DISK_FULL`) and the health lens (`disk_full`); `preview_down` in the preview proxy
   (`PREVIEW_STOPPED_HTML`, Halley's own 503 page with **Get help** to
   `/offline.html#preview=<sid>`) and the preview lens. Routes (admins): `GET|PUT|DELETE
-  /api/help/practice`. Every status carries `practice`, so every screen is labelled.
+  /api/help/practice`. Every status carries `practice`, so every screen is labeled.
 - **Intake** (`help/service.ts`): the waiting tray's `trayId` is remembered per case
   (`tray_ids_json`): a step sent twice (page and Background Sync) is taken once. `queued` fills
   `queued_json` (happened at = device time + measured clock offset, capped at arrival).
@@ -924,7 +925,7 @@ gets the masked step strip and an admin-only link; unmasked viewing by the perso
   deduplicated, and sets `help:replay-attached` on the case's issue when the first medium layer
   arrives after it opened (`HelpIssues.replayAttached`, an `update_issue` through the outbox).
 - **Shedding** (`shedding()`): a full disk (or the practice switch's `disk_full`) sheds both medium
-  layers; Help's cap 90 % used sheds A, 97 % both; more than `HALLEY_HELP_REPLAY_LOAD` (8) replays in
+  layers; Help's cap 90% used sheds A, 97% both; more than `HALLEY_HELP_REPLAY_LOAD` (8) replays in
   10 s (the reconnect storm) sheds A. One case keeps at most `replayCaseMb`: the oldest A frames go
   first, then the oldest B states. An `ENOSPC` while writing sheds both. The step strip (intake) and
   the server's lines are never touched; each shed layer says why in plain words (`SHED_WORDS`).
@@ -975,25 +976,25 @@ gets the masked step strip and an admin-only link; unmasked viewing by the perso
 
 ### Web
 
-- **Recorder** (`recorder.ts`): the medium layers stay within `mediumShare` (40 %) of the device's
+- **Recorder** (`recorder.ts`): the medium layers stay within `mediumShare` (40%) of the device's
   bytes (oldest A frames trimmed before B states, never core events); `shedMedium('a'|'b')` for the
-  rest of the page load when its overhead passes 60 % / 85 % of the budget, the kept bytes 85 % /
-  95 %, the heap 75 % / 85 %, or (A only) storage is memory-only, before the recorder itself would
+  rest of the page load when its overhead passes 60% / 85% of the budget, the kept bytes 85% /
+  95%, the heap 75% / 85%, or (A only) storage is memory-only, before the recorder itself would
   turn off; `mediumAllowed`, `noteWork(ms)` (capture's cost counts), `status().medium`. A frozen case
   keeps its core events (512 KB) first and medium events within `maxCaseMediumBytes` (384 KB).
 - **Capture** (`replay/capture.ts`, installed by `installHelpRecorder`): `setReplayState(part)` (the
   editor reports its draft, title and last six chat turns; the sheet its card id, rhythm and line),
   `captureReplayFrame`. B on screen changes, taps, failures, state reports and settled mutations; A
   likewise, at most one a second (failures excepted), skipped when unchanged; inputs never with their
-  value, images grey, iframes as `frame` (the preview: `/p/` or "preview" in its title), 800 nodes at
-  most, colours for big pieces and controls (≤ 150 computed styles).
+  value, images gray, iframes as `frame` (the preview: `/p/` or "preview" in its title), 800 nodes at
+  most, colors for big pieces and controls (≤ 150 computed styles).
 - **The core case first**: `deviceEvidence` leaves medium events out; `mediumEvidence(recorder,
   frozen, budget)` (B first, up to half; then the newest A frames) goes with `sendReplay(code,
   frozen)` after filing and again when Help closes (`replay/send.ts`, `helpApi.uploadReplay`).
 - **Views** (`replay/ReplayView.tsx`): `ReplayView` (layers line with the clock offset, notes and
   why, the scrubber with ‹ ›, the storyboard, *What they saw (rebuilt from Halley's state)*
   (`StateView`), *The Halley page (masked recording)* (`FrameView`, masked until **Show words**;
-  the preview a labelled hatched box), the step list, *Halley's server at this moment* with joined
+  the preview a labeled hatched box), the step list, *Halley's server at this moment* with joined
   lines bold), `Storyboard` (red ring, **It went wrong here**, a big arrow for the person),
   `ReplaySection` on every case page (**What happened (replay)**, **Watch it**; opens at `#replay` or
   after "See the full replay"). `replay/OwnReplay.tsx`: **Want to see what happened?** on every
@@ -1019,9 +1020,9 @@ developer's case page shows "Replay now passes ✓" above **Approve and send** �
 
 - **B "re-renders the real components with placeholder text"**: B is rebuilt from Halley's own
   recorded state into a schematic Halley screen (`StateView`: the screen, the draft's chips, the
-  greyed-out controls by their labels, notices, the Help card, the chat turns) rather than mounting
+  grayed-out controls by their labels, notices, the Help card, the chat turns) rather than mounting
   the editor's real components (which need a live draft, a runner and a preview). Words show for the
-  people allowed to watch; masked, they are grey blocks.
+  people allowed to watch; masked, they are gray blocks.
 - **A is keyframes, not a mutation stream**: a masked frame at each moment that matters and when the
   page settles, rather than rrweb-style incremental mutations. It keeps the device within its budget
   and is simple to mask by construction; it can miss something that appeared and vanished within a
@@ -1042,7 +1043,7 @@ developer's case page shows "Replay now passes ✓" above **Approve and send** �
 - Help-lite now bundles the capture module through `instrument.ts` (a few KB, no React).
 - Owner questions: (1) should the issue's admin link be a full address (that needs the gate to allow
   Halley's own public address)? (2) should **Approve and send** wait for "Replay now passes ✓"
-  (with a way round when the problem can't be replayed locally)?
+  (with a way around when the problem can't be replayed locally)?
 
 ## Slice 6 handover
 
@@ -1116,7 +1117,7 @@ prepare hides what it prepared, `2c0a109`. 3 two goals at once, `2c0a109`. 4 "I'
 to Send it, `4ad5ba9`. 5 the footer takes half the screen, `4ad5ba9`. 6 Try again drops him at the
 top, `2c0a109`.
 Should fix: 1 phone tracker, `c1613fc`. 2 the tray never says Sent, `e52c513` / `c1613fc`. 3 offline report
-mislabelled, `5185edf`. 4 Simple mode, `e52c513`. 5 "Didn't work" by Send, `5185edf`. 6 welcome
+mislabeled, `5185edf`. 4 Simple mode, `e52c513`. 5 "Didn't work" by Send, `5185edf`. 6 welcome
 back when and where: not changed (owner decision 14, above). 7 preview stopped but lights fine,
 `e52c513`. 8 "Fixed it" ends there, `4ad5ba9`. 9 Text Joy below the fold, `e52c513` ("Tell
 someone" above the optional pick). 10 Help's taps in his replay and repro, `34c7419` / `5ec6969`.
@@ -1160,13 +1161,13 @@ struggle pulse on scrubbing, `34c7419`. 12 the recorder-off message blames the d
 
 Blocking: 1 "seen live" points at the wrong requests, `5ec6969` (exact id match; e2e in
 `afe9217`). 2 triage blames the wrong layer, `5ec6969`. 3 the evidence misses the failure,
-`5ec6969`. 4 other people's traffic, `5ec6969` (labelled "not matched by request id", counts
+`5ec6969`. 4 other people's traffic, `5ec6969` (labeled "not matched by request id", counts
 only). 5 the fingerprint splits one bug, `5ec6969` (v2: minified names dropped to the file, the
 status code, Help's own steps left out); source maps: owner-wait. 6 repro passes without
 reproducing, `a3f68bf`. 7 Halley and GitHub disagree, `5ec6969`. 8 a held case never reaches him,
 `5ec6969` (opens without the field, says which and why; e2e in `afe9217`; the technical summary
 the gate refuses is now named too, `afe9217`). 9 rehearsals open real, unmarked, critical issues,
-`c1613fc` / `5ec6969` (marked, labelled, left open; close-on-practice-end is a setting, off). 10 one
+`c1613fc` / `5ec6969` (marked, labeled, left open; close-on-practice-end is a setting, off). 10 one
 502 on one phone is "critical", `5ec6969` (severity from the evidence).
 Should fix: 1 the case page leads with the person, `5ec6969` (disagreement above). 2 numbers,
 `5ec6969`. 3 Seen goes stale on +1, `5ec6969`. 4 goal not known, `5ec6969`. 5 the issue stays
@@ -1230,7 +1231,7 @@ as a card); a second typed turn is for the next walkthrough to capture.
 ### Owner-wait items, unchanged
 
 Approve-and-send blocking; source maps on the server; rehearsal issue auto-close / Halley-only
-(left open, labelled; close-on-practice-end is a setting, default off); a real stop-the-server
+(left open, labeled; close-on-practice-end is a setting, default off); a real stop-the-server
 rehearsal; the practice switch logging faults server-side; undo for mis-tapped reports; opening
 the short card by itself on failure; quick card default on phone; "Try it while I watch" default;
 volunteers seeing the lights chain; "Restart my draft" for every volunteer; the progress meter;
@@ -1262,7 +1263,7 @@ documents reviewed against it). Commits, oldest first:
 
 ### The decisions
 
-- **23** Approve and send waits (`dda3629`). The button is greyed out until the replay check reads
+- **23** Approve and send waits (`dda3629`). The button is grayed out until the replay check reads
   "failed before ✓ · passes after ✓" (`replayCheckProvesFix`), with *Approve and send waits for the
   replay check* above it. **Can't be replayed, send anyway** sends with one tap; the message keeps
   `sentAnyway` (who, when, why) and the issue gets "**Sent without a replay check.**" naming the
@@ -1297,7 +1298,7 @@ documents reviewed against it). Commits, oldest first:
   health poll) don't log.
 - **31** Time-window lines in full (`2b86deb`): every line of the window goes (allowlisted fields,
   other sessions' request ids included), each line from another session marked `notMatchedById`,
-  the section labelled "not matched by request id" with how many came from other sessions; the
+  the section labeled "not matched by request id" with how many came from other sessions; the
   counts-only `otherTraffic` of fix round 1 is gone.
 - **32** Stuck cases by hand (`2b86deb`): **Send to the developer** on a stuck case for editors and
   admins (`sendCase(…, 'contact')`); it still never goes by itself.
@@ -1379,7 +1380,7 @@ with `HALLEY_HELP_PRACTICE_QUICK=1` (the e2e).
 - `help-broken.test.ts` "joins it" raced (two cases sent at once could open the outage issue in
   either order; only one carries the help page's check); they are sent in order now (`338ca3f`).
 - Decision 31 changes what an issue may carry for time-window cases: other sessions' request ids and
-  routes now go to GitHub (labelled). They are Halley's own ids and route templates, never names,
+  routes now go to GitHub (labeled). They are Halley's own ids and route templates, never names,
   words or user ids.
 - The tucked Help tab first swapped its "?" for "Help" as the pointer arrived, which removed the
   node the press began on, so the tap was lost (the full e2e's phone pointing test caught it). Both
@@ -1411,7 +1412,7 @@ for the "That didn't work" pill only, and a person's full replay is a person's v
 | J Stuck-note honesty | `2354348`, `da54f1c` (48) | The tray pill asks where the report went: "reached Sam" only when it did; a stuck note "is in Halley for Joy. It didn't go to Sam."; it goes after 20 s. A stuck note's receipt says "What stays in Halley for the office:". (48) a report that waited on the phone because Halley was failing always goes to the developer. |
 | K Help never covers | `572e804` | The tab stays its small "?" over content while pulsing; the tuck check samples the whole tab; news is a dot on the tab and a line in the sheet; reduced motion gets a still ring; the "Done" strip docks at the top and goes after a few seconds; a "Next: …" strip goes with its screen; "Didn't work" beside the assistant asks what didn't work; no "I'm not sure" on the quick card. |
 | L Recorder off | `bd3504f`, shrunk by `ec30304` (decision 65) | With Help's notes off, a failure Help opened from is named as unseen, never "everything is fine"; "Want to see what happened?" is hidden when nothing was kept. After decision 65 "off" only happens when the recorder turns itself off to protect the device. |
-| M Typed words | `aa1ef5a` | "So: “…”. Right?" reads back the person's own words; a matched answer is said quietly under them. |
+| M Typed words | `aa1ef5a` | 'So: "…". Right?' reads back the person's own words; a matched answer is said quietly under them. |
 | B One code | `e3f70e3` (decision 44) | "That didn't work" right after its action failed, and the pulsing tab, open Help on that failure's case: the error card's code is the case's code. |
 
 ### Owner decisions 42 to 57
@@ -1459,7 +1460,7 @@ tables `help_asks`, `help_brief_examples`, `help_pseudonyms`; columns `help_case
 | 66 `/ask` and numbered email questions | `fdcaf09` | The `/ask` comment and its parser, the tap-question on the person's case, Joy's card and the developer's page, `POST /asks/:id/answer`, `HelpAsk*` schemas, `help_asks`; the numbered questions emailed to someone who wrote in (`HELP_EMAIL_QUESTIONS`, `emailQuestionsText`, `parseNumberedAnswers`) and the `/ask` line in the brief's footer. A reply on a Help email thread now goes into the case as the person's words (`emailReply`). |
 | 60 Listen closer and the helped stream | `ef482fb` | The admin's **Listen closer** panel, `GET/POST/DELETE /listen`, `HelpListen*` schemas, the stored setting, `highDetailUntil` in the status, the access log's person/draft lookup, `markHelped`/`startHelpedStream` (live steps sent for an hour after **Ask … now**). **Try it while I watch** keeps its debug lines. **Help them now** ticks only from steps the device already sent and says "Ask them to say when each step is done." |
 | 59 Still happening?, heartbeat, confirmed fixed, 👍/👎 examples, Person #N | `f292ea6` | The one-tap "Still happening?" (route, tracker field, GitHub comment), "Still on the developer's list.", the confirmed-fixed comment, `brief:useful`/`brief:not-useful` kept as agent examples and the board's count, `Person #N` pseudonyms (the reporter is now "volunteer, iPad"). The board's "still happening" column stays: it is evidence (seen in the last hour), not the cut question. |
-| 61 fingerprint plus outages only | `5c36567` | Root-cause grouping (`rootKey`, folding by a shared server code, "grouped by root cause"), **This is the same as…** (Joy's Join box, `POST /cases/:id/same-as`), merging duplicates closed by hand on GitHub, and the case outcome `duplicate` nothing set any more. |
+| 61 fingerprint plus outages only | `5c36567` | Root-cause grouping (`rootKey`, folding by a shared server code, "grouped by root cause"), **This is the same as…** (Joy's Join box, `POST /cases/:id/same-as`), merging duplicates closed by hand on GitHub, and the case outcome `duplicate` nothing set anymore. |
 | 65 both recorder off-switches | `ec30304` | `HALLEY_HELP_RECORDER`, the admin's *Keep Help's notes on people's devices*, `helpRecorder` in `/api/auth/me`, the device's remembered kill switch and its `kill_switch` reason, "an admin switched them off". |
 | 63 identity claims; a goal per sitting | `d3c971e` | The identity a phone sent with a waiting report, filing under it, "Was this you?" (**Yes, this was me**), `POST /cases/:id/claim`, `claimed_email`; the paused goal (`activeGoal`) in `/api/help/me`, so the badge lives in the page only. The remembered identity only picks the help page's links for the person's role. |
 | 62 tray from the page only | `491e80c` | The Service Worker's Background Sync and `HELP_TRAY_SENT`, the random wait after an outage (`HALLEY_HELP_TRAY_JITTER_MS`, `jitterMs`), tray ids and the server's take-once check (`tray_ids_json`), the move from the older local-storage tray. The tray says "I'll send this as soon as Halley is back while this page is open, or next time you open Halley." on every device. Decision 48 still applies. |
@@ -1469,7 +1470,7 @@ tables `help_asks`, `help_brief_examples`, `help_pseudonyms`; columns `help_case
 
 **Decision 58 was held, as the owner asked ("stop and tell me why before deleting"):** a single page
 cannot survive a broken main bundle without its own build. The owner answered **"One build only"**:
-`/help` shares the app's build and can break with it. It was built afterwards: see "Decision 58: one page, one build" at the end.
+`/help` shares the app's build and can break with it. It was built afterward: see "Decision 58: one page, one build" at the end.
 
 Also fixed while cutting: with the confirmed-fixed column gone, an issue is read back from GitHub
 until its "fixed" message is approved (`json_extract(fixed_message_json, '$.approvedAt') IS NULL`),
@@ -1521,7 +1522,7 @@ decision 58.
   server logged a warning or error for now stays listed.
 - A person's replay drew Halley's internal names on the masked page's buttons ("answer what now");
   the person's view draws the boxes without them.
-- The GitHub e2e still expected "an admin in Halley chose" after the should-fix capitalised it.
+- The GitHub e2e still expected "an admin in Halley chose" after the should-fix capitalized it.
 
 ## Decision 58: one page, one build
 
@@ -1609,7 +1610,7 @@ then answered the panel's questions (decisions 68 to 79, recorded in CONCEPT.md 
 | A Decision 43 is never "fixed" | `d62f86f` | After "Halley is answering again", the case gets the outcome `answering_again`. The tracker, My help and the case page say "Halley is answering again. Please try once more." with no dots that run to Fixed. The GitHub issue closes as not planned, and reading it back keeps the message (never "won't change"). |
 | B `/help` after Halley's own page failed | `386ccd7` | The boot check sends `/help?from=boot`. With that (or `?code=`) and the server answering, the verdict is "Halley's server is answering, but Halley didn't open on this phone. You didn't break anything." The page offers Reload and the existing "Clear this phone's copy of Halley", not a big Open Halley, and files the report as `app_crashed` / broken. "Again" and "Halley is back, your report went." appear only if the page saw Halley away. Each line is said once: no status line repeating the verdict or the ending, one Email, the code once, one big button. The offline wording waits for the phone, the tray's own sentence is used (decision 62), and the office card says "usually works". |
 | C Replay check | `9ee5501` | "Own code" (decision 42) comes from the failure the replay checks: a server error line for its request, or, with no failing request, an error with a stack frame. A pass on the reported build clears "failed before" and is remembered (`passedOnReported`): a simulated before never counts again until a real build fails. `pnpm repro` reads the reported build from the bundle and exits 8 ("Not proof: this is the reported build"). The person hears "failed before the fix" only when the reported build ran. |
-| D Recorder order | `0dc2aa6` | The reproduction puts the typed placeholder right after the last tap on a text box, so New edit is no longer tapped while it is grey. |
+| D Recorder order | `0dc2aa6` | The reproduction puts the typed placeholder right after the last tap on a text box, so New edit is no longer tapped while it is gray. |
 | E and F Joy's hand-sent stuck case | `d1b1e05` | Decision 49's question is asked before a stuck note is sent. A part that leaks only when the whole body is checked is held on its own, never the whole issue. Joy's page says "Sent to Sam. Your reason wasn't sent: it had a name … in it." or "Not sent yet: …", never just "Sent". Her reason reads "The office added: …". "Wasn't sure" is shown without a count. |
 | G Rehearsal and real reports | `bc44fb6` | A queued, tray or office-log report is practice only if it happened inside the rehearsal (its own time, ten seconds' clock grace). When it was sent never counts. Joy's kit says "Practice cases were cleared; nobody needs telling." for a practice outage. |
 | H Outage window | `e6fba99` | A queued report keeps the phone's first failed request (`failedAt`). The window runs from the phones' first failure; office-log and email estimates never move it. An outage case's lifecycle lines keep to the outage's window. |
@@ -1629,11 +1630,11 @@ then answered the panel's questions (decisions 68 to 79, recorded in CONCEPT.md 
   - Stuck cases have no Try again.
   - Answering again keeps its own message.
 - **73** `4c6d95a`: a stuck note passed on stays quiet for the person. Their tracker reads as received until the change is in Halley, the box is "What the office sees", and nothing is said about GitHub.
-- **74** `9865c5f`: a greyed-out button's answer files nothing (only "It still seems wrong" does).
+- **74** `9865c5f`: a grayed-out button's answer files nothing (only "It still seems wrong" does).
 - **75** `78bbb62`: "It's on Joy's Help board." (never "Joy has it. Joy usually replies within a day."). No email is sent.
 - **76** `36a4f94`: "What didn't work?" takes its answer during the countdown and sends nothing early.
 - **77** `ade33c3`: the practice 502 carries Halley's mark, the request id and Halley's time. A rehearsed 5xx on a preview still shows the help page.
-- **78** `5ccfe9c`: the person's storyboard boxes show Halley's own fixed labels, with no grey bars. "This is where Halley stopped" appears once. Notices are in plain words.
+- **78** `5ccfe9c`: the person's storyboard boxes show Halley's own fixed labels, with no gray bars. "This is where Halley stopped" appears once. Notices are in plain words.
 - **79** `6b43154`: the error card and `/help` show the code on the ticket stub. The error card draws the stub itself, because it imports nothing but React and its words.
 - Not built, as decided: Try again routing back to the failing screen after "answering again".
 
@@ -1662,11 +1663,11 @@ then answered the panel's questions (decisions 68 to 79, recorded in CONCEPT.md 
 
 | Commit | What changed |
 |---|---|
-| `a6c15bf` | "I'm not sure" only on a card that asks something. A statement card ("Let's try this.") keeps the same way on as **Skip this**. A card that offers to ask a person itself (an agent card's "Ask Joy") no longer repeats **Ask … now** in its bottom row. |
+| `a6c15bf` | "I'm not sure" only on a card that asks something. A statement card ("Let's try this.") keeps the same next step as **Skip this**. A card that offers to ask a person itself (an agent card's "Ask Joy") no longer repeats **Ask … now** in its bottom row. |
 | `2874fb5` | The goal strip parks while a card that just opened for a failure, or an ending card, shows. |
 | `f29364c` | The goal badge says "step 2 of 2", not "2/2". |
 | `f8aa088` | Step 2 of "Change some words" outlines the preview (`preview.frame`), since its words are inside a frame Help can't reach. |
-| `04f503c` | The waiting tray's "Sent" note docks at the bottom centre, clear of the page's controls. A report Halley holds says "is in Halley. My help shows where it goes next." |
+| `04f503c` | The waiting tray's "Sent" note docks at the bottom center, clear of the page's controls. A report Halley holds says "is in Halley. My help shows where it goes next." |
 | `7796757` | Joy's case page has one message box: **Reply to …** / **One reply for everyone**, or **Add as an email they sent** / **Add as call notes**. The conversation has no second box for helpers. The suggested reply is the email one only (decision 51); the text-message version is gone from the card data. |
 | `cee6331` | `GET /inbound-emails` is gone; `help-scope-cuts.test.ts` keeps it gone. |
 | `6ed4b56` | Help docs reviewed, generated files rebuilt. |
@@ -1717,7 +1718,7 @@ fix is a condition, a reuse or a deletion. No route, table, setting, job or buil
 
 | Theme | Commits | What changed |
 |---|---|---|
-| A Real reports folded into a rehearsal | `ce099af` | A case that isn't practice never joins a practice outage (and the other way round), so Margaret's report is not told "practice run", not counted in Joy's kit and not blamed on `PRACTICE_SERVER_502`. Tray items filed for someone else (`onBehalfOf`) send no replay from the office computer; the case page doesn't say it waited on her device; the office's notes read "The office wrote". |
+| A Real reports folded into a rehearsal | `ce099af` | A case that isn't practice never joins a practice outage (and the other way around), so Margaret's report is not told "practice run", not counted in Joy's kit and not blamed on `PRACTICE_SERVER_502`. Tray items filed for someone else (`onBehalfOf`) send no replay from the office computer; the case page doesn't say it waited on her device; the office's notes read "The office wrote". |
 | B Export gate | `2f9dd97` | Area words, moments and the failing step are Halley's own words, never needles, so an error message saying "drafts" no longer holds "[help][broken][drafts] …". A title still held falls back to `[help] Case <code>` (decision 26). "Send without it" never marks a row sent when nothing was queued. |
 | C Proving run | `f9f0abb` | A fail on a build without the fix is a "before": said on GitHub ("Failed on the reported build"), never to the person. `--report` posts the pair as one comment, read in order. `pnpm repro` prints the ticks only on exit 0 (not on the reported build, a wrong commit or in front of Halley); a replayed recording reads "Simulated from the recording (not run)". |
 | D "Back" and "again" | `8df7102` | "Halley is answering." unless the page saw Halley away. Offline: the tray waits for the phone and the ending is "Your phone is back online. Your report went."; a Halley that answers but couldn't take it: "as soon as Halley can take it". The page's verdict is noted as "The help page said: …", never a choice; what was typed as the goal is the goal. The remembered real-stop banner says "is stopped on purpose" once the moment passed; the status line and the admin's real-stop text say it waits. |
@@ -1740,7 +1741,7 @@ fix is a condition, a reuse or a deletion. No route, table, setting, job or buil
 
 - **[OWNER], waiting for answers:** "Your report helped 1 person" (Imani Q2); the outage ending's "It's fixed" vs decision 72 (Pat Q2); practice issues closed as not planned (Developer Q1, Ken SF6); the agent's technical summary kept or dropped (Developer Q2); a reported build that both passed and failed (Ken Q1); a WebKit run of offline `/help` (Blackout Q1); who sees the office-log link on `/help` (Pat Q1, Joy SF4); "Carry on" after Ask Joy (Expander Q1); hints on the two preview fixes (Tomás Q1); the stub on "Help stopped on this screen" (Expander Q2). Theme F was built as a decision-73 fix; Ruth's and Imani's question about it is still open to the owner (one condition back if the owner wants it shown).
 - **[SCOPE?], not built:** a masked input step in the recorder; file names on fingerprint frames; the practice page load carrying Halley's mark; the replay naming the failing request and a "no server line" row; the crash issue's sentence; step names out of titles; runner log codes; the dev login's rename (harness); "Change Help's model" scroll; a capture of Try it while I watch.
-- **Not done this round:** the footer merge into one "More" (Tomás B5: a rearrangement of every card's bottom row; the two-routes part is done); "Since last good" with one sample on the outage issue; "(no answer)" in the agent's summary (the scripted fake's prose; the prompt already forbids it); the outbox's "Waiting to go (not tried yet)" after Try now (not reproduced here); the full Help tab over the case page (the tuck rule was left alone); "told you on the phone" on the helper's box, kept because "Add as call notes" and the office log's "Phone call" stay (Joy asked for them); the scattered "changed by design" tests (moving tests, no behaviour; none weakened). The error card still draws its own stub: a unit test keeps it importing nothing but React and its words, so it can render when the app is broken.
+- **Not done this round:** the footer merge into one "More" (Tomás B5: a rearrangement of every card's bottom row; the two-routes part is done); "Since last good" with one sample on the outage issue; "(no answer)" in the agent's summary (the scripted fake's prose; the prompt already forbids it); the outbox's "Waiting to go (not tried yet)" after Try now (not reproduced here); the full Help tab over the case page (the tuck rule was left alone); "told you on the phone" on the helper's box, kept because "Add as call notes" and the office log's "Phone call" stay (Joy asked for them); the scattered "changed by design" tests (moving tests, no behavior; none weakened). The error card still draws its own stub: a unit test keeps it importing nothing but React and its words, so it can render when the app is broken.
 
 ### Size
 
@@ -1780,9 +1781,9 @@ condition, a deletion or a test. The only additions are one field and a migratio
 | 82 | `25934e0` | A rehearsal's issue closes with an explicit `completed` (it was GitHub's default). Unit and e2e tests check `state_reason`. "Answering again" keeps `not_planned`. |
 | 83 | `5fb316b` | Removed the technical summary: `writeSummary`, its prompt, the after-recovery write-up comment, the brief's `summary` and `writtenAfterRecovery`, the `brief:written-after-recovery` label and "· written after recovery". Migration 27 drops `help_issues.summary_written`. The gate tests that used the summary as the leaking field now use the office's reason (decision 45), in the unit tests and the e2e journey (Joy types an address into her reason). The helper line now reads "Help ran without its AI for this case." |
 | 84 | `2535a23` | "The office added: …" shows on the person's own case too (`notedSentences` has no helper option). Nothing else about the pass-on is said (decision 73). The gate rules are unchanged. |
-| 85 | `1de64e4` | No behaviour change. A comment and a test note say the reporter counts ("1 person"), and so does the doc. |
+| 85 | `1de64e4` | No behavior change. A comment and a test note say the reporter counts ("1 person"), and so does the doc. |
 | 86 | `86798dc` | A new `flaky` field on the replay check is set when the reported build both failed and passed, in either order. No "failed before" comes from that build or a replayed recording. The line says "Not proof: the replay both failed and passed on the reported build (flaky), so it doesn't show a fix." The person is told nothing, and **Can't be replayed, send anyway** still works and is recorded. The fix-round-4 test that counted such a failure as proof was changed by design. |
-| 87 | `ce438d3` | `pnpm test:e2e:webkit` runs help-broken's "server 502" and "the phone is offline" journeys on WebKit (`HALLEY_E2E_BROWSER=webkit`), outside the default run. A new CI job `e2e-webkit` installs WebKit with the pinned Playwright. The README says how to run it. |
+| 87 | `ce438d3` | `pnpm test:e2e:webkit` ran help-broken's "server 502" and "the phone is offline" journeys on WebKit (`HALLEY_E2E_BROWSER=webkit`), outside the default run, with a CI job `e2e-webkit` installing WebKit with the pinned Playwright. *(Note: `test:e2e:webkit` is not currently present in `package.json`.)* |
 | Docs | `043267c` | `broken-days` and `help-feedback` updated, all listed documents re-stamped, generated files rebuilt. |
 
 ### Not done, and why
@@ -1955,13 +1956,13 @@ control plane's process id (one line) so an e2e test can freeze it.
 |---|---|---|
 | A A real outage's GitHub issue (Developer B1, Ken B1 B2, Blackout B1, Pat B1) | `fc7ac50` | Restarts: a case in an outage counts them in the outage's own window (as its snapshot does), and a real case never counts the restart a practice real stop caused (`withoutRealStops`, by the remembered practice window), so the cause and "Restarts in the window" agree. "Similar past issues" never lists a rehearsal's issue for a real one. A case in an outage has its own no-check reason, *no replay check (an outage: Halley wasn't answering)*; its cause (with no restart and no server error) is "Halley's server stopped answering and nothing restarted in the window: it hung, or something in front of it didn't pass the requests on"; its paste block points at the Outage section, never "Check the proxy or gateway"; its footer says Halley tells the people itself and closes the issue (decision 88). One ending: the developer panel offers no "Tell them: Halley is answering again" for a case in an outage, and `outageOver` skips an issue that is already closed. |
 | A Tests | `fc7ac50`, `a5228a5` | A unit test files a real outage two minutes after a real-stop rehearsal (restart inside it, the rehearsal's issue on GitHub) and checks all of the above. A new Chromium e2e journey (decision 88), right after the real-stop rehearsal: the control plane is frozen with SIGSTOP while Ruth's phone opens Halley, she leaves it with Halley, it goes after SIGCONT, and the issue is not practice, blames no restart, says no "proxy", lists no rehearsal, and closes by itself as not planned with one comment; Ruth hears the outage's own words once. |
-| B Decision 91's loose ends (Imani B1, Pat SF1, Joy, Ruth, Tomás, Developer SF7) | `f8118a2` | With no sentence, the ending's box has no **What changed** heading (the thanks and Try again stay). One limit: the approve request takes `HELP_CHANGED_MAX` (160). The placeholder is an example ("For example: “The New edit button works again.”"). |
+| B Decision 91's loose ends (Imani B1, Pat SF1, Joy, Ruth, Tomás, Developer SF7) | `f8118a2` | With no sentence, the ending's box has no **What changed** heading (the thanks and Try again stay). One limit: the approve request takes `HELP_CHANGED_MAX` (160). The placeholder is an example ('For example: "The New edit button works again."'). |
 | C Decision 1 (Imani B2, Ruth, Tomás) | `d45fc80` | "… replayed your steps" uses the developer's configured name. |
 | D "Try it while I watch" (Expander B1) | `64b1798` | The editor e2e journey goes past the offer: "Yes, I'll try it now", the watch strip and the server's running watch, Publish pressed again and "You tapped Publish…", the developer's live view gets this device's request lines, then "That's it": the server hears it is done and Help comes back on the same case. A test only; it found no bug. |
-| E Records that say only what happened | `b4f7eae`, `b6114f3` | "You tried N times" counts the person's own tries (failed requests one of their actions started), not Halley's background requests or Help's checks. What Help noted quotes the help page's verdict as the page showed it (no "That isn't your fault"), with the full stop inside the quote. A storyboard box whose picture is the help page is drawn as Help ("the help page"), never under Halley's last screen (decision 56). The lights call a New edit failure "Starting your draft"; the status line says "your draft" for it (one line on a phone). |
+| E Records that say only what happened | `b4f7eae`, `b6114f3` | "You tried N times" counts the person's own tries (failed requests one of their actions started), not Halley's background requests or Help's checks. What Help noted quotes the help page's verdict as the page showed it (no "That isn't your fault"), with the period inside the quote. A storyboard box whose picture is the help page is drawn as Help ("the help page"), never under Halley's last screen (decision 56). The lights call a New edit failure "Starting your draft"; the status line says "your draft" for it (one line on a phone). |
 | F Said once, and true, on broken days and the case page | `f48a8bc` | A check with no answer in time shows ✗; "Saved" once after Leave it with Halley; the help page's card grows with its content (the stub was cut off by a fixed height). A real stop's outage lasts until the stop ended, not until its process started (it waits the stop out first), so "about a minute" is not said for two. The stuck ticket says "Kept in Halley" once (the status line names the topic). The case page doesn't repeat "Part of an outage" under the outage's ending, the practice badge doesn't repeat the practice ending, and the office's words are not said twice. |
 | G Margaret's office-log case (Developer, Imani, Joy, Pat) | `f48a8bc` | A case the office logged or an email made has no replay section, and says "Going to GitHub: what happened and when". |
-| H Ken's borrowed-phone case (Joy SF1, Developer SF1, Ken SF1) | `faea1af` | The helper's card and reply use the name typed on the form ("Hi Ken,", or "Hello,"); a typed goal is quoted ("couldn't do this: “…”"), in the receipt too. A most-broken report from a device where nothing failed has the no-check reason *nothing failed on this device*: no "not attempted (run pnpm repro)", no Reproduce section. The help page's form (`case-form-*`) folds into "used Help" in the step strip. |
+| H Ken's borrowed-phone case (Joy SF1, Developer SF1, Ken SF1) | `faea1af` | The helper's card and reply use the name typed on the form ("Hi Ken,", or "Hello,"); a typed goal is quoted (`couldn't do this: "…"`), in the receipt too. A most-broken report from a device where nothing failed has the no-check reason *nothing failed on this device*: no "not attempted (run pnpm repro)", no Reproduce section. The help page's form (`case-form-*`) folds into "used Help" in the step strip. |
 | I The developer's leftovers | `73eb892` | Outbox rows that wait name their issue. A rehearsal's (or outage's) close goes in the same pass that queued it, so issue #3 no longer stays open with "not tried yet" rows. Decision 77: a rehearsal's 5xx with no server line is "a rehearsed fault (the practice switch was on)". One `--report` comment with the pair gets one replay-check comment. One approve command: `/fixed-message ok` (the untaught `/message ok` alias went). "Since last good" on the case page has no backticks. |
 | Docs | `17345d9` | `broken-days`, `halley-help` and `help-feedback` updated; every listed document re-stamped; generated files rebuilt. |
 | e2e changed by design | `3621b59` | No "What changed" heading without a sentence; a finished rehearsal's issue is closed right after the pass that opens it. |
@@ -2120,7 +2121,7 @@ build was added.
 | Theme | Commits | What changed |
 |---|---|---|
 | A Decision 95 (Joy SF5) | `4edad3b` | The repair-worked and watch-worked cards say *… I'll let Sam know anyway.* The case goes on its usual schedule. Tests changed by design (two unit, one dom, two e2e). |
-| B Decision 96 (Pat Q1, SF2) | `c028581` | `nothingFailedOn` and its gate skip go; the drafted-message wording, the footer variant and the panel's grey line for a nothing-failed case go. Such a case waits for the replay check like any other, and **Can't be replayed, send anyway** sends it. *No replay check (nothing failed on this device)* stays as its reason (no Reproduce section, no invented failure). One test. |
+| B Decision 96 (Pat Q1, SF2) | `c028581` | `nothingFailedOn` and its gate skip go; the drafted-message wording, the footer variant and the panel's gray line for a nothing-failed case go. Such a case waits for the replay check like any other, and **Can't be replayed, send anyway** sends it. *No replay check (nothing failed on this device)* stays as its reason (no Reproduce section, no invented failure). One test. |
 | C An office-log estimate in a real outage (Developer B2, Ken B1, Blackout SF2, Pat SF4) | `5875f65` | "Seen" ignores estimated sources (office log, email) as the window does, and a last is never before the first. Only cases with a device count as "traces" for the cause (fold and case page). A raised confidence changes the triage line, the Cause heading and line, the paste block and the JSON bundle together; a +1 that raised it no longer also says "No new evidence". The real-outage unit test covers both. |
 | D A lone office-log case (Developer B1, Ken B2, Imani SF1, Pat SF1 SF3, Joy SF2) | `6fecfdc` | One condition, `noDeviceOf()`: Reporter *the office log (they emailed)*; no Steps, Replay or Device notes; no "This phone…" or "will be added when Halley is back"; Severity *for them, by the office's account*; no Expected or "the step above" without a step; its own paste text; Seen *(an estimate)*. Sam's answering-again box says "in front of Halley" only when the server's reason is that. Empty Steps, Evidence and trace boxes aren't drawn; no "What this device noticed" without a device; a replay with nothing to draw isn't shown (Ken's case). Tested on the office-log unit test. |
 | E/G The helper's side (Joy B1 SF3 SF4, Tomás SF4, Pat SF5, Imani SF6, Developer SF3) | `6e2e8fe` | A case with nobody in Halley gets a reply with the reference only (no My help, no "press Help"). An ended case's line stops at "Tried: …". *couldn't publish their changes.* Tests on Ken's case, the real outage and the goal. |

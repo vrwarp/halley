@@ -72,7 +72,7 @@ export function InstallAppBanner() {
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="Dismiss install prompt"
+            aria-label="Close install banner"
             className="flex h-11 w-11 items-center justify-center rounded-xl text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
           >
             <X className="h-4 w-4" />

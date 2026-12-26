@@ -47,7 +47,7 @@ export function AdminModelsPanel() {
       syncForm(res);
       if (refresh) setNotice('Refreshed OpenCode Go model catalog.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load AI model settings');
+      setError(err instanceof Error ? err.message : "Couldn't load AI model settings.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -75,9 +75,9 @@ export function AdminModelsPanel() {
         escalationThinkingLevel: escalationThinking,
       });
       syncForm(res);
-      setNotice('Saved model settings and pushed live to running sessions.');
+      setNotice('Saved model settings and pushed live to active drafts.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save model settings');
+      setError(err instanceof Error ? err.message : "Couldn't save model settings.");
     } finally {
       setSaving(false);
     }
@@ -90,9 +90,9 @@ export function AdminModelsPanel() {
     try {
       const res = await api.adminResetModels();
       syncForm(res);
-      setNotice('Reset to .env defaults and pushed live to running sessions.');
+      setNotice('Reset to .env defaults and pushed live to active drafts.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to reset model settings');
+      setError(err instanceof Error ? err.message : "Couldn't reset model settings.");
     } finally {
       setResetting(false);
     }
@@ -149,9 +149,9 @@ export function AdminModelsPanel() {
     <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-stone-900">AI Models &amp; Providers</h2>
+          <h2 className="text-base font-semibold text-stone-900">AI models and providers</h2>
           <p className="mt-1 text-xs text-stone-600">
-            Choose vision-verified models from Anthropic or OpenCode Go for chat, conflict resolution, and advanced escalation. Changes apply immediately to active sessions.
+            Choose vision-verified models from Anthropic or OpenCode Go for chat, conflict resolution, and advanced escalation. Changes apply immediately to active drafts.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -170,9 +170,9 @@ export function AdminModelsPanel() {
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
-              <strong>Using fallback OpenCode Go model list.</strong> Live discovery from{' '}
-              <code className="font-mono text-[11px]">/v1/models</code> did not respond. Click{' '}
-              <em>Refresh Go Models</em> to retry.
+              <strong>Using the fallback OpenCode Go model list.</strong> Live discovery from{' '}
+              <code className="font-mono text-[11px]">/v1/models</code> didn't respond. Click{' '}
+              <em>Refresh Go models</em> to try again.
             </div>
           </div>
         )}
@@ -200,13 +200,13 @@ export function AdminModelsPanel() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
               <label htmlFor="admin-chat-model" className="block text-xs font-medium text-stone-700 mb-1">
-                Chat &amp; Editing Model
+                Chat and editing model
               </label>
               {renderModelSelect('admin-chat-model', chatRef, setChatRef)}
             </div>
             <div>
               <label htmlFor="admin-chat-thinking" className="block text-xs font-medium text-stone-700 mb-1">
-                Chat Thinking
+                Chat thinking
               </label>
               {renderThinkingSelect('admin-chat-thinking', thinkingLevel, setThinkingLevel)}
             </div>
@@ -215,13 +215,13 @@ export function AdminModelsPanel() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
               <label htmlFor="admin-conflict-model" className="block text-xs font-medium text-stone-700 mb-1">
-                Conflict Resolution Model
+                Conflict resolution model
               </label>
               {renderModelSelect('admin-conflict-model', conflictRef, setConflictRef)}
             </div>
             <div>
               <label htmlFor="admin-conflict-thinking" className="block text-xs font-medium text-stone-700 mb-1">
-                Conflict Thinking
+                Conflict thinking
               </label>
               {renderThinkingSelect('admin-conflict-thinking', conflictThinking, setConflictThinking)}
             </div>
@@ -230,13 +230,13 @@ export function AdminModelsPanel() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
               <label htmlFor="admin-escalation-model" className="block text-xs font-medium text-stone-700 mb-1">
-                Escalation / Advanced Model
+                Escalation / advanced model
               </label>
               {renderModelSelect('admin-escalation-model', escalationRef, setEscalationRef)}
             </div>
             <div>
               <label htmlFor="admin-escalation-thinking" className="block text-xs font-medium text-stone-700 mb-1">
-                Escalation Thinking
+                Escalation thinking
               </label>
               {renderThinkingSelect('admin-escalation-thinking', escalationThinking, setEscalationThinking)}
             </div>
@@ -251,7 +251,7 @@ export function AdminModelsPanel() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-medium text-white hover:bg-stone-800 disabled:opacity-50"
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save &amp; Apply Live
+                Save and apply live
               </button>
               <button
                 type="button"
@@ -260,7 +260,7 @@ export function AdminModelsPanel() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                Refresh Go Models
+                Refresh Go models
               </button>
             </div>
 

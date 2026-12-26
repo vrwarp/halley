@@ -830,13 +830,13 @@ export async function verifyPatchedSource(input: {
       countAstroParseErrors(input.patchedSource),
     ]);
     if (errorsAfter > errorsBefore) {
-      return { ok: false, error: 'Edit would produce an Astro file that does not compile' };
+      return { ok: false, error: 'This edit could not be saved because it would break the page.' };
     }
     reInspected = await inspectAstroElement(input.patchedSource, input.newLoc, { file: input.file });
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      error: `Edit would produce an unparseable Astro file: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'This edit could not be saved because the page could not be read safely.',
     };
   }
   if (
@@ -845,7 +845,7 @@ export async function verifyPatchedSource(input: {
     reInspected.innerSource !== input.expectedInner ||
     reInspected.editability !== 'editable-static'
   ) {
-    return { ok: false, error: 'Edit changed the page structure around the element; refusing to save' };
+    return { ok: false, error: 'This edit changed the page structure around this item and could not be saved.' };
   }
   return { ok: true, inspected: reInspected };
 }
@@ -881,7 +881,7 @@ export async function patchStaticSpan(
     return { ok: false, code: 400, error: '.github/** is protected' };
   }
   if (path.extname(absPath).toLowerCase() !== '.astro') {
-    return { ok: false, code: 400, error: 'Only .astro files can be inline-edited' };
+    return { ok: false, code: 400, error: 'Only .astro files can be edited directly' };
   }
 
   return input.fileLock.withLock(input.relFile, async () => {
@@ -896,7 +896,7 @@ export async function patchStaticSpan(
     }
 
     const disabledReason = await inlineEditingDisabledReason(input.repoRoot);
-    const staleError = 'File changed on disk since you started editing. Please re-click to refresh.';
+    const staleError = 'This page changed since you started editing. Select it again to refresh.';
     const currentFileHash = sha256(source);
     const fileChanged = Boolean(input.expectedFileHash) && input.expectedFileHash !== currentFileHash;
 
@@ -922,7 +922,7 @@ export async function patchStaticSpan(
           code: 409,
           error:
             matches.length > 1
-              ? 'File changed on disk and the element is no longer unique. Please re-click to refresh.'
+              ? 'This page changed and this item could not be matched safely. Select it again to refresh.'
               : staleError,
         };
       }
@@ -938,7 +938,7 @@ export async function patchStaticSpan(
       return { ok: false, code: 404, error: `Element not found at ${loc}` };
     }
     if (inspected.editability !== 'editable-static') {
-      return { ok: false, code: 422, error: `Element is dynamic: ${inspected.reason}` };
+      return { ok: false, code: 422, error: `Cannot edit this directly: ${inspected.reason}` };
     }
     if (!fileChanged && !(await locHashMatches())) {
       return { ok: false, code: 409, error: staleError };

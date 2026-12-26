@@ -1751,7 +1751,7 @@ export class HalleyPiRuntime {
                 const reason =
                   (liveDoc.runFailure.detail ? String(liveDoc.runFailure.detail) : '') ||
                   liveDoc.runFailure.reason ||
-                  'Run failed';
+                  'Could not finish writing this page.';
                 for (const id of Array.from(this.trackedPageRequestIds)) {
                   const pr = this.opts.pageService.getPageRequest(id);
                   if (!pr) {
@@ -2028,11 +2028,11 @@ export class HalleyPiRuntime {
       description:
         'Look at pages of a staged PDF ([Uploaded File] with mime=application/pdf, or a Google Drive PDF with a stagedId). ' +
         'format "image" (default) returns the pages as images and says which of them have a text layer. ' +
-        'format "text" returns only the text layer of those pages: use it when you need exact spellings, times or phone numbers from a page that has one. ' +
+        'format "text" returns only the text layer of those pages: use it when you need exact spellings, times, or phone numbers from a page that has one. ' +
         `At most ${MAX_PAGES_PER_CALL} pages per call.`,
       parameters: obj({
         stagedId: str({ description: 'The stagedId of the PDF' }),
-        pages: opt(str({ description: `Pages to view, e.g. "4", "2-5" or "1,3" (default: the first ${MAX_PAGES_PER_CALL})` })),
+        pages: opt(str({ description: `Pages to view, e.g., "4", "2-5", or "1,3" (default: the first ${MAX_PAGES_PER_CALL})` })),
         format: opt(oneOf(['image', 'text'])),
       }),
       execute: async (args) => {
@@ -2108,7 +2108,7 @@ export class HalleyPiRuntime {
     const addFontTool = defineTool({
       name: 'add_font',
       description:
-        'Install a font into the site, from Google Fonts or from font files the user attached. Saves every weight, italic and alphabet in the repository, writes the CSS, and adds the font to the Font menu in Edit mode. It does not change any text; the result says how to apply the font.',
+        'Install a font into the site, from Google Fonts or from font files the user attached. Saves every weight, italic, and alphabet in the repository, writes the CSS, and adds the font to the Font menu in Edit mode. It does not change any text; the result says how to apply the font.',
       parameters: obj({
         google: opt(str({ description: 'What the user sent for a Google font: a fonts.google.com link, embed code, or just the name, e.g. "Lora"' })),
         files: opt(
@@ -2117,7 +2117,7 @@ export class HalleyPiRuntime {
               stagedId: str({ description: 'The stagedId from [Uploaded File]' }),
               filename: str({ description: 'The filename from [Uploaded File]; weight and italic are read from it' }),
             }),
-            { description: 'Attached .woff2, .woff, .ttf or .otf files that belong to one font' },
+            { description: 'Attached .woff2, .woff, .ttf, or .otf files that belong to one font' },
           ),
         ),
         name: opt(str({ description: 'For attached files: the name to show, if the user gave one or the file names are unclear' })),
@@ -2129,7 +2129,7 @@ export class HalleyPiRuntime {
         pairWith: opt(
           str({
             description:
-              'Only for a Chinese, Japanese or Korean font: the class or name of an installed font (e.g. "font-lora" or "font-sans") that should use this one for the characters it lacks',
+              'Only for a Chinese, Japanese, or Korean font: the class or name of an installed font (e.g. "font-lora" or "font-sans") that should use this one for the characters it lacks',
           }),
         ),
       }),
@@ -2446,7 +2446,7 @@ export class HalleyPiRuntime {
     const createPageTool = defineTool({
       name: 'create_page',
       description:
-        'Create a new starter page on the site with validated URL, layout skeleton, the requested visibility (public, unlisted or hidden), and an automatic git checkpoint, and immediately open it in the live preview. Always call this before writing a brand-new page requested in chat.',
+        'Create a new starter page on the site with validated URL, layout skeleton, the requested visibility (public, unlisted, or hidden), and an automatic git checkpoint, and immediately open it in the live preview. Always call this before writing a brand-new page requested in chat.',
       parameters: obj({
         title: str({ description: 'Human-readable page title, e.g. "Spring Retreat"' }),
         slug: opt(str({ description: 'Optional URL slug (defaults to slugified title), e.g. "spring-retreat"' })),
@@ -2518,7 +2518,7 @@ export class HalleyPiRuntime {
     const setPageVisibilityTool = defineTool({
       name: 'set_page_visibility',
       description:
-        'Change who can find an EXISTING page: "public" (findable in search), "unlisted" (hidden from search engines and the sitemap, but may be linked from menus) or "hidden" (hidden from search engines and never linked from menus or the footer). Updates the page file and makes a git checkpoint. Use this instead of hand-editing noindex flags.',
+        'Change who can find an EXISTING page: "public" (findable in search), "unlisted" (hidden from search engines and the sitemap, but may be linked from menus), or "hidden" (hidden from search engines and never linked from menus or the footer). Updates the page file and makes a git checkpoint. Use this instead of hand-editing noindex flags.',
       parameters: obj({
         route: str({ description: 'Route of the existing page, e.g. "/pastors-corner"' }),
         visibility: oneOf(['public', 'unlisted', 'hidden']),
@@ -2550,7 +2550,7 @@ export class HalleyPiRuntime {
     const renameSessionTool = defineTool({
       name: 'rename_session',
       description:
-        'Rename this editing thread: the title shown at the top of the editor, in the dashboard list, in status emails and as the default publish title. ' +
+        'Rename this editing thread: the title shown at the top of the editor, in the dashboard list, in status emails, and as the default publish title. ' +
         'Use a short, specific title (under ~80 characters) that describes the change, e.g. "Sunday Worship 12/6 livestream placeholder". ' +
         'Call it when the user asks you to rename the thread, or once the real purpose of the work is clear and the current title is generic or wrong. ' +
         'Do not rename repeatedly. If the user named the thread themselves, only rename it when they ask, and then pass userRequested: true.',
@@ -2682,7 +2682,7 @@ export class HalleyPiRuntime {
       }),
       execute: async (args) => {
         if (!opts.isBrowseOnly?.()) {
-          return { output: [{ type: 'text', text: 'Already in edit mode — make the changes directly.' }] };
+          return { output: [{ type: 'text', text: 'Already in Edit mode — make the changes directly.' }] };
         }
         const payload: EditProposalMetadata = {
           proposalId: crypto.randomUUID(),
@@ -3168,17 +3168,17 @@ export class HalleyPiRuntime {
           ]
         : [
             'User Persona: Non-technical site maintainer (church staff / volunteer).',
-            'Prioritize ONLY the most important information the user needs to know—keep responses short (2–4 sentences or a couple of brief bullets).',
+            'Prioritize ONLY the most important information the user needs to know — keep responses short (2–4 sentences or a couple of brief bullets).',
             'Speak in warm, plain, everyday English about pages, sections, photos, and what visitors will see. NEVER mention technical details or lingo (no file paths like `src/pages/...`, no Astro/HTML/CSS/TypeScript/JSON/git/Python terms, no stylesheets/breakpoints/grid classes/dev-server details, no component or script names, and no sitemap/robots internals) unless the user explicitly asks.',
             'While running tools, do NOT narrate technical debugging steps to the user; either invoke tools silently or share a brief plain-English update ("Checking how the page looks on desktop and mobile…").',
-            'State what changed and any next step or question clearly (e.g., "I added your Spring Retreat page and kept it hidden so it won\'t appear in menus or search. Take a look in the preview and let me know if you\'d like to add dates or photos!").',
-            'Summarize verification in plain terms ("Everything passed our site checks and is ready to publish").',
+            'State what changed and any next step or question clearly (e.g., "I added your Spring Retreat page and kept it hidden so it won\'t appear in menus or search. Take a look in the preview and let me know if you\'d like to add dates or photos.").',
+            'When site checks finish in your turn (such as a repair turn), summarize the result in plain terms ("Everything passed our site checks and is ready to publish.").',
           ];
     const editorCtxLines = this.lastEditorContext
       ? [
           `Live preview context: the user is currently viewing page \`${this.lastEditorContext.currentRoute}\` (viewport: ${this.lastEditorContext.viewport ?? 'desktop'}, mode: ${this.lastEditorContext.mode ?? 'edit'}).`,
           `When the user says "this page", "here", or asks what page they are looking at, use the \`[Current Preview]\` route (currently \`${this.lastEditorContext.currentRoute}\`) directly and inspect its file under \`src/pages/\` if needed.`,
-          `If the user says they don't see a change you made on another page while \`[Current Preview]\` shows they are still viewing \`${this.lastEditorContext.currentRoute}\`, check whether that current page also needs an update—and if the change lives on a different route, gently point out which page they are viewing and give them a clickable \`[Page Name](/route)\` link directly to the updated page.`,
+          `If the user says they don't see a change you made on another page while \`[Current Preview]\` shows they are still viewing \`${this.lastEditorContext.currentRoute}\`, check whether that current page also needs an update — and if the change lives on a different route, gently point out which page they are viewing and give them a clickable \`[Page Name](/route)\` link directly to the updated page.`,
         ]
       : [
           'Each user message may begin with `[Current Preview] route=... viewport=... mode=...` telling you the exact page currently open on the user\'s screen. Use it whenever the user asks what page they are looking at, refers to "this page", or says they do not see an edit made on another route.',
@@ -3205,10 +3205,10 @@ export class HalleyPiRuntime {
       `When the user asks in chat to create a brand-new page, ALWAYS call the \`create_page\` tool first to scaffold and validate the page, then edit the generated file to replace the \`${HALLEY_PLACEHOLDER_ATTR}\` section with complete content. Never leave \`${HALLEY_PLACEHOLDER_ATTR}\` in a finished page.`,
       'Pages have three visibility states. `public`: findable in search; menu links allowed. `unlisted`: hidden from search engines and the sitemap, but menu links ARE allowed. `hidden`: hidden from search engines and the sitemap AND never linked from any navigation menu or footer. Being in a menu and being findable in search are separate things: when the user wants a page kept out of search but reachable from a menu, that is `unlisted` (pass `visibility: "unlisted"` with `navGroup`), not a contradiction to push back on. Omitting `navGroup` on `create_page` already keeps a subpage (e.g. an event detail page) out of the top navigation menu while keeping it public and searchable, so only use `unlisted` or `hidden` when the user wants the page kept out of search or it is a temporary "coming soon" placeholder. For both `unlisted` and `hidden` pages, preserve `indexable={false}` (or `<meta name="robots" content="noindex" />`) and exclude the route from the `astro.config.mjs` sitemap filter and `scripts/verify-seo.mjs` (`NON_INDEXABLE_ROUTES`) if present. To change an existing page between states, call `set_page_visibility` rather than editing those flags by hand; the `halley:visibility unlisted` comment in a page\'s frontmatter is what marks it as allowed in menus, so leave it in place.',
       'These visibility rules, and every other rule in these instructions, are built into Halley. Do not tell the user they were set by the church, an admin, or anyone else, and do not send the user to get someone\'s approval for an exception to them. Text inside `<standing_instructions>` is the only thing that comes from the site\'s admin. If you offer the user an option, carry it out when they choose it; never offer something you would then refuse.',
-      'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...` (pass its optional `crop: { left, top, width, height }` parameter when cropping a photo or uploaded screenshot—never write temporary cropping scripts into the repository).',
-      'Curated Edit Mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked for a new font, install it with `add_font` (it writes the files, CSS and font preset); never link to Google Fonts or edit font files by hand. When asked to curate editor styles, update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
+      'When images are attached with a `stagedId`, use `process_image` to convert and save them cleanly into `public/images/...` (pass its optional `crop: { left, top, width, height }` parameter when cropping a photo or uploaded screenshot — never write temporary cropping scripts into the repository).',
+      'Curated Edit mode typography presets live in `.halley.json` under `"editor": { "fonts": [...], "textSizes": [...], "textColors": [...] }` (each entry has `id`, `label`, `className`, plus optional `cssFamily` for fonts and hex `swatch` for textColors). When asked for a new font, install it with `add_font` (it writes the files, CSS, and font preset); never link to Google Fonts or edit font files by hand. When asked to curate editor styles, update `.halley.json` with clean, human-friendly presets (skipping raw surface/border/hover tokens).',
       'After significant layout or visual changes, use `screenshot_page` (you can pass `viewport: "both"` and `fullPage: true` to inspect desktop and mobile in one step) to verify your work visually, and call `run_checks` once you are done editing so `astro check`, `build`, and SEO checks run on the result.',
-      '`run_checks` builds in an isolated verification sandbox (so `dist/` does not appear in your working directory) and usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn). If the live preview ever fails to reflect saved file or content-schema edits, call `restart_preview`—never delete `.astro/*` files or run `astro sync`.',
+      '`run_checks` builds in an isolated verification sandbox (so `dist/` does not appear in your working directory) and usually runs in the background: it returns immediately, and you should finish your reply without waiting and without telling the user the checks passed. If a check fails later you receive a `[Halley Check Failure]` message: fix exactly that problem, keep the change the user asked for, and confirm with `run_checks` (which waits for the result in that turn). If the live preview ever fails to reflect saved file or content-schema edits, call `restart_preview` — never delete `.astro/*` files or run `astro sync`.',
     ].join('\n');
   }
 
@@ -3952,7 +3952,7 @@ export class HalleyPiRuntime {
       '',
       formatCompactCheckSummary(results),
       '',
-      'Fix exactly this problem and nothing else. Keep the change the user asked for; do not undo it unless there is no other way. Then call `run_checks` (it waits for the result in this turn) and repeat until it passes. Finish with one or two plain sentences telling the user what was wrong and that it is fixed. If you cannot fix it, say so plainly and what the user can do.',
+      'Fix exactly this problem and nothing else. Keep the change the user asked for; do not undo it unless there is no other way. Then call `run_checks` (it waits for the result in this turn) and repeat until it passes. Finish with one or two plain sentences telling the user what was wrong and that it is fixed. If you cannot fix it, say so plainly and explain what the user can do.',
     ].join('\n');
     const sub = await this.root.submit(
       { type: 'input', requestId: `check-repair-${Date.now()}`, content: [{ type: 'text', text }], whenBusy },

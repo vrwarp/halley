@@ -55,7 +55,7 @@ describe('the Open Help card in the chat', () => {
     // Under the reply, not folded into the steps
     const replyEl = screen.getByText("I'm sorry. Try Publish once more.");
     expect(replyEl.compareDocumentPosition(cardEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Help' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
     expect(open).toHaveBeenCalledWith({ source: 'chat', summary: 'Publish failed twice' });
   });
 });

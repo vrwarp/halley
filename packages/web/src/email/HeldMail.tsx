@@ -74,7 +74,7 @@ export function HeldMailRow({ mail, people, meId, onOpenSession, onChanged }: Ro
         <div className="flex flex-wrap items-center gap-2">
           <ConfirmButton {...deleteProps} className={btnDark} />
           <button type="button" className={btnQuiet} disabled={busy} onClick={() => void start()}>
-            It's real, start a draft as me
+            It's real. Start a draft as me
           </button>
         </div>
       ) : (

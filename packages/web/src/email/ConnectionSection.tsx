@@ -7,6 +7,7 @@ import { CopyLine } from './SetupSection.js';
 import { agoText, btn, btnQuiet, Card, dateText, Disclosure, ErrorNote, field, H2, useAction, whenText } from './ui.js';
 
 type State = 'ok' | 'warn' | 'none';
+const LIST_FORMAT = new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' });
 
 /** The email screen's third tab: whether email works, and what to do when it doesn't. */
 export function ConnectionSection({
@@ -60,7 +61,7 @@ export function ConnectionSection({
               type="button"
               className={btn}
               disabled={busy || status.mode === 'off' || Boolean(status.selfTestSentAt)}
-              title={status.mode === 'off' ? 'Switch email on, or start a dry run, first' : undefined}
+              title={status.mode === 'off' ? 'Switch email on or start a dry run first' : undefined}
               onClick={() =>
                 void run(async () => {
                   await api.emailSelfTest();
@@ -92,7 +93,7 @@ export function ConnectionSection({
             more={
               s.webhookEnabled && (
                 <Disclosure summary="How to check it">
-                  <p>Open this address on a phone that uses mobile data, not the church Wi-Fi. It should say "Halley notification endpoint is reachable". You never paste it anywhere: Halley gives it to Microsoft itself.</p>
+                  <p>Open this address on a phone that uses mobile data, not the church Wi-Fi. It should say "Halley notification endpoint is reachable." You never paste it anywhere: Halley gives it to Microsoft itself.</p>
                   <CopyLine text={status.webhook.url} what="the address" />
                   <p>If it asks you to sign in or doesn't open, whoever runs Halley's server must let /api/email/notifications through without a sign-in page.</p>
                   {status.webhook.lastValidationAt && <p>Microsoft last tested this address {agoText(status.webhook.lastValidationAt)}.</p>}
@@ -101,14 +102,14 @@ export function ConnectionSection({
             }
           >
             {pushOn
-              ? `Microsoft tells Halley when mail arrives${status.webhook.lastNotificationAt ? `, last ${agoText(status.webhook.lastNotificationAt)}` : ''}. If that stops, Halley still checks every minute.`
+              ? `Microsoft tells Halley when mail arrives${status.webhook.lastNotificationAt ? ` (most recently ${agoText(status.webhook.lastNotificationAt)})` : ''}. If that stops, Halley still checks every minute.`
               : !s.webhookEnabled
                 ? 'Off. Halley checks the mailbox every minute instead.'
                 : !publicHttps
                   ? "Microsoft can only reach an https:// address, and Halley's isn't one. Halley checks the mailbox every minute instead."
                   : status.webhook.error
                     ? `Microsoft couldn't reach Halley, so Halley checks the mailbox every minute instead. ${status.webhook.error}`
-                    : 'Starts within 15 minutes after email is switched on. Until then Halley checks every minute.'}
+                    : 'Starts within 15 minutes after email is switched on. Until then, Halley checks every minute.'}
           </Check>
           <Check state={canaryFailed ? 'warn' : status.canary ? 'ok' : 'none'} name="Other mailboxes are private">
             {canaryFailed
@@ -131,7 +132,7 @@ export function ConnectionSection({
           <Check state={status.selfTestSentAt ? 'none' : status.selfTest ? (status.selfTest.ok ? 'ok' : 'warn') : 'none'} name="Self-test">
             <span role="status">
               {status.selfTestSentAt
-                ? 'Halley emailed itself and is waiting for it to arrive. This usually takes under a minute.'
+                ? 'Halley sent itself a test email and is waiting for it to arrive. This usually takes under a minute.'
                 : status.selfTest
                   ? `${status.selfTest.ok ? 'Passed' : 'Failed'} ${agoText(status.selfTest.at)}. ${status.selfTest.detail}${/[.!]$/.test(status.selfTest.detail) ? '' : '.'}`
                   : 'Halley emails itself to check sending and receiving. Not done yet.'}
@@ -156,7 +157,7 @@ export function ConnectionSection({
               )
             }
           >
-            {names.length > 1 ? `${names.join(', ')} hear about problems here.` : names.length === 1 ? `If ${names[0]} is away, nobody hears about a problem here. A second admin fixes that.` : 'Add an admin so someone hears about problems here.'}
+            {names.length > 1 ? `${LIST_FORMAT.format(names)} hear about problems here.` : names.length === 1 ? `If ${names[0]} is away, nobody hears about a problem here. A second admin fixes that.` : 'Add an admin so someone hears about problems here.'}
           </Check>
         </ul>
       </Card>
@@ -235,7 +236,7 @@ function Activity({ refreshKey }: { refreshKey: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div className="min-w-0 flex-1 basis-64">
           <H2>Activity</H2>
-          <p className="mt-0.5 text-sm text-stone-600">What passed between Halley and Microsoft 365 in the last 30 days. The download has the details support needs, but no message text, keys or passwords.</p>
+          <p className="mt-0.5 text-sm text-stone-600">What passed between Halley and Microsoft 365 in the last 30 days. The download has the details the developer needs, but no message text, keys, or passwords.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select aria-label="Show" className={field} value={everything ? 'all' : 'problems'} onChange={(e) => setEverything(e.target.value === 'all')}>
@@ -243,7 +244,7 @@ function Activity({ refreshKey }: { refreshKey: string }) {
             <option value="all">Everything</option>
           </select>
           <a className={btn} href={api.emailDiagnosticsUrl()} download>
-            <Download className="h-4 w-4" aria-hidden="true" /> Download for support
+            <Download className="h-4 w-4" aria-hidden="true" /> Download for the developer
           </a>
         </div>
       </div>

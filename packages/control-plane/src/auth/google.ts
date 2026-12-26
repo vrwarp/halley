@@ -169,7 +169,7 @@ export class AuthService {
   ): Promise<{ ok: true; user: UserDto; returnTo: string } | { ok: false; reason: string; email?: string }> {
     const rawCookie = getCookie(c, OAUTH_STATE_COOKIE);
     deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/' });
-    if (!rawCookie) return { ok: false, reason: 'Missing OAuth state cookie' };
+    if (!rawCookie) return { ok: false, reason: 'sign_in_expired' };
 
     const saved = verifyToken<{ state: string; codeVerifier: string; exp: number; returnTo?: string | null }>(
       rawCookie,
@@ -177,7 +177,7 @@ export class AuthService {
       this.clock.now(),
     );
     if (!saved || saved.state !== state) {
-      return { ok: false, reason: 'Invalid OAuth state' };
+      return { ok: false, reason: 'sign_in_expired' };
     }
 
     const tokenRes = await this.fetchImpl('https://oauth2.googleapis.com/token', {
@@ -194,11 +194,11 @@ export class AuthService {
       signal: this.clock.timeoutSignal(15_000),
     });
     if (!tokenRes.ok) {
-      return { ok: false, reason: 'Failed to exchange Google authorization code' };
+      return { ok: false, reason: 'google_auth_error' };
     }
     const tokenJson = (await tokenRes.json()) as { access_token?: string };
     if (!tokenJson.access_token) {
-      return { ok: false, reason: 'No access token from Google' };
+      return { ok: false, reason: 'google_auth_error' };
     }
 
     const userRes = await this.fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -206,7 +206,7 @@ export class AuthService {
       signal: this.clock.timeoutSignal(15_000),
     });
     if (!userRes.ok) {
-      return { ok: false, reason: 'Failed to fetch Google profile' };
+      return { ok: false, reason: 'google_auth_error' };
     }
     const profile = (await userRes.json()) as {
       email?: string;
@@ -216,7 +216,7 @@ export class AuthService {
     };
 
     if (!profile.email || !profile.email_verified) {
-      return { ok: false, reason: 'Google email is not verified' };
+      return { ok: false, reason: 'unverified_email' };
     }
     if (!this.db.isEmailAllowed(profile.email)) {
       return { ok: false, reason: 'not_allowed', email: profile.email };

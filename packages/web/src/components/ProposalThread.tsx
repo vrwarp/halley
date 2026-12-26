@@ -153,7 +153,7 @@ export function ProposalThread({
       setDraft('');
       onCommentPosted?.();
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Could not send reply. Please try again.');
+      setSendError(err instanceof Error ? err.message : "Couldn't send your reply. Try again.");
     } finally {
       setSending(false);
     }
@@ -247,15 +247,15 @@ export function ProposalThread({
               className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
             >
               <RefreshCw className="h-3 w-3" />
-              Retry
+              Try again
             </button>
           </div>
         ) : comments.length === 0 ? (
           <p className="px-4 py-4 text-xs text-[#6B6560]">
             {emptySubtitle ||
               (authorName
-                ? `No notes yet. Leave a reply below to coordinate with ${authorName}.`
-                : 'No notes yet. Leave a reply below to coordinate on this proposal.')}
+                ? `No notes yet. Leave a note below to coordinate with ${authorName}.`
+                : 'No notes yet. Leave a note below to coordinate on this proposal.')}
           </p>
         ) : (
           comments.map((c) => {
@@ -324,11 +324,11 @@ export function ProposalThread({
             </p>
           )}
           <p className="mb-1.5 text-[11px] text-[#6B6560]">
-            Notes with editors · not sent to Halley AI
+            Review notes · not sent to Halley
           </p>
           <div className="flex items-end gap-2 rounded-xl border border-stone-300 bg-white p-1.5 pl-3 focus-within:border-amber-600">
             <label htmlFor={`proposal-reply-${sessionId}`} className="sr-only">
-              Reply on review notes
+              Reply to review notes
             </label>
             <textarea
               ref={textareaRef}

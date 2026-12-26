@@ -50,7 +50,7 @@ describe('email intake (fixtures driver)', () => {
     const toOffice = sent[0]!;
     expect(toOffice.subject).toBe('Re: Easter brunch');
     expect(toOffice.text).toMatch(/^Updated the Events page: brunch at 10:30\.\n\nEaster brunch · Not live yet\n/);
-    expect(toOffice.text).toContain("Couldn't read: notes.docx — the file seems damaged; send it again, or as a PDF");
+    expect(toOffice.text).toContain("Couldn't read: notes.docx. The file seems damaged; send it again, or as a PDF.");
     expect(toOffice.text).toContain('— Halley AI');
     expect(toOffice.text).toContain(`Review and publish: https://halley.church.org/?session=${s1.id}&publish=1`);
     expect(toOffice.html).toContain('>Review and publish</a>');
@@ -74,7 +74,7 @@ describe('email intake (fixtures driver)', () => {
     expect((await cp.app.request(`/api/sessions/${s1.id}/emails/pending`, { headers: { Cookie: users.youth.cookie } })).status).toBe(403);
 
     sent = await mail.sent();
-    expect(sent.filter((m) => m.to[0]!.address === 'jen@gmail.com').map((m) => m.subject)).toEqual(['Your message to the church website']);
+    expect(sent.filter((m) => m.to[0]!.address === 'jen@gmail.com').map((m) => m.subject)).toEqual(['Your message about the church website']);
     expect(sent.some((m) => m.to[0]!.address === 'tom@yahoo.com')).toBe(false); // chatter: no courtesy reply
     // Nothing goes out about emails that wait, not even to the pastor who replied
     expect(sent.some((m) => m.to[0]!.address === 'pastor@church.org' && m.inReplyTo.includes('<p1@church.org>'))).toBe(false);

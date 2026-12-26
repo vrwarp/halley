@@ -49,7 +49,7 @@ describe('in-place structural guards, subtree loc remapping, and Vite CSS hot-sw
     expect(inspected).not.toBeNull();
     expect(inspected!.capabilities.structural.canDuplicate).toBe(false);
     expect(inspected!.capabilities.structural.canDelete).toBe(false);
-    expect(inspected!.capabilities.structural.blockReason).toContain('<slot />');
+    expect(inspected!.capabilities.structural.blockReason).toContain('Shared layout area');
 
     const dupRes = await mutateAstroElement({
       repoRoot: tmp,

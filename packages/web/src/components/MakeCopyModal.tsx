@@ -58,7 +58,7 @@ export function MakeCopyModal({ draftTitle, busy, error, onCancel, onConfirm }: 
       >
         <div className="min-w-0">
           <h3 id="make-copy-modal-title" className="text-base font-semibold text-stone-900">
-            Make a copy of &ldquo;{draftTitle}&rdquo;
+            Make a copy of "{draftTitle}"
           </h3>
           <p className="mt-0.5 text-xs text-stone-500">Opens your new draft right away.</p>
         </div>
@@ -68,7 +68,7 @@ export function MakeCopyModal({ draftTitle, busy, error, onCancel, onConfirm }: 
             htmlFor="make-copy-name"
             className="mb-1.5 block text-xs font-semibold text-stone-800"
           >
-            New draft name
+            New draft title
           </label>
           <input
             ref={inputRef}
@@ -83,7 +83,7 @@ export function MakeCopyModal({ draftTitle, busy, error, onCancel, onConfirm }: 
         </div>
 
         <p className="border-l-2 border-stone-200 pl-3 text-xs leading-relaxed text-stone-600">
-          Copies all page edits, images, and chat summary. Leaves the original draft and live site unchanged.
+          Copies all page edits, images, and the chat summary. Leaves the original draft and live site unchanged.
         </p>
 
         {error && (

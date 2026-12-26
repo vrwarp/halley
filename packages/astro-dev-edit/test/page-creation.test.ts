@@ -84,7 +84,7 @@ describe('slugify & route validation', () => {
       generatedRoutes,
     });
     expect(dyn.valid).toBe(false);
-    expect(dyn.error).toContain('dynamic route');
+    expect(dyn.error).toContain('automatic page address');
 
     const reserved = validateNewPageRoute({
       section: '/',

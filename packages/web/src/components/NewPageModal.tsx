@@ -171,7 +171,7 @@ export function NewPageModal({
       const staged = await api.uploadImage(sessionId, file);
       setAttachment(staged);
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Failed to upload photo');
+      setServerError(err instanceof Error ? err.message : "Couldn't upload the photo.");
     } finally {
       setUploading(false);
     }
@@ -200,7 +200,7 @@ export function NewPageModal({
       });
       onCreated(result);
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Failed to create page');
+      setServerError(err instanceof Error ? err.message : "Couldn't create the page.");
     } finally {
       setSubmitting(false);
     }
@@ -312,7 +312,7 @@ export function NewPageModal({
                     setSlug(e.target.value);
                   }}
                   placeholder="spring-retreat"
-                  aria-label="Page address"
+                  aria-label="Page URL"
                   className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 font-mono text-xs text-stone-900 outline-none focus:border-amber-600"
                 />
               ) : (
@@ -419,7 +419,6 @@ export function NewPageModal({
                   </label>
                   <select
                     id="new-page-visibility"
-                    aria-label="Page visibility"
                     value={visibility}
                     onChange={(e) => handleVisibilityChange(e.target.value as PageVisibility)}
                     className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-800 outline-none focus:border-amber-600"
@@ -523,7 +522,7 @@ export function NewPageModal({
             <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
               <span>
-                Daily AI budget reached — Halley will still create the starter page right away, and content can be added later or by asking an admin.
+                Daily AI budget reached. Halley will still create the starter page right away, and you can add content later or ask an admin for extra budget.
               </span>
             </div>
           )}
@@ -532,7 +531,7 @@ export function NewPageModal({
             <div className="flex items-start gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-700">
               <Clock className="h-4 w-4 shrink-0 mt-0.5 text-stone-500" />
               <span>
-                Halley is finishing another task — your starter page will open right away and Halley will write the content right after.
+                Halley is finishing another task. Your starter page will open right away, and Halley will write the content next.
               </span>
             </div>
           )}

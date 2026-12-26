@@ -24,8 +24,8 @@ function escapeHtml(str: string): string {
 
 function crashLoopHtml(sessionId: string, err: WorkspaceCrashLoopError): string {
   const title = err.oom
-    ? 'Workspace ran out of memory'
-    : 'Workspace paused after repeated crashes';
+    ? 'Your draft ran out of memory'
+    : 'Your draft stopped repeatedly';
   const detail = escapeHtml(err.lastError || err.message);
   return `<!doctype html>
 <html>
@@ -46,9 +46,9 @@ function crashLoopHtml(sessionId: string, err: WorkspaceCrashLoopError): string 
 <body>
   <div class="card">
     <h1>${escapeHtml(title)}</h1>
-    <p>Auto-restart is paused to prevent a crash loop. Your saved edits are safe.</p>
+    <p>Your saved edits are safe. Automatic restart is paused so your draft does not keep restarting.</p>
     <pre>${detail}</pre>
-    <button id="restartBtn" type="button">Restart workspace</button>
+    <button id="restartBtn" type="button">Restart preview</button>
   </div>
   <script>
     document.getElementById('restartBtn').addEventListener('click', function () {
@@ -80,7 +80,7 @@ export const STARTING_STATUS_HTML = `<!doctype html>
   </style>
 </head>
 <body>
-  <div id="statusRoot">Preview server is starting…</div>
+  <div id="statusRoot">Starting your preview…</div>
   <script>
     (function () {
       var reloading = false;
@@ -106,9 +106,9 @@ export const STARTING_STATUS_HTML = `<!doctype html>
         var card = document.createElement('div');
         card.className = 'card';
         var h1 = document.createElement('h1');
-        h1.textContent = 'Preview server stopped after an error';
+        h1.textContent = 'The preview stopped.';
         var p = document.createElement('p');
-        p.textContent = 'Your saved edits are safe. Restart the preview workspace or ask Halley to check the recent change.';
+        p.textContent = 'Your saved edits are safe. Restart the preview or ask Halley to check the recent change.';
         card.appendChild(h1);
         card.appendChild(p);
         if (Array.isArray(logs) && logs.length > 0) {
@@ -492,7 +492,7 @@ export function createPreviewProxy(
     }
 
     const session = db.getSession(sessionId);
-    if (!session || !canViewSession(session, user)) return c.text('Session not found', 404);
+    if (!session || !canViewSession(session, user)) return c.text('Draft not found.', 404);
 
     const editorAction = isEditorRunnerEndpoint(effectivePathname);
 
@@ -507,7 +507,7 @@ export function createPreviewProxy(
         session.status === 'published' ||
         session.status === 'merged'
       ) {
-        return c.json({ error: 'Read-only preview' }, 403);
+        return c.json({ error: 'This preview is read-only.' }, 403);
       }
     }
 
@@ -564,7 +564,7 @@ export function createPreviewProxy(
           },
         });
       }
-      return c.json({ error: 'Preview server is starting', retryable: true }, 503);
+      return c.json({ error: 'Starting your preview…', retryable: true }, 503);
     }
 
     // Only stamp activity once the session is confirmed running (throttled: ≤1 write/15s/session)
@@ -683,7 +683,7 @@ export function createPreviewProxy(
           },
         });
       }
-      return c.json({ error: 'Preview upstream temporarily unavailable', retryable: true }, 503);
+      return c.json({ error: 'The preview is temporarily unavailable. Please try again.', retryable: true }, 503);
     }
   };
 

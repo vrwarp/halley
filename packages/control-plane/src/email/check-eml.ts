@@ -135,7 +135,10 @@ async function main(argv: string[]): Promise<void> {
     console.log(`\nWrote ${jsonOut}`);
   }
   const unlinked = rows.filter((r) => r.threading === 'unlinked-reply');
-  console.log(`\n${rows.length} messages · ${rows.filter((r) => r.verdict.startsWith('verified')).length} verified editors · ${unlinked.length} replies that did not link to a saved message`);
+  const verified = rows.filter((r) => r.verdict.startsWith('verified')).length;
+  console.log(
+    `\n${rows.length} ${rows.length === 1 ? 'message' : 'messages'} · ${verified} ${verified === 1 ? 'verified editor' : 'verified editors'} · ${unlinked.length} ${unlinked.length === 1 ? 'reply' : 'replies'} that did not link to a saved message`,
+  );
 }
 
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {

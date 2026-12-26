@@ -5,7 +5,6 @@ import { getRecorder } from '../help/instance.js';
 import { createAssistantRunTracker, intentForClientMessage } from '../help/live-trace.js';
 import type { WsStatus } from '../components/EditorStatusOverlays.js';
 import { parseServerFrame } from '../lib/client-frames.js';
-import { errorMessage } from '../lib/retry.js';
 import { createResyncScheduler, WsSequencer, type ResyncReason } from '../lib/ws-sequencer.js';
 
 export interface UseChatSocketOptions {
@@ -164,7 +163,8 @@ export function useChatSocket({ sessionId, haltedRef, onMessage, onResync, onSen
       await api.sendClientMessage(sessionId, payload);
       return true;
     } catch (err) {
-      handlersRef.current.onSendError(`Couldn't send to Halley: ${errorMessage(err)}`);
+      console.warn('[halley] failed to send message', err);
+      handlersRef.current.onSendError("Couldn't send your message. Try again.");
       return false;
     }
   };

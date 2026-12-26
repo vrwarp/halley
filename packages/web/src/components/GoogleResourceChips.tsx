@@ -97,7 +97,7 @@ export function intentLabelFor(
     if (kind === 'sheet') return 'Import table';
     if (kind === 'doc' || kind === 'slide') return 'Import text';
     if (kind === 'drive_file' && isDriveImage) return 'Add to site';
-    return 'Host file';
+    return 'Add file to site';
   }
   switch (kind) {
     case 'form':
@@ -117,7 +117,7 @@ function chipSubline(res: GoogleResourceAttachment): string {
   if (res.visibility === 'private') return 'Fix sharing to use';
   if (res.visibility === 'not_found') return 'Link not found';
   if (res.visibility === 'closed') return 'Form closed';
-  if (res.visibility === 'error') return 'Could not verify';
+  if (res.visibility === 'error') return "Couldn't verify";
   if (res.downloadLabel) return res.downloadLabel;
   const isImg = Boolean(res.mimeType?.toLowerCase().startsWith('image/'));
   return intentLabelFor(res.kind, res.intent, isImg);
@@ -151,7 +151,7 @@ export function GoogleFolderNotice({
       <button
         type="button"
         onClick={onDismiss}
-        aria-label="Dismiss notice"
+        aria-label="Close notice"
         className="rounded-md p-0.5 text-red-400 hover:bg-red-100 hover:text-red-700"
       >
         <X className="h-3.5 w-3.5" />
@@ -238,7 +238,7 @@ export function GoogleResourceChipStrip({
                     )}
                   </div>
                   <div className={`text-[10px] ${isWarn ? 'font-medium text-amber-800' : 'text-stone-500'}`}>
-                    {chip.rechecking ? 'Re-checking access…' : chipSubline(res)}
+                    {chip.rechecking ? 'Rechecking…' : chipSubline(res)}
                   </div>
                 </div>
               </button>
@@ -263,7 +263,7 @@ export function GoogleResourceChipStrip({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[11px] text-stone-500">
         <span className="font-medium">
-          {chips.length} Google {chips.length === 1 ? 'link' : 'links'} · click to inspect
+          {chips.length} Google {chips.length === 1 ? 'link' : 'links'} · click for options
         </span>
         {chips.length > 1 && onClearAll && (
           <button
@@ -340,7 +340,7 @@ export function GoogleResourceChipStrip({
                     )}
                   </div>
                   <div className={`truncate text-[10px] ${isWarn ? 'font-medium text-amber-800' : 'text-stone-500'}`}>
-                    {chip.rechecking ? 'Re-checking…' : chipSubline(res)}
+                    {chip.rechecking ? 'Rechecking…' : chipSubline(res)}
                   </div>
                 </div>
               </button>
@@ -420,7 +420,7 @@ export function GoogleResourceInspector({
       {hasFixSteps && (
         <>
           <div className="rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-700 space-y-1.5">
-            <div className="font-semibold text-stone-900">How to make it visible on your website:</div>
+            <div className="font-semibold text-stone-900">How to make it visible on your site:</div>
             <ol className="list-decimal pl-4 space-y-1">
               {res.fixSteps.map((step, i) => (
                 <li key={i}>{step}</li>
@@ -444,7 +444,7 @@ export function GoogleResourceInspector({
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${chip.rechecking ? 'animate-spin' : ''}`} />
-              {chip.rechecking ? 'Checking…' : 'Re-check access'}
+              {chip.rechecking ? 'Rechecking…' : 'Recheck access'}
             </button>
           </div>
           <div className="border-t border-stone-100 pt-2 text-center">
@@ -507,7 +507,7 @@ export function GoogleResourceInspector({
               className="inline-flex items-center gap-1 rounded-md bg-stone-900 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-stone-800"
             >
               {copied ? <Check className="h-2.5 w-2.5" /> : <Copy className="h-2.5 w-2.5" />}
-              {copied ? 'Copied!' : 'Copy code'}
+              {copied ? 'Copied' : 'Copy code'}
             </button>
           </div>
           <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 font-mono text-[10px] leading-relaxed text-stone-700">
@@ -536,9 +536,10 @@ export function GoogleResourceInspector({
           {res.instructions}{' '}
           {res.visibility === 'public' && (
             <span className="text-stone-600">
-              Or click <strong className="text-stone-900">Send</strong> to place it on{' '}
+              Or {variant === 'mobile' ? 'tap' : 'click'}{' '}
+              <strong className="text-stone-900">Send</strong> to place it on{' '}
               <span className="font-medium text-stone-900">
-                {currentRoute === '/' ? 'Home Page' : currentRoute}
+                {currentRoute === '/' ? 'the home page' : currentRoute}
               </span>
               .
             </span>
@@ -556,7 +557,7 @@ export function GoogleResourceInspector({
             className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${chip.rechecking ? 'animate-spin' : ''}`} />
-            {chip.rechecking ? 'Checking…' : 'Re-check access'}
+            {chip.rechecking ? 'Rechecking…' : 'Recheck access'}
           </button>
         </div>
       )}
@@ -590,7 +591,9 @@ export function GoogleResourceInspector({
                 <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
                   {statusPill}
                   <span className="truncate text-stone-500">
-                    {res.downloadLabel || friendlyGoogleKind(res.kind)}
+                    {res.visibility === 'private'
+                      ? "Site visitors can't view this yet"
+                      : res.downloadLabel || friendlyGoogleKind(res.kind)}
                   </span>
                 </div>
               </div>
@@ -655,7 +658,7 @@ export function GoogleResourceInspector({
               {statusPill}
               <span className="truncate text-stone-500">
                 {res.visibility === 'private'
-                  ? "Website visitors can't view this yet"
+                  ? "Site visitors can't view this yet"
                   : res.downloadLabel || friendlyGoogleKind(res.kind)}
               </span>
             </div>
@@ -669,7 +672,7 @@ export function GoogleResourceInspector({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50"
             >
-              Open
+              Open in Google
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
@@ -752,7 +755,7 @@ export function AddGoogleLinkPopover({
             setUrlValue(e.target.value);
             if (error) setError(null);
           }}
-          placeholder="https://docs.google.com/..."
+          placeholder="https://docs.google.com/…"
           className="flex-1 rounded-lg border border-stone-300 bg-[#FAF9F7] px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-amber-600 focus:bg-white"
         />
         <button
@@ -769,7 +772,7 @@ export function AddGoogleLinkPopover({
         </p>
       )}
       <p className="mt-2 text-[10px] text-stone-400">
-        Supports Google Docs, Sheets, Slides, Forms &amp; single Drive files (not folders). You can also paste links straight into chat.
+        Supports Google Docs, Sheets, Slides, Forms, and single Drive files (not folders). You can also paste links directly into chat.
       </p>
       <span
         aria-hidden="true"

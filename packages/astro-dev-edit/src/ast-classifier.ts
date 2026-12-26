@@ -410,33 +410,33 @@ function areChildrenStatic(nodes: AstNode[]): { static: boolean; reason: string 
     }
     if (child.type === 'expression') {
       if (isWhitespaceExpression(child)) continue;
-      return { static: false, reason: 'Contains dynamic Astro expression' };
+      return { static: false, reason: 'Contains dynamic content' };
     }
     if (child.type === 'element' && child.name) {
       const tag = child.name.toLowerCase();
       if (!ALLOWED_INLINE_TAGS.has(tag)) {
-        return { static: false, reason: `Contains nested <${child.name}> element` };
+        return { static: false, reason: 'Contains other page blocks' };
       }
       const nestedDirective = contentDirectiveOf(child.attributes);
       if (nestedDirective) {
-        return { static: false, reason: `Contains ${nestedDirective} directive on <${tag}>` };
+        return { static: false, reason: 'Contains automatically inserted content' };
       }
       for (const attr of child.attributes ?? []) {
         if (attr.kind === 'spread' || attr.kind === 'shorthand') {
-          return { static: false, reason: `Contains dynamic attribute on <${tag}>` };
+          return { static: false, reason: 'Contains a dynamic link or style inside this text' };
         }
         if (attr.kind === 'expression') {
           if (tag === 'a' && attr.name === 'href' && isUrlHelperExpression(attr)) {
             continue;
           }
-          return { static: false, reason: `Contains dynamic attribute {${attr.name}} on <${tag}>` };
+          return { static: false, reason: 'Contains a dynamic link or style inside this text' };
         }
       }
       const nested = areChildrenStatic(child.children ?? []);
       if (!nested.static) return nested;
       continue;
     }
-    return { static: false, reason: `Contains ${child.type} node` };
+    return { static: false, reason: "Contains content that can't be edited directly" };
   }
   return { static: true, reason: 'Static text and inline formatting' };
 }
@@ -1014,7 +1014,7 @@ function analyzeStyleCapability(
       font: null,
       textSize: null,
       textColor: null,
-      reason: 'Dynamic classes — Ask Halley to restyle',
+      reason: 'Dynamic styles — ask Halley to restyle',
     };
   }
 
@@ -1104,7 +1104,7 @@ function analyzeStructuralCapability(
       canMoveUp: false,
       canMoveDown: false,
       canAddAfter: false,
-      blockReason: 'Astro component — Ask Halley for structural edits',
+      blockReason: 'Reusable component — ask Halley to add, move, or delete this',
     };
   }
   if (inLoopOrConditional) {
@@ -1114,7 +1114,7 @@ function analyzeStructuralCapability(
       canMoveUp: false,
       canMoveDown: false,
       canAddAfter: false,
-      blockReason: 'Inside loop or conditional — Ask Halley to add, reorder, or remove items',
+      blockReason: 'Repeated list item — ask Halley to add, reorder, or remove items',
     };
   }
   if (PROTECTED_LANDMARK_TAGS.has(tag)) {
@@ -1124,7 +1124,7 @@ function analyzeStructuralCapability(
       canMoveUp: false,
       canMoveDown: false,
       canAddAfter: false,
-      blockReason: `Protected layout element <${tag}>`,
+      blockReason: 'Protected page layout element',
     };
   }
   const isSvg =
@@ -1138,7 +1138,7 @@ function analyzeStructuralCapability(
       canMoveDown: false,
       canAddAfter: false,
       allowedAddKinds: [],
-      blockReason: 'SVG graphic — Ask Halley to change icons',
+      blockReason: 'Graphic or icon — ask Halley to change it',
     };
   }
   if (!located.parent || located.parent.type === 'root') {
@@ -1176,10 +1176,10 @@ function analyzeStructuralCapability(
   if (containsSlotElement(located.node)) {
     canDuplicate = false;
     canDelete = false;
-    blockReason = 'Contains <slot /> — Ask Halley for layout changes';
+    blockReason = 'Shared layout area — ask Halley for layout changes';
   } else if (tag === 'h1' && countTagInAst(root, 'h1') <= 1) {
     canDelete = false;
-    blockReason = 'Cannot delete the sole page heading (<h1>)';
+    blockReason = "Cannot delete the page's main heading";
   }
 
   let allowedAddKinds: StructuralAddBlockKind[] = [];
@@ -1351,19 +1351,19 @@ export async function inspectAstroElement(
   });
 
   // Component tags (uppercase) are always dynamic/agent-edited
-  if (/^[A-Z]/.test(tagName)) return notEditable(`Astro component <${tagName}>`);
+  if (/^[A-Z]/.test(tagName)) return notEditable(`Reusable block (${tagName})`);
 
   // SVG elements and their vector primitives (<path>, <circle>, etc.) are graphics, not editable HTML text/blocks.
   if (
     tagName.toLowerCase() === 'svg' ||
     ancestors.some((a) => a.type === 'element' && a.name?.toLowerCase() === 'svg')
   ) {
-    return notEditable('SVG graphic — Ask Halley to change icons');
+    return notEditable('Graphic or icon — ask Halley to change it');
   }
 
   // Raw HTML/text injection: neither text, attributes nor structure are edited directly.
   const directive = contentDirectiveOf(node.attributes);
-  if (directive) return notEditable(`Element uses ${directive} directive`);
+  if (directive) return notEditable('Content is inserted automatically');
 
   // Unsupported Astro/compiler version (compat gate): every direct edit goes to the agent.
   if (options.disabledReason) {
@@ -1385,13 +1385,13 @@ export async function inspectAstroElement(
   const styleCap = analyzeStyleCapability(node, source, options.stylePresets);
   const structuralCap = outerSpan
     ? analyzeStructuralCapability(root, located, buf, inLoopOrConditional)
-    : emptyCapabilities('Unmapped element span').structural;
+    : emptyCapabilities('Could not locate this item in the page').structural;
 
   const span = computeInnerSpan(buf, node);
   if (!span) {
     return {
       editability: 'dynamic',
-      reason: 'Void or self-closing element',
+      reason: 'Contains no editable text',
       tagName,
       innerStartOffset: 0,
       innerEndOffset: 0,

@@ -74,7 +74,7 @@ describe('MobileChatCard composer (DOM)', () => {
     expect(screen.getByRole('menu', { name: 'Add to message' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
     // it also takes Word files and fonts, so the entry is not called "Photo or PDF"
-    expect(screen.getByText('A photo, PDF, Word document or font')).toBeTruthy();
+    expect(screen.getByText('A photo, PDF, Word document, or font')).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Google link/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('menuitem', { name: /Photo or file/ }));
@@ -123,7 +123,7 @@ describe('MobileChatCard composer (DOM)', () => {
     expect(props.onRemoveAttachment).toHaveBeenCalledWith('att-1');
   });
 
-  it('names an attached earlier edit as its tag reads after sending, and still removes it by its file name', () => {
+  it('names an attached earlier edit as its tag reads after sending, and removes it by that label', () => {
     const attachments: StagedAttachment[] = [
       { stagedId: 'att-2', filename: 'Earlier edit - Easter service times.md', mimeType: 'text/markdown', sizeBytes: 900 },
     ];
@@ -132,7 +132,7 @@ describe('MobileChatCard composer (DOM)', () => {
 
     expect(screen.getByText('Earlier edit: Easter service times')).toBeTruthy();
     expect(screen.queryByText('Earlier edit - Easter service times.md')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Earlier edit - Easter service times.md' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Earlier edit: Easter service times' }));
     expect(props.onRemoveAttachment).toHaveBeenCalledWith('att-2');
   });
 
@@ -142,7 +142,7 @@ describe('MobileChatCard composer (DOM)', () => {
 
     // the same two sentences as on a computer
     expect(screen.getByRole('status').textContent).toBe(
-      'Daily AI budget reachedAsk an admin to grant extra allowance to keep sending requests.',
+      'Daily AI budget reachedAsk an admin for extra budget to keep sending messages.',
     );
     expect(screen.queryByRole('textbox')).toBeNull();
   });
@@ -173,8 +173,8 @@ describe('MobileChatCard composer (DOM)', () => {
 
     const again = makeProps({ currentRoute: '/events' });
     render(<MobileChatCard {...again} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add a new upcoming event' }));
-    expect(again.onSend).toHaveBeenLastCalledWith(undefined, 'Add a new upcoming event');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an upcoming event' }));
+    expect(again.onSend).toHaveBeenLastCalledWith(undefined, 'Add an upcoming event');
   });
 
   it('shows at once, with nothing typed, the message that is really sent', () => {
@@ -242,7 +242,7 @@ describe('MobileChatCard composer (DOM)', () => {
       />,
     );
     // the same lead-in as on a computer, not "Error:"
-    expect(screen.getByText("Couldn't complete request:")).toBeTruthy();
+    expect(screen.getByText("Halley couldn't finish that:")).toBeTruthy();
     expect(screen.queryByText('Error:')).toBeNull();
     const continueBtn = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
     fireEvent.click(continueBtn);

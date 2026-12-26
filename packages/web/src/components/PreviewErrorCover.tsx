@@ -70,14 +70,14 @@ export function PreviewErrorCover({ checking, working, isDraft, hasDetails, onAs
           )}
         </div>
         <h2 className="mt-4 text-base font-semibold tracking-tight text-stone-900 sm:text-lg">
-          {working ? 'This page can’t be shown yet' : 'This page has an error right now'}
+          {working ? "This page can't be shown yet" : "This page couldn't load right now"}
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
           {working
             ? 'Halley is working at the moment. If the page is only half-finished, it will come back here by itself.'
             : isDraft
-              ? 'Your live website is not affected. The page will come back here once the error is fixed.'
-              : 'The page will come back here once the error is fixed.'}
+              ? 'Your live site is not affected. The page will come back here once the problem is fixed.'
+              : 'The page will come back here once the problem is fixed.'}
         </p>
         {!working && onAskFix && (
           <button

@@ -590,7 +590,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
                 stylePresets,
               });
               if (!inspected) {
-                sendJson(res, 200, { editability: 'dynamic', reason: 'Unmapped AST node' });
+                sendJson(res, 200, { editability: 'dynamic', reason: 'Could not locate this item in the page' });
                 return;
               }
               sendJson(res, 200, {
@@ -615,7 +615,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'POST' && stripped === '/__editor/patch') {
             if (options.isReadOnly?.()) {
-              sendJson(res, 403, { error: 'Session is read-only' });
+              sendJson(res, 403, { error: 'This draft is read-only' });
               return;
             }
             try {
@@ -679,7 +679,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               });
             } catch (err) {
               sendJson(res, 500, {
-                error: err instanceof Error ? err.message : 'Patch failed',
+                error: err instanceof Error ? err.message : 'Could not save edit',
               });
             }
             return;
@@ -687,7 +687,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'POST' && stripped === '/__editor/mutate') {
             if (options.isReadOnly?.()) {
-              sendJson(res, 403, { error: 'Session is read-only' });
+              sendJson(res, 403, { error: 'This draft is read-only' });
               return;
             }
             try {
@@ -757,7 +757,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
               });
             } catch (err) {
               sendJson(res, 500, {
-                error: err instanceof Error ? err.message : 'Mutation failed',
+                error: err instanceof Error ? err.message : 'Could not apply change',
               });
             }
             return;
@@ -765,7 +765,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'POST' && stripped === '/__editor/undo') {
             if (options.isReadOnly?.()) {
-              sendJson(res, 403, { error: 'Session is read-only' });
+              sendJson(res, 403, { error: 'This draft is read-only' });
               return;
             }
             const startedAt = Date.now();
@@ -781,7 +781,7 @@ export function halleyDevEdit(options: HalleyDevEditOptions): AstroIntegration {
 
           if (req.method === 'POST' && stripped === '/__editor/redo') {
             if (options.isReadOnly?.()) {
-              sendJson(res, 403, { error: 'Session is read-only' });
+              sendJson(res, 403, { error: 'This draft is read-only' });
               return;
             }
             const startedAt = Date.now();

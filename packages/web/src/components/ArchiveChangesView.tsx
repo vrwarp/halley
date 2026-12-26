@@ -92,8 +92,8 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
             type="button"
             onClick={onBack}
             className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900"
-            title="Back to edits"
-            aria-label="Back to edits"
+            title="Back to drafts"
+            aria-label="Back to drafts"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -147,7 +147,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-800 disabled:opacity-60"
             >
               <Copy className="h-4 w-4" />
-              Continue
+              Continue editing
             </button>
             {onUndo && (
               <button
@@ -210,7 +210,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
               <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
                 {state.kind === 'error'
                   ? 'You can still browse the site exactly as it was published.'
-                  : 'Screenshots are recorded for edits published from now on. You can still browse the site exactly as it was published.'}
+                  : "Before/after screenshots weren't recorded for older edits. You can still browse the site exactly as it was published."}
               </p>
               {/* "Browse this version" is in the header of this same screen: not repeated here. */}
             </div>
@@ -220,7 +220,7 @@ export function ArchiveChangesView({ session, isMobile, onBack, onBrowse, onCont
             <>
               <p className="mb-3 text-xs text-stone-500">
                 What this edit changed on the live site: <span className="font-medium text-stone-700">Before</span> is
-                the site just before publishing, <span className="font-medium text-stone-700">After</span> is this
+                the site just before publishing; <span className="font-medium text-stone-700">After</span> is this
                 edit.
               </p>
               <VisualReview

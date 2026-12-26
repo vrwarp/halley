@@ -7,8 +7,8 @@ can't I edit this?") from the documents in `docs/help/`. People read the same fi
 of date when the UI changes.
 
 When your change alters something a user can see in the app (a label, a message, a button, when
-something is disabled, a step in a flow), update the matching help document in the same piece of
-work. The full step-by-step instructions are in [`docs/help/README.md`](docs/help/README.md).
+something is disabled, a step in a flow), update the matching help document in the same change.
+The full step-by-step instructions are in [`docs/help/README.md`](docs/help/README.md).
 Read that file before touching anything in `docs/help/`. In short:
 
 ```bash

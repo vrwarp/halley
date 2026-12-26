@@ -55,7 +55,7 @@ export async function runRepair(d: RepairDeps, row: HelpCaseRecord, user: UserDt
   const session = sessionId && user ? ctx.db.getVisibleSession(sessionId, user) : null;
   if (!session) return help.recordRepair(row.code, { ...base, outcome: 'not_available', note: 'no_draft' });
   if (user && !(session.kind === 'browse' ? session.owner_user_id === user.id : canSteerSession(session, user))) {
-    throw new RepairRefusedError('Only the draft’s owner or a staff editor can restart it.', 403);
+    throw new RepairRefusedError("Only the draft's owner or a staff editor can restart it.", 403);
   }
 
   // The part that runs drafts must be there, or restarting one can't help

@@ -183,7 +183,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         sizeBytes: saved.sizeBytes,
       });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Image upload failed' }, 500);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not upload the image.' }, 500);
     }
   };
   // ==========================================================================
@@ -256,13 +256,13 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/upload-image')) {
       if (ctx.readOnly || ctx.browseOnly) {
-        return c.json({ error: 'Session is read-only' }, 403);
+        return c.json({ error: 'This draft is read-only.' }, 403);
       }
       let handled: Response | undefined;
       const refused = await uploadImageLimit(c, async () => {
         handled = await handleUploadImage(c);
       });
-      return refused ?? handled ?? c.json({ error: 'Image upload failed' }, 500);
+      return refused ?? handled ?? c.json({ error: 'Could not upload the image.' }, 500);
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/inspect')) {
       try {
@@ -309,7 +309,7 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/patch')) {
       if (ctx.readOnly || ctx.browseOnly) {
-        return c.json({ error: 'Session is read-only' }, 403);
+        return c.json({ error: 'This draft is read-only.' }, 403);
       }
       try {
         const body = (await c.req.json()) as {
@@ -365,14 +365,14 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
         });
       } catch (err) {
         return c.json(
-          { error: err instanceof Error ? err.message : 'Patch failed' },
+          { error: err instanceof Error ? err.message : 'Could not save the edit.' },
           500,
         );
       }
     }
     if (c.req.method === 'POST' && pathname.endsWith('/__editor/mutate')) {
       if (ctx.readOnly || ctx.browseOnly) {
-        return c.json({ error: 'Session is read-only' }, 403);
+        return c.json({ error: 'This draft is read-only.' }, 403);
       }
       try {
         let body: Record<string, unknown>;
@@ -449,12 +449,12 @@ export function registerEditorRoutes(app: Hono, ctx: RunnerContext): void {
           appliedAlt: result.appliedAlt,
         });
       } catch (err) {
-        return c.json({ error: err instanceof Error ? err.message : 'Mutation failed' }, 500);
+        return c.json({ error: err instanceof Error ? err.message : 'Could not apply the change.' }, 500);
       }
     }
     if (c.req.method === 'POST' && (pathname.endsWith('/__editor/undo') || pathname.endsWith('/__editor/redo'))) {
       if (ctx.readOnly || ctx.browseOnly) {
-        return c.json({ error: 'Session is read-only' }, 403);
+        return c.json({ error: 'This draft is read-only.' }, 403);
       }
       const isUndo = pathname.endsWith('/__editor/undo');
       // Under the shared fileLock; refuses (409) if the file no longer matches the recorded edit

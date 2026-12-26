@@ -35,7 +35,7 @@ export function renderSetupScript(p: SetupScriptParams = {}): string {
     3. Uploads Halley's certificate (.cer downloaded from Admin -> Email requests) to that app. Existing
        certificates are kept, so the old one keeps working until Halley activates the new one.
     4. Grants Mail.ReadWrite and Mail.Send ONLY on that one mailbox, using Exchange RBAC for
-       Applications scoped by the mailbox's directory object id (stable across renames).
+       Applications scoped by the mailbox's directory object ID (stable across renames).
     5. Checks the app has NO tenant-wide Mail.* permissions in Entra (they would add up with the
        scoped grant and expose every mailbox).
     6. Proves the scope: access to the Halley mailbox is allowed, access to the canary mailbox is
@@ -50,10 +50,10 @@ export function renderSetupScript(p: SetupScriptParams = {}): string {
 
   Diagnostics: every run writes two files to -LogDirectory (default: the current folder):
     halley-mail-setup-<time>.log   full transcript, including every error with its stack
-    halley-mail-setup-<time>.json  report of each step, the IDs found and the raw permission data
+    halley-mail-setup-<time>.json  report of each step, the IDs found, and the raw permission data
   Give the .json to Halley (Admin -> Email requests, step 2, "Choose the file"): Halley compares it
   with its own settings and certificate. Send both files when asking for help; they contain no
-  secrets (no keys, tokens or passwords).
+  secrets (no keys, tokens, or passwords).
 
 .EXAMPLE
   pwsh -NoProfile -File ./setup-mail.ps1 -Mailbox halley@church.org -CanaryMailbox office@church.org -CertificatePath ./halley-mail.cer
@@ -174,19 +174,19 @@ function Thumbprint($bytes) {
 function CertThumbprint([byte[]]$key) { return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($key).Thumbprint }
 
 try {
-  if (-not $Mailbox) { $Mailbox = Read-Host 'Halley mailbox address (e.g. halley@church.org)' }
-  if (-not $CanaryMailbox) { $CanaryMailbox = Read-Host 'Another mailbox Halley must NOT reach (e.g. office@church.org)' }
+  if (-not $Mailbox) { $Mailbox = Read-Host 'Halley mailbox address (e.g., halley@church.org)' }
+  if (-not $CanaryMailbox) { $CanaryMailbox = Read-Host 'Another mailbox Halley must NOT reach (e.g., office@church.org)' }
   $Mailbox = $Mailbox.Trim().ToLowerInvariant()
   $CanaryMailbox = $CanaryMailbox.Trim().ToLowerInvariant()
   $report.mailbox = $Mailbox
   $report.canaryMailbox = $CanaryMailbox
 
-  # Modules already loaded in this session (e.g. Az, which Azure Cloud Shell's profile loads) can hold
+  # Modules already loaded in this session (e.g., Az, which Azure Cloud Shell's profile loads) can hold
   # library versions the Exchange module can't use. Warn before signing in.
   $preloaded = @(Get-Module | Where-Object { $_.Name -like 'Az.*' -or $_.Name -eq 'Az' } | ForEach-Object { "$($_.Name) $($_.Version)" })
   $report.environment.preloadedModules = $preloaded
   if ($preloaded.Count) {
-    Step 'Clean session' 'WARN' ("Az modules are already loaded in this PowerShell session (" + ($preloaded -join ', ') + "); they can clash with Exchange Online. If a later step fails with 'Could not load file or assembly', run: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>")
+    Step 'Clean session' 'WARN' ("Az modules are already loaded in this PowerShell session (" + ($preloaded -join ', ') + "); they can clash with Exchange Online. If a later step fails with 'Could not load file or assembly', run: pwsh -NoProfile -File ./setup-mail.ps1 <same arguments>.")
   }
 
   # --- Modules and sign-in (everything after this needs them) ------------------------------------
@@ -225,7 +225,7 @@ try {
     $conn = Get-ConnectionInformation | Select-Object -First 1
     if ($conn) { $report.environment.exchangeConnection = [ordered]@{ user = $conn.UserPrincipalName; tenantId = "$($conn.TenantID)"; moduleVersion = "$((Get-Module -ListAvailable ExchangeOnlineManagement | Sort-Object Version -Descending | Select-Object -First 1).Version)"; state = "$($conn.State)"; connectionUri = "$($conn.ConnectionUri)" } }
     if ($conn -and $report.tenantId -and "$($conn.TenantID)" -ne "$($report.tenantId)") {
-      Step 'Sign in to Exchange Online' 'FAIL' "Exchange is connected to tenant $($conn.TenantID) but Graph to $($report.tenantId). Sign in with the same account to both."
+      Step 'Sign in to Exchange Online' 'FAIL' "Exchange is connected to tenant $($conn.TenantID), but Graph is connected to tenant $($report.tenantId). Sign in to both with the same account."
       throw 'Tenant mismatch between Graph and Exchange sign-ins.'
     }
     Step 'Sign in to Exchange Online' 'OK' "$($conn.UserPrincipalName)"
@@ -253,13 +253,13 @@ try {
     } else {
       Step 'Shared mailbox' 'OK' "$Mailbox exists ($($mbx.RecipientTypeDetails))"
     }
-    # A new mailbox gets its directory object id a little later; the scope filter needs it
+    # A new mailbox gets its directory object ID a little later; the scope filter needs it
     for ($i = 0; $i -lt 24 -and -not "$($mbx.ExternalDirectoryObjectId)"; $i++) {
       Start-Sleep -Seconds 5
       $mbx = Get-Mailbox -Identity $Mailbox -ErrorAction SilentlyContinue
     }
     $mailboxObjectId = "$($mbx.ExternalDirectoryObjectId)"
-    if (-not $mailboxObjectId) { throw "$Mailbox has no directory object id yet (new mailboxes can take a few minutes). Rerun the script in 10 minutes." }
+    if (-not $mailboxObjectId) { throw "$Mailbox has no directory object ID yet (new mailboxes can take a few minutes). Rerun the script in 10 minutes." }
     $report.mailboxObjectId = $mailboxObjectId
     $report.mailboxType = "$($mbx.RecipientTypeDetails)"
     if ("$($mbx.RecipientTypeDetails)" -ne 'SharedMailbox') { Step 'Mailbox type' 'WARN' "$Mailbox is a $($mbx.RecipientTypeDetails), not a shared mailbox. It works, but needs a license." }
@@ -351,7 +351,7 @@ try {
       Set-ManagementScope -Identity $ScopeName -RecipientRestrictionFilter $filter
       Step 'Management scope' 'CHANGED' "Updated the scope to the current mailbox (was: $($scope.RecipientFilter))"
     } else {
-      Step 'Management scope' 'OK' "'$ScopeName' targets the Halley mailbox by object id"
+      Step 'Management scope' 'OK' "'$ScopeName' targets the Halley mailbox by object ID"
     }
     $scope = Get-ManagementScope -Identity $ScopeName
     $report.managementScope = [ordered]@{ name = $ScopeName; filter = "$($scope.RecipientFilter)" }
@@ -389,7 +389,7 @@ try {
   } catch { Fail-Step 'Entra Mail permissions' $_ }
   try {
     $owners = @(Get-MgApplicationOwner -ApplicationId $app.Id)
-    if ($owners.Count -lt 2) { Step 'App owners' 'WARN' "The app has $($owners.Count) owner(s). Add a second owner so someone else can maintain it." } else { Step 'App owners' 'OK' "$($owners.Count) owners" }
+    if ($owners.Count -lt 2) { Step 'App owners' 'WARN' "The app has $($owners.Count) $(if ($owners.Count -eq 1) { 'owner' } else { 'owners' }). Add a second owner so someone else can maintain it." } else { Step 'App owners' 'OK' "$($owners.Count) owners" }
   } catch { Fail-Step 'App owners' $_ }
 
   # --- 6. Prove the scope --------------------------------------------------------------------------
@@ -444,13 +444,13 @@ try {
     # Test-ServicePrincipalAuthorization bypasses Exchange's permission cache, so "not in scope" here is a
     # real misconfiguration, not a delay. Real calls from Halley can still be refused for 30 minutes to
     # 2 hours while the cache catches up (learn.microsoft.com/exchange/permissions-exo/application-rbac).
-    if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed. Halley itself may be refused for up to 2 hours while Microsoft''s permission cache catches up; Test connection in Halley will show when it works.' } else { Step 'Scope: Halley mailbox' 'FAIL' ('Not allowed. Role assignments found: ' + ((@($ownRows) | ForEach-Object { "$($_.RoleName) scope=$($_.AllowedResourceScope)" }) -join '; ') + '. Check the management scope filter targets this mailbox, then rerun.') }
+    if ($own.Count) { Step 'Scope: Halley mailbox' 'OK' 'Allowed. Halley itself may be refused for up to 2 hours while Microsoft''s permission cache catches up; Test connection in Halley will show when it works.' } else { Step 'Scope: Halley mailbox' 'FAIL' ('Not allowed. Role assignments found: ' + ((@($ownRows) | ForEach-Object { "$($_.RoleName) scope=$($_.AllowedResourceScope)" }) -join '; ') + '. Check that the management scope filter targets this mailbox, then rerun.') }
     # Exchange contradicting itself: the only grants it reports are through Halley's own scope, and that
     # scope's filter (previewed above) covers only the Halley mailbox. Halley's Test connection settles it.
     $contradiction = $other.Count -and $filterOk -and -not @($other | Where-Object { "$($_.AllowedResourceScope)" -ne $ScopeName }).Count
     $report.scopeTests.canaryContradicted = [bool]$contradiction
-    if ($contradiction) { Step "Scope: $CanaryMailbox" 'WARN' ("Exchange's test says Halley could reach this mailbox through '$ScopeName', but that scope's filter covers only $Mailbox, so the test is contradicting itself (seen on real tenants). Check it for real: in Halley, Email -> Test connection must show read and send on $CanaryMailbox denied (403) before you turn email on.") }
-    elseif ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email intake on until this is fixed.' + $(if ($changedThisRun) { " The scope or roles were changed in this run and Exchange can be slow to apply that: rerun the script in 15 minutes before changing anything." } else { '' })) } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
+    if ($contradiction) { Step "Scope: $CanaryMailbox" 'WARN' ("Exchange's test says Halley could reach this mailbox through '$ScopeName', but that scope's filter covers only $Mailbox, so the test is contradicting itself (seen on real tenants). Check it for real: in Halley, Admin -> Email requests -> Connection -> Test connection must show read and send on $CanaryMailbox denied (403) before you turn email on.") }
+    elseif ($other.Count) { Step "Scope: $CanaryMailbox" 'FAIL' ('Halley could reach another mailbox via: ' + (($other | ForEach-Object { "$($_.RoleName) ($($_.AllowedResourceScope))" }) -join ', ') + '. Do not turn email on until this is fixed.' + $(if ($changedThisRun) { " The scope or roles were changed in this run and Exchange can be slow to apply that: rerun the script in 15 minutes before changing anything." } else { '' })) } else { Step "Scope: $CanaryMailbox" 'OK' 'Denied, as it should be' }
   } catch { Fail-Step 'Scope test' $_ }
 
   # --- 7. RejectDirectSend -------------------------------------------------------------------------
@@ -461,7 +461,7 @@ try {
       Step 'RejectDirectSend' 'WARN' 'Skipped by request'
     } elseif ($org.RejectDirectSend) {
       Step 'RejectDirectSend' 'OK' 'On'
-    } elseif (Confirm-Step 'Turn on RejectDirectSend? (Blocks unauthenticated mail claiming to be from your domains. Check no scanner or app relies on Direct Send first.)') {
+    } elseif (Confirm-Step 'Turn on RejectDirectSend? (Blocks unauthenticated mail claiming to be from your domains. Make sure no scanner or app relies on Direct Send first.)') {
       Set-OrganizationConfig -RejectDirectSend $true
       $report.rejectDirectSend = $true
       Step 'RejectDirectSend' 'CHANGED' 'Turned on'
@@ -492,7 +492,7 @@ try {
   Write-Host "  Mailbox object ID:  $($report.mailboxObjectId)"
   Write-Host ''
   Write-Host 'Checklist (not changed by this script):' -ForegroundColor White
-  Write-Host '  [ ] DMARC for your domains moves toward p=reject (ask whoever runs your DNS).'
+  Write-Host '  [ ] Move DMARC for your domains toward p=reject (ask whoever runs your DNS).'
   Write-Host '  [ ] Automatic forwarding to outside addresses is blocked (Defender -> Policies -> Anti-spam -> Outbound).'
   Write-Host '  [ ] Quarantine notifications are on for admins (Defender -> Quarantine policies).'
   Write-Host '  [ ] The NAS backup does NOT include data/email/cert-*.key (if the key is lost, renew the certificate: about 10 minutes).'
@@ -518,7 +518,7 @@ try {
     try { Stop-Transcript | Out-Null } catch { Write-Warning "Could not stop the transcript: $($_.Exception.Message)" }
     Write-Host "Transcript: $LogPath" -ForegroundColor White
   }
-  Write-Host '            Send both files when asking for help; they contain no keys, tokens or passwords.'
+  Write-Host '            Send both files when asking for help; they contain no keys, tokens, or passwords.'
 }
 if ($report.outcome -eq 'failed' -or $report.outcome -eq 'aborted') { exit 1 }
 `;

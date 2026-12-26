@@ -27,14 +27,14 @@ const SettingsPatchSchema = z
     watchedLists: z
       .array(
         z.object({
-          address: z.string().trim().toLowerCase().max(254).regex(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/, 'Enter the email address of the mailing list'),
-          ownerUserId: z.string().min(1, 'Choose who looks after the mailing list').max(128),
+          address: z.string().trim().toLowerCase().max(254).regex(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/, 'Enter the email address of the mailing list.'),
+          ownerUserId: z.string().min(1, 'Choose who looks after the mailing list.').max(128),
           instructions: z.string().max(4000),
         }),
       )
       .max(20)
-      .refine((lists) => new Set(lists.map((l) => l.address)).size === lists.length, 'A mailing list is listed twice'),
-    timeZone: z.string().max(64).refine((tz) => tz === '' || isValidTimeZone(tz), 'Not a known time zone (use a name like America/Los_Angeles)'),
+      .refine((lists) => new Set(lists.map((l) => l.address)).size === lists.length, 'That mailing list is already added.'),
+    timeZone: z.string().max(64).refine((tz) => tz === '' || isValidTimeZone(tz), 'Not a known time zone (use a name like America/Los_Angeles).'),
   })
   .partial();
 
@@ -74,18 +74,18 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.get('/api/sessions/:id/emails/pending', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails' }, 403);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails.' }, 403);
     return c.json({ emails: await email.listPending(s) });
   });
 
   app.post('/api/sessions/:id/emails/review', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails' }, 403);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can review these emails.' }, 403);
     const parsed = ReviewSchema.safeParse(await readJsonObject(c));
-    if (!parsed.success) return c.json({ error: 'Invalid review request' }, 400);
+    if (!parsed.success) return c.json({ error: 'Could not read that review request.' }, 400);
     try {
       return c.json(await email.reviewAndAdd(s, user, parsed.data));
     } catch (err) {
@@ -98,7 +98,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.get('/api/sessions/:id/request-history', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const name = (id: string | null | undefined) => (id ? (db.getUserById(id)?.name ?? null) : null);
     const inbound = db
       .prepared('SELECT id, from_address, from_name, subject, received_at, status, quoted_from, reviewed_by, verdict, list_address, authenticated FROM inbound_emails WHERE session_id = ? ORDER BY received_at')
@@ -119,15 +119,22 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
         ignore(err, 'request-history: quoted_from unreadable', { id: i.id }, 'debug');
       }
     }
-    const addedBy = [...new Set(inbound.filter((i) => i.status === 'added').map((i) => name(i.reviewed_by)).filter(Boolean))];
+    const addedEmails = inbound.filter((i) => i.status === 'added');
+    const addedBy = [...new Set(addedEmails.map((i) => name(i.reviewed_by)).filter(Boolean))];
     const parts: string[] = [];
     const posts = inbound.filter((i) => i.list_address && ['delivered', 'added'].includes(i.status));
     if (posts.length) {
       const people = [...new Set(posts.map((i) => `${i.from_name || i.from_address}${i.authenticated ? '' : ' (sender not verified)'}`))];
       parts.push(`From posts to ${posts[0]!.list_address} by ${people.join(', ')}`);
     } else if (s.requested_by_email) parts.push(`Requested by ${first?.from_name || s.requested_by_email}${first ? ' (email)' : ''}`);
-    if (quoted.size) parts.push(`quoted or forwarded content from ${[...quoted].join(', ')}`);
-    if (addedBy.length) parts.push(`emails added by ${addedBy.join(', ')}`);
+    if (quoted.size) {
+      parts.push(`${parts.length === 0 ? 'Quoted' : 'quoted'} or forwarded content from ${[...quoted].join(', ')}`);
+    }
+    if (addedBy.length) {
+      const noun = addedEmails.length === 1 ? 'email' : 'emails';
+      const label = parts.length === 0 ? `${noun[0]!.toUpperCase()}${noun.slice(1)}` : noun;
+      parts.push(`${label} added by ${addedBy.join(', ')}`);
+    }
     return c.json({
       owner: name(s.owner_user_id),
       originalOwner: name(s.original_owner_user_id),
@@ -143,7 +150,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.get('/api/sessions/:id/heads-ups', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     try {
       const ep = await driver.ensureRunning(s);
       const res = await runnerFetch(`${ep.runnerUrl}/internal/git/changes?baseRef=${encodeURIComponent(`origin/${s.base_branch}`)}`, {
@@ -164,18 +171,18 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   // --- Scheduled follow-ups (e.g. take a temporary banner down) ---------------------------
   app.get('/api/sessions/:id/follow-ups', auth.requireAuth, (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     return c.json({ followUps: email.listFollowUps(s.id) });
   });
 
   app.post('/api/sessions/:id/follow-ups', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can schedule follow-ups' }, 403);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Only the owner or a staff editor can schedule follow-ups.' }, 403);
     const body = (await readJsonObject(c)) as { runAt?: unknown; instruction?: unknown };
     if (typeof body.runAt !== 'string' || typeof body.instruction !== 'string' || !body.instruction.trim()) {
-      return c.json({ error: 'Give a date and what Halley should do' }, 400);
+      return c.json({ error: 'Choose a date and tell Halley what to do.' }, 400);
     }
     try {
       return c.json({ id: email.scheduleFollowUp(s, user, body.runAt, body.instruction) });
@@ -189,8 +196,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     const user = c.get('user');
     const sid = email.followUpSessionId(c.req.param('id')!);
     const s = sid ? db.getVisibleSession(sid, user) : null;
-    if (!s) return c.json({ error: 'Not found' }, 404);
-    if (!canSteerSession(s, user)) return c.json({ error: 'Forbidden' }, 403);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
+    if (!canSteerSession(s, user)) return c.json({ error: 'Forbidden.' }, 403);
     return c.json({ ok: email.cancelFollowUp(c.req.param('id')!) });
   });
 
@@ -206,7 +213,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.get('/api/email/held/:id/html', auth.requireStaffEditor, async (c) => {
     const html = await email.heldHtml(c.req.param('id')!);
-    if (!html) return c.text('No HTML version', 404);
+    if (!html) return c.text('No HTML version.', 404);
     return c.body(html, 200, {
       'Content-Type': 'text/html; charset=utf-8',
       // Rendered only inside a sandboxed iframe: no scripts, no network, no forms
@@ -259,25 +266,25 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     const user = c.get('user');
     const body = (await readJsonObject(c)) as { address?: unknown };
     const address = typeof body.address === 'string' ? body.address.trim().toLowerCase() : '';
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return c.json({ error: 'Enter a valid email address' }, 400);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return c.json({ error: 'Enter a valid email address.' }, 400);
     try {
       await email.requestAliasConfirmation(user, address);
       return c.json({ ok: true });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Could not add the address' }, 400);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not add the address.' }, 400);
     }
   });
 
   app.post('/api/me/email-aliases/:id/confirm', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const alias = email.store.getAlias(c.req.param('id')!);
-    if (!alias || alias.user_id !== user.id) return c.json({ error: 'Not found' }, 404);
+    if (!alias || alias.user_id !== user.id) return c.json({ error: 'Not found.' }, 404);
     const body = (await readJsonObject(c)) as { token?: unknown };
     // Self-added addresses prove control of the inbox (emailed link); admin-added ones are
     // confirmed by the person themselves while signed in.
     if (alias.proposed_by === user.id) {
       const expected = email.aliasToken(alias.id);
-      if (typeof body.token !== 'string' || body.token !== expected) return c.json({ error: 'Open the link from the confirmation email' }, 403);
+      if (typeof body.token !== 'string' || body.token !== expected) return c.json({ error: 'Open the link from the confirmation email.' }, 403);
     }
     email.store.confirmAlias(alias.id);
     return c.json({ ok: true });
@@ -286,7 +293,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.delete('/api/me/email-aliases/:id', auth.requireAuth, (c) => {
     const user = c.get('user');
     const alias = email.store.getAlias(c.req.param('id')!);
-    if (!alias || alias.user_id !== user.id) return c.json({ error: 'Not found' }, 404);
+    if (!alias || alias.user_id !== user.id) return c.json({ error: 'Not found.' }, 404);
     email.store.deleteAlias(alias.id);
     return c.json({ ok: true });
   });
@@ -296,9 +303,9 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.put('/api/admin/email/settings', auth.requireAdmin, async (c) => {
     const parsed = SettingsPatchSchema.safeParse(await readJsonObject(c));
-    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid settings' }, 400);
+    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Could not save those settings.' }, 400);
     for (const l of parsed.data.watchedLists ?? []) {
-      if (!db.getUserById(l.ownerUserId)) return c.json({ error: `Choose who looks after ${l.address}` }, 400);
+      if (!db.getUserById(l.ownerUserId)) return c.json({ error: `Choose who looks after ${l.address}.` }, 400);
     }
     const next = email.updateSettings(parsed.data);
     return c.json({ settings: next });
@@ -311,7 +318,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.get('/api/admin/email/cert.cer', auth.requireAdmin, async (c) => {
     const der = await email.pendingCertDer();
-    if (!der) return c.json({ error: 'Generate a certificate first' }, 404);
+    if (!der) return c.json({ error: 'Generate a certificate first.' }, 404);
     return c.body(new Uint8Array(der), 200, {
       'Content-Type': 'application/pkix-cert',
       'Content-Disposition': 'attachment; filename="halley-mail.cer"',
@@ -327,7 +334,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
       await email.sendSelfTest();
       return c.json({ ok: true });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Self-test failed' }, 502);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not send the test email.' }, 502);
     }
   });
 
@@ -370,7 +377,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.get('/api/admin/email/log/:id/fixture', auth.requireAdmin, async (c) => {
     const raw = await email.rawBytes(c.req.param('id')!);
-    if (!raw) return c.json({ error: 'The content has been deleted' }, 410);
+    if (!raw) return c.json({ error: 'The content has been deleted.' }, 410);
     return c.body(anonymizeEml(raw), 200, {
       'Content-Type': 'message/rfc822',
       'Content-Disposition': 'attachment; filename="fixture.eml"',
@@ -384,7 +391,7 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
 
   app.post('/api/admin/users/:id/staff-editor', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as { isStaffEditor?: unknown };
-    if (!db.getUserById(c.req.param('id')!)) return c.json({ error: 'Not found' }, 404);
+    if (!db.getUserById(c.req.param('id')!)) return c.json({ error: 'Not found.' }, 404);
     db.setUserStaffEditor(c.req.param('id')!, body.isStaffEditor === true);
     return c.json({ ok: true });
   });
@@ -399,13 +406,13 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
   app.post('/api/admin/users/:id/email-aliases', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as { address?: unknown };
     const address = typeof body.address === 'string' ? body.address.trim().toLowerCase() : '';
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return c.json({ error: 'Enter a valid email address' }, 400);
-    if (!db.getUserById(c.req.param('id')!)) return c.json({ error: 'Not found' }, 404);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return c.json({ error: 'Enter a valid email address.' }, 400);
+    if (!db.getUserById(c.req.param('id')!)) return c.json({ error: 'Not found.' }, 404);
     try {
       const alias = email.store.proposeAlias(c.req.param('id')!, address, c.get('user').id);
       return c.json({ alias });
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Could not add the address' }, 400);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not add the address.' }, 400);
     }
   });
 
@@ -440,7 +447,8 @@ export function register(app: App, ctx: ControlPlaneContext, email: EmailService
     try {
       parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
     } catch (err) {
-      return c.json({ error: `The file is not valid JSON: ${(err as Error).message}` }, 400);
+      const msg = (err as Error).message;
+      return c.json({ error: `The file is not valid JSON: ${msg.endsWith('.') ? msg : `${msg}.`}` }, 400);
     }
     try {
       return c.json(await email.importSetupReport(parsed));

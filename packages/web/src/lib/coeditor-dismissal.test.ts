@@ -58,7 +58,7 @@ describe('coeditor-dismissal', () => {
         { ownerName: 'Kevin Zhang', title: 'Edit about', overlappingFiles: ['src/pages/about.astro'] },
         { prefix: true },
       ),
-    ).toBe('Heads up: Kevin Zhang also edited a file you’re changing (“Edit about”).');
+    ).toBe('Heads up: Kevin Zhang also edited a page you\'re changing ("Edit about").');
 
     expect(
       formatCoEditorNotice(
@@ -69,6 +69,6 @@ describe('coeditor-dismissal', () => {
         },
         { prefix: false },
       ),
-    ).toBe('Kevin Zhang also edited 2 files you’re changing (“Edit about”)');
+    ).toBe('Kevin Zhang also edited 2 pages you\'re changing ("Edit about")');
   });
 });

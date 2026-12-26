@@ -22,7 +22,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = AdminAllowlistCreateSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid allowlist entry' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid allowlist entry.' }, 400);
     }
     const entry = db.addAllowlist(parsed.data.kind, parsed.data.value, c.get('user').email, parsed.data.role ?? 'editor');
     return c.json({ entry }, 201);
@@ -41,7 +41,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = AdminSpendCapSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid daily cap' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid daily cap.' }, 400);
     }
     db.setDailyCapUsd(parsed.data.dailyCapUsd);
     return c.json({ dailyCapUsd: db.getDailyCapUsd() });
@@ -51,7 +51,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = AdminGrantExtraSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid extra allowance' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid extra allowance.' }, 400);
     }
     db.grantExtraSpend(c.req.param('id')!, parsed.data.extraUsd ?? 10);
     return c.json({ ok: true });
@@ -67,12 +67,12 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = AdminUserRoleSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid role' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid role.' }, 400);
     }
     const targetId = c.req.param('id')!;
     const result = db.setUserRole(targetId, parsed.data.role);
     if (!result.ok) {
-      return c.json({ error: result.error }, result.error === 'User not found' ? 404 : 400);
+      return c.json({ error: result.error }, result.error === 'User not found.' ? 404 : 400);
     }
     evictUserInaccessibleSockets(targetId);
     return c.json({ ok: true, user: result.user });
@@ -80,7 +80,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/admin/sessions/:id/sleep', auth.requireAdmin, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     await driver.stop(s);
     return c.json({ ok: true });
   });
@@ -102,7 +102,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       });
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to scan repository' },
+        { error: err instanceof Error ? err.message : 'Could not scan the repository.' },
         500,
       );
     }
@@ -110,13 +110,13 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/admin/optimize/ai-estimate', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as { sha?: string };
-    if (!body.sha) return c.json({ error: 'Missing sha' }, 400);
+    if (!body.sha) return c.json({ error: 'Missing scan ID.' }, 400);
     try {
       const estimate = await optimizeService.estimateDeepAiReview(body.sha, c.get('user'));
       return c.json({ estimate });
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to estimate Deep AI Review' },
+        { error: err instanceof Error ? err.message : 'Could not estimate the deep AI review.' },
         400,
       );
     }
@@ -124,13 +124,13 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/admin/optimize/ai-review', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as { sha?: string };
-    if (!body.sha) return c.json({ error: 'Missing sha' }, 400);
+    if (!body.sha) return c.json({ error: 'Missing scan ID.' }, 400);
     try {
       const report = await optimizeService.runDeepAiReview(body.sha, c.get('user'));
       return c.json({ report });
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Deep AI Review failed' },
+        { error: err instanceof Error ? err.message : 'Could not run the deep AI review.' },
         400,
       );
     }
@@ -139,7 +139,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/admin/optimize/workflow-branch', auth.requireAdmin, async (c) => {
     const body = (await readJsonObject(c)) as { sha?: string; findingIds?: string[] };
     if (!body.sha || !Array.isArray(body.findingIds)) {
-      return c.json({ error: 'Missing sha or findingIds' }, 400);
+      return c.json({ error: 'Missing scan ID or selected findings.' }, 400);
     }
     try {
       const result = await optimizeService.createWorkflowBranch(c.get('user'), {
@@ -148,7 +148,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       });
       return c.json({ result }, 201);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Failed to create the workflow branch' }, 400);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not create the workflow branch.' }, 400);
     }
   });
 
@@ -160,7 +160,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       title?: string;
     };
     if (!body.sha || !Array.isArray(body.findingIds)) {
-      return c.json({ error: 'Missing sha or findingIds' }, 400);
+      return c.json({ error: 'Missing scan ID or selected findings.' }, 400);
     }
     try {
       const session = await optimizeService.createOptimizationDraft(c.get('user'), {
@@ -172,7 +172,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return c.json({ session }, 201);
     } catch (err) {
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to create Optimization Draft' },
+        { error: err instanceof Error ? err.message : 'Could not create the optimization draft.' },
         400,
       );
     }
@@ -183,7 +183,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const now = new Date(ctx.clock.now()).toISOString();
     const out = [
       `Halley logs, downloaded ${now}. The most recent lines, oldest first.`,
-      'Keys and tokens are blanked. It can still hold names, email addresses and the text of reports: share it with care.',
+      'Keys and tokens are blanked. This file can still include names, email addresses, and the text of reports. Share it with care.',
       '',
       '=== control plane ===',
       ...recentLogLines(),

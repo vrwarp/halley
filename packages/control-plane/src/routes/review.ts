@@ -206,12 +206,12 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/sessions/:id/review/screenshot', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const ep = await driver.ensureRunning(s);
     const rawRoute = (c.req.query('route') || '/').trim();
     const cleanRoute = rawRoute.startsWith('/') ? rawRoute : `/${rawRoute}`;
     if (cleanRoute.includes('..')) {
-      return c.json({ error: 'Invalid route' }, 400);
+      return c.json({ error: 'Could not open that page.' }, 400);
     }
     const rawViewport = c.req.query('viewport');
     const screenshotViewport: ScreenshotViewport = rawViewport === 'mobile' ? 'mobile' : 'desktop';
@@ -221,7 +221,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       return null;
     });
     if (!data) {
-      return c.json({ error: 'Failed to load review metadata' }, 502);
+      return c.json({ error: 'Could not load the review details right now.' }, 502);
     }
     // Taken when the email about this draft went out, and nothing changed since: no need to wait for them
     const contentKey = draftContentKey(data);
@@ -235,7 +235,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       if (saved) return c.json({ page: saved });
     }
     if (data.astroReady === false || !ep.astroUrl) {
-      return c.json({ error: 'Preview server is not ready' }, 503);
+      return c.json({ error: 'The preview is still starting.' }, 503);
     }
 
     driver.deferSpeculativeBuilds?.(15_000);

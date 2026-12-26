@@ -393,12 +393,12 @@ export class HelpIssues {
   outboxView(r: OutboxRecord): HelpOutboxItem {
     const reason =
       r.state === 'waiting' && r.attempts > 0
-          ? `Waiting to reach the developer, tried ${r.attempts} ${r.attempts === 1 ? 'time' : 'times'} — ${r.last_error ?? 'no answer'}`
-          : r.state === 'waiting'
-            ? this.getIssue(r.issue_id)?.number === null
-              ? 'Waiting for its issue to open on GitHub first'
-              : `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
-            : null;
+        ? `Waiting to reach ${this.help.developerName()} (tried ${r.attempts} ${r.attempts === 1 ? 'time' : 'times'}): ${r.last_error ?? 'no answer'}`
+        : r.state === 'waiting'
+          ? this.getIssue(r.issue_id)?.number === null
+            ? 'Waiting for its issue to open on GitHub first'
+            : `Waiting to go${this.getIssue(r.issue_id)?.number ? ` to #${this.getIssue(r.issue_id)!.number}` : ''} (not tried yet)`
+          : null;
     return { id: r.id, kind: r.kind, caseCode: r.case_code ?? this.help.store.listCasesByIssue(r.issue_id)[0]?.code ?? null, state: r.state, attempts: r.attempts, reason, nextAt: r.state === 'waiting' ? r.next_at : null, createdAt: r.created_at };
   }
 
@@ -550,7 +550,7 @@ export class HelpIssues {
     const developer = this.help.developerName();
     if (issue.number === null) {
       const waiting = this.db.prepared("SELECT * FROM help_outbox WHERE issue_id = ? AND state != 'sent' ORDER BY created_at ASC LIMIT 1").get(issue.id) as OutboxRecord | undefined;
-      if (waiting && waiting.attempts > 0) return `Waiting to reach ${developer}. Halley keeps trying; nothing is lost.`;
+      if (waiting && waiting.attempts > 0) return `Waiting to reach ${developer}. Halley will keep trying; nothing is lost.`;
     }
     return `Sent to ${developer}.`;
   }
@@ -630,21 +630,23 @@ export class HelpIssues {
     }
     raw.sort((a, b) => a.at.localeCompare(b.at));
     const trace: HelpDeveloperCase['trace'] = [];
+    const routineText = (n: number) =>
+      n === 1 ? '… 1 routine request (status check or polling), answered' : `… ${n} routine requests (status checks and polling), all answered`;
     let run: { n: number; at: string } | null = null;
     for (const r of raw) {
       if (r.routine) {
         run = run ? { n: run.n + 1, at: run.at } : { n: 1, at: r.at };
         continue;
       }
-      if (run) trace.push({ at: run.at, side: 'device', text: `… ${run.n} routine ${run.n === 1 ? 'request' : 'requests'} (status checks and polling), all answered`, requestId: null });
+      if (run) trace.push({ at: run.at, side: 'device', text: routineText(run.n), requestId: null });
       run = null;
       const { routine: _r, ...row } = r;
       trace.push(row);
     }
-    if (run) trace.push({ at: run.at, side: 'device', text: `… ${run.n} routine ${run.n === 1 ? 'request' : 'requests'} (status checks and polling), all answered`, requestId: null });
+    if (run) trace.push({ at: run.at, side: 'device', text: routineText(run.n), requestId: null });
     const trail = [
       ...plainSteps(f, 30),
-      ...f.answers.map((a) => `Answered “${a.typed ?? a.label}” on ${a.card}`),
+      ...f.answers.map((a) => `Answered "${a.typed ?? a.label}" on ${a.card}`),
       ...(row.words ? [`In their words: ${row.words}`] : []),
     ];
     const body = (issue && this.latestBody(issue.id)) ?? this.draftBody(f);

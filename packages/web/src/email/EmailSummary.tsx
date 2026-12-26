@@ -38,7 +38,7 @@ export function emailOverview(summary: EmailSummary | null): { stats: string[]; 
   if (needsYou > 0) stats.push(needsYou === 1 ? '1 email needs you' : `${needsYou} emails need you`);
   if (!problem) return { stats, part: 'mail' };
   const days = status.cert.active?.daysLeft ?? 0;
-  const certificate = days < 0 ? 'Certificate has expired' : `Certificate expires in ${days} ${days === 1 ? 'day' : 'days'}`;
+  const certificate = days < 0 ? 'Certificate has expired' : days === 0 ? 'Certificate expires today' : `Certificate expires in ${days} ${days === 1 ? 'day' : 'days'}`;
   return { stats, alert: problem.kind === 'certificate' ? certificate : 'Needs attention', part: 'connection' };
 }
 
@@ -80,7 +80,7 @@ export function MonthlyBudget({ summary, error: loadError, onSaved }: { summary:
         </button>
         {done && Number(value || 0) === saved && <SavedNote />}
       </div>
-      <p className="mt-1.5 text-xs leading-relaxed text-stone-600">Leave it empty for no email. Halley keeps working past it.{summary.status.mode !== 'on' && ' These emails need email requests to be on.'}</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-stone-600">Leave blank for no alert. Halley keeps working past the limit.{summary.status.mode !== 'on' && ' Alerts only send when email requests are on.'}</p>
       {warning && <p className="mt-2 text-sm font-medium text-amber-900">{warning.text}</p>}
       {error && (
         <div className="mt-2">

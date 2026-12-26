@@ -68,7 +68,7 @@ export const SHED_WORDS = {
   full: "Halley's server was out of room, so only the steps and the logs were kept.",
   cap: "Help's storage was nearly full, so the detailed recording was not kept.",
   busy: 'Halley was busy with many reports at once, so the detailed recording was not kept.',
-  case: 'The detailed recording was trimmed to fit the size kept for one case.',
+  case: 'The detailed recording was trimmed to stay within the per-case size limit.',
   capEvicted: "Removed to stay within Help's storage limit.",
 } as const;
 
@@ -246,7 +246,7 @@ export class HelpReplays {
     const medium = [...(await read('b')), ...(await read('a'))];
     const kept = replayKept(f.row);
     const notes: string[] = [];
-    const partial = f.server?.partial.length ? 'Some of the server’s notes from that time are missing (the log was partial).' : null;
+    const partial = f.server?.partial.length ? "Some of the server's notes from that time are missing (the log was incomplete)." : null;
     if (partial) notes.push(partial);
     const recorder = parseJson<HelpRecorderStatus | null>(f.row.recorder_json, null);
     const storage = deviceStorageLine(recorder);

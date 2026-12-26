@@ -19,7 +19,7 @@ export function OpenHelpCard({ summary }: { summary: string }) {
         onClick={() => help.open({ source: 'chat', summary })}
         className="min-h-9 shrink-0 rounded-xl bg-[#2F5D4A] px-3 text-sm font-semibold text-white hover:brightness-110"
       >
-        Open Help
+        Get help
       </button>
     </div>
   );

@@ -204,7 +204,7 @@ describe('live refresh through the preview proxy', () => {
     ];
     for (const [name, source] of breaks) {
       await edit(part, () => source);
-      await page.getByText('This page has an error right now').waitFor({ timeout: 10_000 });
+      await page.getByText("This page couldn't load right now").waitFor({ timeout: 10_000 });
       await page.getByText('Show technical details').waitFor({ timeout: 10_000 });
       expect(await page.frameLocator('iframe').locator('#part').count()).toBe(0);
       if (process.env.HALLEY_E2E_SHOTS_DIR) {

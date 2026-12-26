@@ -79,7 +79,7 @@ export function EmailDashboardCard({
       api
         .confirmMyAlias(id, token ?? undefined)
         .then(() => {
-          setNotice("Address confirmed. Email from it now counts as you.");
+          setNotice("Address confirmed. Halley will recognize emails from it as yours.");
           load();
         })
         .catch((err) => setError(errorMessage(err)));
@@ -139,10 +139,10 @@ export function EmailDashboardCard({
       {expanded && (
         <div className="border-t border-stone-100 px-4 pb-4 pt-3 sm:px-5">
           <p className="text-xs text-stone-600">
-            Email <strong className="select-all">{mailbox}</strong> (in To,
+            Email <strong className="select-all">{mailbox}</strong> (in the To field,
             not Cc) to start a draft. Halley answers by email with a link to
             the draft; reply to keep going. Emails from other people in the
-            thread wait here for you to add them. Nothing goes live until someone publishes it here.
+            thread wait here for you to add them. Nothing goes live until someone publishes it in Halley.
           </p>
           {waiting.length > 0 && (
             <div className="mt-3">
@@ -261,7 +261,7 @@ export function EmailDashboardCard({
                     .addMyAlias(addr)
                     .then(() => {
                       setNotice(
-                        `We emailed ${addr}. Open the link in that email to confirm it.`,
+                        `Halley sent a confirmation email to ${addr}. Open the link in that email to confirm it.`,
                       );
                       setAddr("");
                       load();
@@ -270,10 +270,10 @@ export function EmailDashboardCard({
                 }}
               >
                 <input
-                  aria-label="Another address"
+                  aria-label="Another email address"
                   value={addr}
                   onChange={(e) => setAddr(e.target.value)}
-                  placeholder="me@gmail.com"
+                  placeholder="you@example.com"
                   className="min-w-[200px] flex-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
                 />
                 <button
@@ -293,7 +293,7 @@ export function EmailDashboardCard({
                 className="inline-flex items-center gap-1 text-xs font-semibold text-stone-800 hover:text-stone-950"
                 onClick={() => setHeldOpen((o) => !o)}
               >
-                <span>Held mail ({heldCount})</span>
+                <span>Held emails ({heldCount})</span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 transition-transform ${heldOpen ? "rotate-180" : ""}`}
                 />

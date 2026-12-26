@@ -214,7 +214,7 @@ export class OptimizeService {
 
   async runStaticScan(opts?: { force?: boolean }): Promise<AstroAuditReportDto> {
     if (!this.driver.scanRepository) {
-      throw new Error('Current workspace driver does not support repository optimization scanning');
+      throw new Error('The current workspace driver does not support repository optimization scanning.');
     }
     const scanned = await this.driver.scanRepository(this.config.baseBranch);
     if (!opts?.force) {
@@ -234,7 +234,7 @@ export class OptimizeService {
   async estimateDeepAiReview(sha: string, user: UserDto): Promise<OptimizeAiEstimateDto> {
     const entry = this.db.getAuditReport(sha);
     if (!entry) {
-      throw new Error('Scan report not found — run a static scan first.');
+      throw new Error('Scan report not found. Run a static scan first.');
     }
 
     const active = this.getActiveModels();
@@ -308,22 +308,22 @@ export class OptimizeService {
   async runDeepAiReview(sha: string, user: UserDto): Promise<AstroAuditReportDto> {
     const entry = this.db.getAuditReport(sha);
     if (!entry) {
-      throw new Error('Scan report not found — run a static scan first.');
+      throw new Error('Scan report not found. Run a static scan first.');
     }
 
     const active = this.getActiveModels();
     const escRef = parseModelRef(active.escalationModelId, active.modelProvider);
 
     if (escRef.provider === 'anthropic' && !this.config.anthropicApiKey) {
-      throw new Error('Server ANTHROPIC_API_KEY is not configured');
+      throw new Error('ANTHROPIC_API_KEY is not configured on the server.');
     }
     if (escRef.provider === 'opencode-go' && !this.config.opencodeApiKey) {
-      throw new Error('Server OPENCODE_API_KEY is not configured');
+      throw new Error('OPENCODE_API_KEY is not configured on the server.');
     }
 
     const spend = this.db.getSpendStatus(user.id);
     if (spend.capped) {
-      throw new Error('Daily AI spend cap reached — grant extra budget above to run Deep AI Review.');
+      throw new Error('Daily AI spend cap reached. Grant extra budget above to run a deep AI review.');
     }
 
     const modelId =
@@ -343,7 +343,7 @@ export class OptimizeService {
     const remainingCeilingUsd = DEEP_AI_CEILING_USD - approxInputUsd;
     if (remainingCeilingUsd < 0.02) {
       throw new Error(
-        `Repository digest exceeds the $${DEEP_AI_CEILING_USD.toFixed(2)} Deep AI Review ceiling.`,
+        `Repository digest exceeds the $${DEEP_AI_CEILING_USD.toFixed(2)} deep AI review ceiling.`,
       );
     }
 
@@ -379,7 +379,7 @@ export class OptimizeService {
           { status: res.status },
           'debug',
         );
-        throw new Error(`Anthropic Deep AI Review failed (${res.status}): ${errBody.slice(0, 300)}`);
+        throw new Error(`Could not run the Anthropic deep AI review (${res.status}): ${errBody.slice(0, 300)}`);
       }
 
       const data = (await res.json()) as {
@@ -448,7 +448,7 @@ export class OptimizeService {
       });
       const piModel = models.getModel('opencode-go', rewrittenModel.id);
       if (!piModel) {
-        throw new Error(`Failed to resolve OpenCode Go model "${modelId}".`);
+        throw new Error(`Could not resolve OpenCode Go model "${modelId}".`);
       }
       // Omit `reasoning` (never pass 'off') so pi-ai doesn't trigger adaptive high thinking or NaN budget
       const msg = await models.completeSimple(
@@ -464,7 +464,7 @@ export class OptimizeService {
         },
       );
       if (msg.stopReason === 'error') {
-        throw new Error(formatRunFailureMessage(msg.errorMessage || 'OpenCode Go Deep AI Review failed'));
+        throw new Error(formatRunFailureMessage(msg.errorMessage || 'Could not run the OpenCode Go deep AI review.'));
       }
       costUsd = computeCostUsd(
         modelId,
@@ -564,7 +564,7 @@ export class OptimizeService {
       updatedScore,
     });
     if (!updated) {
-      throw new Error('Failed to persist Deep AI Review');
+      throw new Error('Could not save the deep AI review.');
     }
     return updated;
   }
@@ -581,7 +581,7 @@ export class OptimizeService {
     if (!this.github) throw new Error('GitHub is not configured.');
     if (!this.config.workflowGithubToken) throw new WorkflowTokenMissingError();
     const entry = this.db.getAuditReport(input.sha);
-    if (!entry) throw new Error('Scan report not found — run a static scan first.');
+    if (!entry) throw new Error('Scan report not found. Run a static scan first.');
 
     const wanted = new Set(input.findingIds ?? []);
     const selected = entry.report.findings.filter(
@@ -592,10 +592,10 @@ export class OptimizeService {
     const files = new Map<string, string>();
     for (const f of selected) {
       const target = f.workflowSuggestion!.targetPath;
-      if (!WORKFLOW_PATH_RE.test(target)) throw new Error(`Refusing to write outside .github/workflows: ${target}`);
+      if (!WORKFLOW_PATH_RE.test(target)) throw new Error(`Refusing to write outside .github/workflows: ${target}.`);
       if (files.has(target)) {
         throw new Error(
-          `Two selected suggestions rewrite ${target}. Apply one, merge it, re-scan, then apply the other.`,
+          `Two selected suggestions rewrite ${target}. Apply one, merge it, rescan, and then apply the other.`,
         );
       }
       files.set(target, f.workflowSuggestion!.yamlContent);
@@ -609,7 +609,7 @@ export class OptimizeService {
         this.github.readRepoFile(target, baseBranch),
       ]);
       if (scanned !== current) {
-        throw new Error(`${target} changed on ${baseBranch} since this scan. Re-scan and try again.`);
+        throw new Error(`${target} changed on ${baseBranch} since this scan. Rescan and try again.`);
       }
     }
 
@@ -635,7 +635,7 @@ export class OptimizeService {
     } catch (err) {
       if (err instanceof GitHubApiError && [403, 404, 422].includes(err.status)) {
         throw new Error(
-          `GitHub refused to create the branch (${err.status}). HALLEY_WORKFLOW_GITHUB_TOKEN needs "Contents" and "Workflows" read & write on this repository; otherwise copy the YAML and apply it on GitHub instead.`,
+          `GitHub refused to create the branch (${err.status}). HALLEY_WORKFLOW_GITHUB_TOKEN needs "Contents" and "Workflows" "Read and write" on this repository; otherwise copy the YAML and apply it on GitHub instead.`,
         );
       }
       throw err;
@@ -686,7 +686,7 @@ export class OptimizeService {
   ): Promise<EditorSessionDto> {
     const entry = this.db.getAuditReport(input.sha);
     if (!entry) {
-      throw new Error('Scan report not found — run a static scan first.');
+      throw new Error('Scan report not found. Run a static scan first.');
     }
 
     const wantedIds = new Set(input.findingIds ?? []);
@@ -803,7 +803,7 @@ export class OptimizeService {
         logger.warn('optimize: starting optimization draft failed', { sessionId: session.id, err });
         try {
           this.db.setSessionStatus(session.id, 'error', {
-            publish_error: err instanceof Error ? err.message : 'Failed to start optimization draft',
+            publish_error: err instanceof Error ? err.message : 'Could not start the optimization draft.',
             optimize_escalation_allowed: 0,
             active_model_label: null,
           });

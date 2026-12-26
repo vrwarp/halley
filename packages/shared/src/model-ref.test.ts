@@ -55,7 +55,7 @@ describe('formatModelRef', () => {
 describe('formatRunFailureMessage', () => {
   it('normalizes quota, ceiling, daily budget, and wrapped SDK JSON messages', () => {
     expect(formatRunFailureMessage('429: {"type":"error","error":{"type":"run_ceiling_reached","message":"[run_ceiling_reached] Stopped"}}')).toContain(
-      'cost estimate ceiling',
+      'estimated cost limit',
     );
     expect(
       formatRunFailureMessage(

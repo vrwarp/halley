@@ -122,7 +122,7 @@ interface Props {
 
 const chipKeyOf = (c: ElementContext) => `${elementKey(c)}|${c.selectedText ?? ''}`;
 const chipLabelOf = (c: ElementContext, persona: 'non-technical' | 'developer') => {
-  if (c.selectedText) return `“${c.selectedText}”`;
+  if (c.selectedText) return `"${c.selectedText}"`;
   const kind = persona === 'developer' ? `<${c.tagName}>` : friendlyElementKind(c.tagName);
   return c.renderedText ? `${kind}: ${c.renderedText}` : kind;
 };
@@ -475,7 +475,7 @@ export function MobileChatCard({
               </button>
             </div>
           ) : (
-            <p className="text-xs text-stone-500">No messages in this archive.</p>
+            <p className="text-xs text-stone-500">No messages in this published edit.</p>
           )
         ) : (
           <>
@@ -634,7 +634,7 @@ export function MobileChatCard({
                     onClick={onClearChips}
                     className="shrink-0 text-[10px] font-medium text-stone-500 underline"
                   >
-                    Clear
+                    Clear all
                   </button>
                 )}
               </div>
@@ -642,14 +642,14 @@ export function MobileChatCard({
                 <div className="flex items-center gap-1 overflow-x-auto">
                   {[
                     {
-                      label: 'Rewrite clearer',
+                      label: 'Make clearer',
                       prompt:
                         chips.length === 1
                           ? 'Rewrite this so it reads more clearly and warmly while keeping all factual details.'
                           : 'Rewrite these selected sections so they read more clearly and warmly while keeping all factual details.',
                     },
                     {
-                      label: 'Remove this',
+                      label: chips.length === 1 ? 'Remove this' : 'Remove these',
                       prompt:
                         chips.length === 1
                           ? 'Remove this from the page cleanly.'
@@ -688,8 +688,12 @@ export function MobileChatCard({
               )}
               {skippedFiles && onDismissSkippedFiles && (
                 <GoogleFolderNotice
-                  title="This file type can't be attached"
-                  message={`${skippedFiles} was left out. Attach photos, PDFs, Word .docx files or fonts (.woff2, .woff, .ttf, .otf).`}
+                  title={
+                    skippedFiles.includes(', ')
+                      ? "These file types can't be attached"
+                      : "This file type can't be attached"
+                  }
+                  message={`${skippedFiles} ${skippedFiles.includes(', ') ? 'were' : 'was'} left out. Attach photos, PDFs, Word .docx files, or fonts (.woff2, .woff, .ttf, .otf).`}
                   onDismiss={onDismissSkippedFiles}
                 />
               )}
@@ -759,7 +763,7 @@ export function MobileChatCard({
                             Google link
                           </span>
                           <span className="mt-0.5 block text-[11.5px] leading-snug text-stone-500">
-                            Docs, Sheets, Slides, or Drive
+                            Docs, Sheets, Slides, Forms, or Drive
                           </span>
                         </span>
                       </button>
@@ -825,7 +829,7 @@ export function MobileChatCard({
                                 <span className="max-w-[128px] truncate">{attachmentLabel(a.filename)}</span>
                                 <button
                                   type="button"
-                                  aria-label={`Remove ${a.filename}`}
+                                  aria-label={`Remove ${attachmentLabel(a.filename)}`}
                                   onClick={() => onRemoveAttachment(a.stagedId)}
                                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-r-[8px] border-l border-[#ECEAE5] text-stone-600 transition hover:bg-stone-200/70 hover:text-stone-900 active:bg-stone-200"
                                 >
@@ -858,18 +862,18 @@ export function MobileChatCard({
                         }}
                         placeholder={
                           isWorking
-                            ? 'Queue next message…'
+                            ? 'Type your next request…'
                             : chips.length > 0
                               ? isBrowseOnly
-                                ? 'Ask Halley about this…'
+                                ? `Ask Halley about ${chips.length === 1 ? 'this' : 'these'}…`
                                 : 'What should Halley change?'
                               : readyGoogleChips.length > 0
                                 ? isBrowseOnly
-                                  ? 'Ask Halley to inspect this…'
-                                  : 'Tell Halley what to do with this…'
+                                  ? `Ask Halley to inspect ${readyGoogleChips.length === 1 ? 'this' : 'these'}…`
+                                  : `Tell Halley what to do with ${readyGoogleChips.length === 1 ? 'this' : 'these'}…`
                                 : isBrowseOnly
                                   ? 'Ask a question about the site…'
-                                  : `Ask Halley about ${currentRoute === '/' ? 'Home Page' : currentRoute}…`
+                                  : `Ask Halley about ${currentRoute === '/' ? 'the home page' : currentRoute}…`
                         }
                         className="max-h-[100px] w-full resize-none overflow-y-auto bg-transparent text-base leading-[1.38] text-stone-900 placeholder:text-stone-400 outline-none"
                       />
@@ -922,7 +926,7 @@ export function MobileChatCard({
                             type="button"
                             disabled={!hasContent}
                             onClick={() => submitPrompt('followUp')}
-                            aria-label="Queue next message"
+                            aria-label="Send next message"
                             className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-semibold transition ${
                               hasContent
                                 ? 'bg-stone-900 text-white active:bg-stone-800'
@@ -930,7 +934,7 @@ export function MobileChatCard({
                             }`}
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
-                            <span>Queue</span>
+                            <span>Send next</span>
                           </button>
                         ) : (
                           <>

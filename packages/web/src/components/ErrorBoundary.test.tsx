@@ -11,13 +11,13 @@ describe('LoadErrorScreen', () => {
     expect(html).toContain('That didn&#x27;t work.');
     expect(html).toContain('You didn&#x27;t break anything.');
     expect(html).toContain('HTTP 502');
-    expect(html).toContain('Retrying automatically in 4 seconds');
+    expect(html).toContain('Trying again automatically in 4 seconds');
     expect(html).toContain('Try again');
     expect(html).toContain('Get help');
   });
 
   it('omits the countdown when automatic retry is off and never shows 0 seconds', () => {
-    expect(renderToStaticMarkup(<LoadErrorScreen message="m" retryInMs={null} onRetry={() => {}} />)).not.toContain('Retrying automatically');
+    expect(renderToStaticMarkup(<LoadErrorScreen message="m" retryInMs={null} onRetry={() => {}} />)).not.toContain('Trying again automatically');
     expect(renderToStaticMarkup(<LoadErrorScreen message="m" retryInMs={10} onRetry={() => {}} />)).toContain('in 1 second.');
   });
 

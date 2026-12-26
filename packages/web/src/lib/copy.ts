@@ -15,10 +15,10 @@ export function budgetUsedLine(spentPct: number, spentUsd: number, totalUsd: num
 
 /** Shown in place of the message box once the daily allowance is used up. */
 export const BUDGET_REACHED_TITLE = 'Daily AI budget reached';
-export const BUDGET_REACHED_BODY = 'Ask an admin to grant extra allowance to keep sending requests.';
+export const BUDGET_REACHED_BODY = 'Ask an admin for extra budget to keep sending messages.';
 
 /** The bold lead-in of the box that reports a request Halley could not finish. */
-export const RUN_FAILED_LABEL = "Couldn't complete request:";
+export const RUN_FAILED_LABEL = "Halley couldn't finish that:";
 
 /** Emails that arrived for this draft and are not in the chat yet. */
 export function newEmailsLabel(count: number): string {
@@ -40,7 +40,7 @@ export function newerUpdatesNotice(count: number): string {
 export function chatStarters(route: string): { whatsOnThisPage: string; addEvent: string; checkBothSizes: string } {
   return {
     whatsOnThisPage: `What's on this page (${route})?`,
-    addEvent: 'Add a new upcoming event',
+    addEvent: 'Add an upcoming event',
     checkBothSizes: 'Check this page on desktop and mobile',
   };
 }
@@ -70,4 +70,4 @@ export function attachmentLabel(filename: string): string {
 
 /** The first entry of the Add menu beside the message box, and the small print under it. */
 export const ADD_FILE_LABEL = 'Photo or file';
-export const ADD_FILE_HINT = 'A photo, PDF, Word document or font';
+export const ADD_FILE_HINT = 'A photo, PDF, Word document, or font';

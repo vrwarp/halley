@@ -59,7 +59,7 @@ export function emailChipLabel(senders: string[]): string {
   if (senders.length === 0) return 'Email';
   if (senders.length === 1) return `Email from ${senders[0]}`;
   if (senders.length === 2) return `Emails from ${senders[0]} and ${senders[1]}`;
-  return `Emails from ${senders[0]}, ${senders[1]} and ${senders.length - 2} more`;
+  return `Emails from ${senders[0]}, ${senders[1]}, and ${senders.length - 2} more`;
 }
 
 /**

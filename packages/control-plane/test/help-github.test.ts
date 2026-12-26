@@ -270,10 +270,10 @@ describe('the outbox', () => {
     expect(board.repo).toBe('vrwarp/halley');
     const item = board.outbox.find((o) => o.kind === 'open_issue')!;
     expect(item).toMatchObject({ state: 'waiting', attempts: 1 });
-    expect(item.reason).toBe('Waiting to reach the developer, tried 1 time — GitHub said 401: token expired or not accepted');
+    expect(item.reason).toBe('Waiting to reach the developer (tried 1 time): GitHub said 401: token expired or not accepted');
     expect(board.cases.find((c) => c.code === code)?.issue).toMatchObject({ number: null, state: 'pending' });
     const mine = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
-    expect(mine.line).toBe('Waiting to reach the developer. Halley keeps trying; nothing is lost.');
+    expect(mine.line).toBe('Waiting to reach the developer. Halley will keep trying; nothing is lost.');
     // Not due yet: nothing is sent until its time comes (or someone asks)
     await t.issues.drainOutbox();
     expect(t.gh.issues.size).toBe(0);
@@ -493,19 +493,19 @@ describe("the developer's issue tells the truth (fix round 1)", () => {
 describe('issue text details (fix round 3, should fix)', () => {
   it('"Seen" is readable, "frames -" is left out when there are none', async () => {
     const { readableIso } = await import('../src/help/brief.js');
-    expect(readableIso('2026-12-16T03:23:21.956Z')).toBe('16 Dec 03:23:21 UTC');
+    expect(readableIso('2026-12-16T03:23:21.956Z')).toBe('Dec 16 03:23:21 UTC');
     const t = await setup();
     await t.serverLine('b-txt01-1');
     await t.fileBroken(t.ruth, { requestId: 'b-txt01-1' });
     const issue = [...t.gh.issues.values()].at(-1)!;
-    expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time, first \d{1,2} [A-Z][a-z]{2} \d\d:\d\d:\d\d UTC/);
+    expect(issue.body).toMatch(/\*\*Seen:\*\* 1 person, 1 time, first [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d UTC/);
     expect(issue.body).not.toMatch(/\*\*Seen:\*\* .*\d{4}-\d\d-\d\dT/);
     expect(issue.body).not.toContain('frames -');
   });
 });
 
 describe('closing on GitHub closes the case', () => {
-  it('closed as completed: "This is sorted now", never "fixed", and nothing more on GitHub; reopened, it is open again', async () => {
+  it('closed as completed: "This is fixed now", and nothing more on GitHub; reopened, it is open again', async () => {
     const t = await setup();
     const { code } = await t.fileBroken(t.ruth, { requestId: 'b-front1-1' });
     const issue = [...t.gh.issues.values()].at(-1)!;
@@ -517,7 +517,7 @@ describe('closing on GitHub closes the case', () => {
     const row = t.cp.help.store.getCaseByCode(code)!;
     expect(row.outcome).toBe('closed');
     const closed = HelpCaseResponseSchema.parse(await (await t.call(t.ruth, 'GET', `/cases/${code}`)).json()).case;
-    expect(closed).toMatchObject({ line: 'This is sorted now. Thank you for telling us.', outcome: 'closed', issue: { state: 'closed' } });
+    expect(closed).toMatchObject({ line: 'This is fixed now. Thank you for telling us.', outcome: 'closed', issue: { state: 'closed' } });
     await t.issues.drainOutbox(true);
     expect(issue.comments.length).toBe(comments);
     // Closed issues are not read again; the dot on My help says something is new until the case is read
@@ -628,9 +628,9 @@ describe('versions in the brief (fix round 1 leftovers)', () => {
 describe('the outbox’s reason for a GitHub 403', () => {
   it('says GitHub’s own words, and what to do when Halley’s GitHub access does not reach the help repository', () => {
     expect(githubReason(new HelpGitHubError(403, 'Resource not accessible by integration'))).toBe(
-      'GitHub said 403: not allowed (“Resource not accessible by integration”): Halley’s GitHub access can’t write issues there. Install Halley’s GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN',
+      'GitHub said 403: not allowed ("Resource not accessible by integration"): Halley\'s GitHub access can\'t write issues there. Install Halley\'s GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN',
     );
-    expect(githubReason(new HelpGitHubError(403, 'API rate limit exceeded for installation ID 1.'))).toBe('GitHub said 403: not allowed (“API rate limit exceeded for installation ID 1.”)');
+    expect(githubReason(new HelpGitHubError(403, 'API rate limit exceeded for installation ID 1.'))).toBe('GitHub said 403: not allowed ("API rate limit exceeded for installation ID 1.")');
     expect(githubReason(new HelpGitHubError(403, ''))).toBe('GitHub said 403: not allowed (rate limit or permissions)');
   });
 });

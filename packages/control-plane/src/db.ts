@@ -1423,7 +1423,7 @@ export class ControlPlaneDb {
 
   setUserRole(userId: string, role: UserRole): { ok: true; user: UserDto } | { ok: false; error: string } {
     const existing = this.getUserById(userId);
-    if (!existing) return { ok: false, error: 'User not found' };
+    if (!existing) return { ok: false, error: 'User not found.' };
     if (existing.isAdmin && role === 'contributor') {
       return { ok: false, error: 'Admins always have full access and cannot be set to Contributor.' };
     }
@@ -2434,7 +2434,7 @@ export class ControlPlaneDb {
       id,
       sessionId: input.sessionId,
       authorUserId: input.authorUserId,
-      authorName: author?.name || 'User',
+      authorName: author?.name || 'Editor',
       authorPicture: author?.picture ?? null,
       authorRole,
       kind: input.kind,
@@ -2470,7 +2470,7 @@ export class ControlPlaneDb {
         id: r.id,
         sessionId: r.session_id,
         authorUserId: r.author_user_id,
-        authorName: r.author_name || 'User',
+        authorName: r.author_name || 'Editor',
         authorPicture: r.author_picture ?? null,
         authorRole,
         kind,
@@ -2525,7 +2525,7 @@ export class ControlPlaneDb {
       const kind: ProposalCommentKind =
         r.kind === 'submitted' || r.kind === 'changes_requested' ? r.kind : 'comment';
       entry.lastComment = {
-        authorName: r.author_name || 'User',
+        authorName: r.author_name || 'Editor',
         authorRole: r.author_role === 'contributor' ? 'contributor' : 'editor',
         kind,
         body: r.body,

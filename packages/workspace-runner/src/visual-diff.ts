@@ -369,7 +369,7 @@ export async function buildChangeCards(
     }
     const overwriteWarning =
       upstreamInfo && !conflict && overwroteUpstream
-        ? `This file was also updated on the live site by ${upstreamInfo} — double-check you didn't overwrite their change.`
+        ? `This item was also updated on the live site by ${upstreamInfo} — double-check that your draft keeps their change.`
         : undefined;
 
     let jsonFields: ChangeCardDto['jsonFields'];
@@ -393,6 +393,15 @@ export async function buildChangeCards(
       }
     }
 
+    const lineSummary =
+      c.additions > 0 && c.deletions > 0
+        ? `Added ${c.additions} line${c.additions === 1 ? '' : 's'}, removed ${c.deletions} line${c.deletions === 1 ? '' : 's'}`
+        : c.additions > 0
+          ? `Added ${c.additions} line${c.additions === 1 ? '' : 's'}`
+          : c.deletions > 0
+            ? `Removed ${c.deletions} line${c.deletions === 1 ? '' : 's'}`
+            : 'Updated';
+
     const summary =
       c.status === 'added' || c.status === 'untracked'
         ? `Added ${path.basename(c.path)}`
@@ -400,7 +409,7 @@ export async function buildChangeCards(
           ? `Removed ${path.basename(c.path)}`
           : jsonFields && jsonFields.length > 0
             ? `Updated ${jsonFields.map((f) => f.field).slice(0, 3).join(', ')}`
-            : `Updated ${c.additions} line${c.additions === 1 ? '' : 's'}, removed ${c.deletions}`;
+            : lineSummary;
 
     cards.push({
       id: `card-${c.path}`,

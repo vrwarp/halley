@@ -123,7 +123,7 @@ describe('EditUndoStack pairing and concurrency', () => {
       expect(undone.ok).toBe(false);
       if (!undone.ok) {
         expect(undone.code).toBe(409);
-        expect(undone.error).toBe('File was modified since this edit. Use Version history to restore an earlier version.');
+        expect(undone.error).toBe('This page changed since this edit. Use Version history to restore an earlier version.');
       }
       expect(await fs.readFile(abs, 'utf8')).toBe('<p>changed by something else</p>\n');
     } finally {

@@ -60,10 +60,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-/** "Retrying automatically in 4 seconds." (never 0 seconds) */
+/** "Trying again automatically in 4 seconds." (never 0 seconds) */
 export function retryLine(ms: number): string {
   const n = Math.max(1, Math.round(ms / 1000));
-  return `Retrying automatically in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
+  return `Trying again automatically in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
 }
 
 /**

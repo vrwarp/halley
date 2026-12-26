@@ -16,7 +16,7 @@ I read the code in the worktree (`packages/control-plane/src/request-context.ts`
 | R2 | 4 | Opening, folding by fingerprint, the outbox and two-way tracking are strong. The fingerprint definition is too loose to fold reliably. |
 | R3 | 4 | The developer brief, with confidence levels linked to log lines, is excellent. It needs the evidence to be machine-checkable, not just prose. |
 | R4 | 4 | Goal inference from the trail works only if the trail records meaning: Halley's action names, not just taps by element role. |
-| R5 | 4 | Repairs that check themselves afterwards are good. Each repair needs its own recorded before and after evidence. |
+| R5 | 4 | Repairs that check themselves afterward are good. Each repair needs its own recorded before and after evidence. |
 | R6 | 4 | The support lenses are right. They need a defined read-only snapshot contract per component, so the lights can't hang on a broken part. |
 | R7 | 5 | "The lights" and "Try it while I watch" are exactly instrumentation-led guidance. |
 | R8 | 3 | The layers are right, but the evidence itself doesn't yet survive: server logs are memory-only today, and nothing says how the device recorder survives a crashed tab or a crashed recorder. |
@@ -27,7 +27,7 @@ I read the code in the worktree (`packages/control-plane/src/request-context.ts`
 ## 2. What would raise each score
 
 **R1, R9 (browser end of the trace)**
-- The web app creates a `X-Request-Id` for every call (`b-<session>-<counter>`) and writes `{requestId, route template, method, status, ms, server-echoed id}` into the recorder.
+- The web app creates an `X-Request-Id` for every call (`b-<session>-<counter>`) and writes `{requestId, route template, method, status, ms, server-echoed id}` into the recorder.
 - Every live-connection message gets a `msgId`, and the server logs it.
 - Each assistant run id goes into the recorder when the run starts.
 - With these, "tap Publish → POST /publish → runner exit 137" can actually be stitched together. Today it can't.
@@ -40,12 +40,12 @@ I read the code in the worktree (`packages/control-plane/src/request-context.ts`
 
 **R9, R11 (logs that can leave the church)**
 - Add a structured `code` field (for example `PREVIEW_READY_TIMEOUT`) and typed numeric and id fields to the log lines that matter.
-- The GitHub issue carries only `{ts, component, level, code, requestId, runId, durations, status}` plus normalised stack frames from our own files.
+- The GitHub issue carries only `{ts, component, level, code, requestId, runId, durations, status}` plus normalized stack frames from our own files.
 - `msg` and `err.message` stay in the in-church case.
 - Add a lint or test that fails when a new `log('error', …)` has no `code`.
 
 **R2 (fingerprint)**
-- Define it precisely: `code` (or error name) + the top 3 Halley stack frames, normalised (no line numbers, hashed file path) + route template + failing step name.
+- Define it precisely: `code` (or error name) + the top 3 Halley stack frames, normalized (no line numbers, hashed file path) + route template + failing step name.
 - Version the definition, so a change to the fingerprint doesn't silently split a group.
 - Every issue shows the fingerprint hash so the developer can search on it.
 
@@ -67,7 +67,7 @@ I read the code in the worktree (`packages/control-plane/src/request-context.ts`
 - Recorder overhead budget: under 2% CPU, ring capped at about 5 MB. A recorder error turns itself off and files its own "recorder failed" event; it must never break the page.
 
 **R11 (testing the gate)**
-- Also run the gate on real anonymised fixtures: a canary page titled with a seeded name, an upload named after a seeded person, an error whose message contains a seeded email.
+- Also run the gate on real anonymized fixtures: a canary page titled with a seeded name, an upload named after a seeded person, an error whose message contains a seeded email.
 - Assert that none of them reach the issue body, the JSON bundle or the replay.
 
 ## 3. Ideas the synthesis lost or weakened

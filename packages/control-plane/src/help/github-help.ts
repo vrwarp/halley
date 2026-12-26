@@ -27,9 +27,9 @@ function forbidden(githubMessage: string): string {
   const said = githubMessage.trim().slice(0, 80);
   if (!said) return 'not allowed (rate limit or permissions)';
   if (/not accessible by/i.test(said)) {
-    return `not allowed (“${said}”): Halley’s GitHub access can’t write issues there. Install Halley’s GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN`;
+    return `not allowed ("${said}"): Halley's GitHub access can't write issues there. Install Halley's GitHub App on the help repository, or set HALLEY_HELP_GITHUB_TOKEN`;
   }
-  return `not allowed (“${said}”)`;
+  return `not allowed ("${said}")`;
 }
 
 /** The outbox's plain reason for a GitHub answer: "GitHub said 401: token expired". */

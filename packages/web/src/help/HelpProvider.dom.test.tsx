@@ -224,7 +224,7 @@ describe('the Help sheet (DOM)', () => {
     // The detail is shown under the line, never folded behind a tap
     expect(screen.getByTestId('help-card-more').textContent).toBe('Your changes are saved in your draft.');
     expect(screen.queryByText('More')).toBeNull();
-    expect(screen.getByText('Type it instead')).toBeTruthy();
+    expect(screen.getByText('Type a reply instead')).toBeTruthy();
     expect(screen.getByTestId('help-sheet-code').textContent).toMatch(/^HLP-[2-9A-Y]{4}-[2-9A-Y]{4}$/);
     // What the agent was told: the place, as codes; nothing filed yet
     expect(agentCalls()[0]!.body).toMatchObject({ code: screen.getByTestId('help-sheet-code').textContent, context: { source: 'menu', route: '/?session=:x', sessionId: 's1', summary: null, turns: [], tried: [] } });
@@ -305,7 +305,7 @@ describe('the Help sheet (DOM)', () => {
     openHelp();
     await screen.findByTestId('help-fallback');
     fireEvent.click(screen.getByTestId('help-send'));
-    expect((await screen.findByTestId('help-send-failed')).textContent).toContain("Couldn't reach Halley. Try again.");
+    expect((await screen.findByTestId('help-send-failed')).textContent).toContain("Halley's server didn't answer. Try again.");
     fireEvent.click(screen.getByTestId('help-send-retry'));
     await screen.findByTestId('help-sent-line');
     expect(filed()).toHaveLength(2);
@@ -320,7 +320,7 @@ describe('the Help sheet (DOM)', () => {
     );
     fireEvent.pointerUp(screen.getByRole('button', { name: 'Undo' }), { clientX: 40, clientY: 40 });
     expect((await screen.findByTestId('help-disabled-line')).textContent).toBe('There is nothing to undo yet. Undo lights up after your first change.');
-    expect(screen.getByText('From the help page “The editor screen and chatting with Halley”.')).toBeTruthy();
+    expect(screen.getByText('From the help page "The editor screen and chatting with Halley."')).toBeTruthy();
     expect(screen.queryByTestId('help-sheet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByTestId('help-disabled-note')).toBeNull();
@@ -335,7 +335,7 @@ describe('the Help sheet (DOM)', () => {
       </HelpProvider>,
     );
     expect(screen.getByTestId('open-help-card').textContent).toContain('Want to tell the developer? Help will collect what happened.');
-    fireEvent.click(screen.getByRole('button', { name: 'Open Help' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
     await screen.findByTestId('help-card-line');
     expect(agentCalls()[0]!.body).toMatchObject({ context: { source: 'chat', summary: 'Publish failed twice' } });
   });

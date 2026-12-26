@@ -81,34 +81,34 @@ describe('PreviewToolbar', () => {
     fireEvent.click(addPageBtn);
     expect(onOpenNewPage).toHaveBeenCalledTimes(1);
 
-    // Home Page URL bar without inline visibility/rename triggers
+    // Home page URL bar without inline visibility/rename triggers
     const routeBtn = screen.getByRole('button', { name: 'Switch page' });
-    expect(routeBtn.textContent).toContain('Home Page');
+    expect(routeBtn.textContent).toContain('Home page');
     expect(screen.queryByRole('button', { name: /Page visibility/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rename URL' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change page URL' })).toBeNull();
 
-    // Open dropdown: should omit Current Page band on /
+    // Open dropdown: should omit Current page band on /
     fireEvent.click(routeBtn);
-    expect(screen.queryByText('Current Page')).toBeNull();
+    expect(screen.queryByText('Current page')).toBeNull();
     expect(screen.getByPlaceholderText('Filter pages…')).toBeTruthy();
   });
 
-  it('supports 3-zone URL bar actions and Current Page dropdown band on inner routes', () => {
+  it('supports 3-zone URL bar actions and Current page dropdown band on inner routes', () => {
     render(<Harness currentRoute="/get-connected/discipleship" />);
 
     // 1. Clicking inline Eye opens Visibility popover
     fireEvent.click(screen.getByRole('button', { name: 'Page visibility: Public' }));
     expect(screen.getByText('This page is currently public')).toBeTruthy();
 
-    // 2. Clicking inline Pencil closes Visibility and opens Rename URL popover
-    fireEvent.click(screen.getByRole('button', { name: 'Rename URL' }));
+    // 2. Clicking inline Pencil closes Visibility and opens Change page URL popover
+    fireEvent.click(screen.getByRole('button', { name: 'Change page URL' }));
     expect(screen.queryByText('This page is currently public')).toBeNull();
     expect(screen.getByText('Change page URL')).toBeTruthy();
 
-    // 3. Clicking route opens Page Switcher with Current Page band (status + pure action verbs)
+    // 3. Clicking route opens Page Switcher with Current page band (status + pure action verbs)
     fireEvent.click(screen.getByRole('button', { name: 'Switch page' }));
     expect(screen.queryByText('Change page URL')).toBeNull();
-    expect(screen.getByText('Current Page')).toBeTruthy();
+    expect(screen.getByText('Current page')).toBeTruthy();
     expect(screen.getByText('Public')).toBeTruthy();
 
     // 4. Clicking "Change visibility" inside dropdown transitions cleanly into Visibility popover
@@ -125,7 +125,7 @@ describe('PreviewToolbar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch page' }));
     const dialog = screen.getByRole('dialog', { name: 'Switch page' });
     expect(within(dialog).getByRole('button', { name: 'Change visibility' })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Rename URL' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change URL' }));
     expect(screen.getByText('Change page URL')).toBeTruthy();
   });
 
@@ -172,7 +172,7 @@ describe('PreviewToolbar', () => {
     window.addEventListener('keydown', editorShortcut);
     try {
       render(<Harness currentRoute="/get-connected/discipleship" mode="edit" />);
-      for (const open of ['Page visibility: Public', 'Rename URL']) {
+      for (const open of ['Page visibility: Public', 'Change page URL']) {
         fireEvent.click(screen.getByRole('button', { name: open }));
         act(() => {
           document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -221,9 +221,9 @@ describe('PreviewToolbar', () => {
     render(<Harness canEdit={false} isBrowseOnly onChangeMode={onChangeMode} onRequireEdit={onRequireEdit} />);
 
     const editBtn = screen.getByRole('button', { name: 'Edit this page' });
-    expect(editBtn.getAttribute('title')).toBe('Start an edit to switch to Edit mode');
+    expect(editBtn.getAttribute('title')).toBe('Start an edit to edit this page directly');
     fireEvent.click(editBtn);
-    expect(onRequireEdit).toHaveBeenCalledWith('Start an edit to edit text directly on the page.', 'edit-mode');
+    expect(onRequireEdit).toHaveBeenCalledWith('Start a draft to edit text directly on the page.', 'edit-mode');
     expect(onChangeMode).not.toHaveBeenCalled();
   });
 
@@ -236,7 +236,7 @@ describe('PreviewToolbar', () => {
 
     // A window too narrow for another screen size: the group is not there (the mode button still is)
     rerender(<Harness currentRoute="/get-connected/discipleship" showViewportSwitcher={false} />);
-    expect(screen.queryByRole('group', { name: 'Preview viewport' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Preview screen size' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Mobile view' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Edit this page' })).toBeTruthy();
 
@@ -246,7 +246,7 @@ describe('PreviewToolbar', () => {
     expect(screen.queryByRole('button', { name: 'Edit this page' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Done editing' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Page visibility/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rename URL' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change page URL' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Desktop view' })).toBeTruthy();
   });
 

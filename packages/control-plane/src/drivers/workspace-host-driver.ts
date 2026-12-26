@@ -763,7 +763,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       if (!res.ok) return null;
       const data = (await res.json()) as { reserved: WarmReservation | null };
       if (data.reserved) {
-        this.emitProgress(data.reserved.id, 'claiming_warm', 'Connecting to ready workspace…', {
+        this.emitProgress(data.reserved.id, 'claiming_warm', 'Opening your draft…', {
           warmHit: true,
         });
       }
@@ -861,7 +861,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         this.emitProgress(
           latest.id,
           'error',
-          err.oom ? 'Workspace ran out of memory' : 'Workspace paused after repeated crashes',
+          err.oom ? 'Your draft ran out of memory.' : 'Your draft was paused after stopping repeatedly.',
           {
             detail: err.message,
             crashLoop: true,
@@ -913,7 +913,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
 
       // Refresh control-plane's bare mirror before asking workspaces to clone/sync
       if (!alreadyActiveOnSupervisor) {
-        this.emitProgress(session.id, 'syncing_repo', 'Syncing latest website repository…');
+        this.emitProgress(session.id, 'syncing_repo', 'Getting the latest version of the site…');
         await this.ensureControlPlaneMirror(session.base_branch, { allowStaleOnError: true });
       }
 
@@ -1006,7 +1006,12 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
           sessionId: session.id,
           status: startRes.status,
         }, 'debug')) as { error?: string };
-        throw new Error(errData.error || `Workspace start failed (HTTP ${startRes.status})`);
+        logger.warn('workspace start returned non-OK status', {
+          sessionId: session.id,
+          status: startRes.status,
+          error: errData.error,
+        });
+        throw new Error(errData.error || 'Your draft could not start right now.');
       }
 
       const started = parseSupervisorResponse(
@@ -1031,7 +1036,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         }).catch((err) =>
           ignore(err, 'tearing down workspace of a session deleted during startup failed', { sessionId: session.id }),
         );
-        throw new Error('Session was deleted during startup');
+        throw new Error('This draft was deleted while starting.');
       }
 
       const frozenAfter =
@@ -1054,7 +1059,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       this.cachedHealth = null;
       this.crashTracker.recordSuccess(session.id);
       if (!alreadyActiveOnSupervisor) {
-        this.emitProgress(session.id, 'ready', 'Workspace ready!');
+        this.emitProgress(session.id, 'ready', 'Your draft is ready.');
       }
       return { runnerUrl, astroUrl, astroBase, baseSha };
     } catch (err) {
@@ -1069,7 +1074,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       this.emitProgress(
         session.id,
         'error',
-        info.crashLoop ? 'Workspace paused after repeated crashes' : 'Workspace failed to start',
+        info.crashLoop ? 'Your draft was paused after stopping repeatedly.' : 'Your draft could not start right now.',
         {
           detail: msg,
           crashLoop: info.crashLoop,
@@ -1350,8 +1355,13 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
       // whatever HEAD is at push time, which may include unverified edits).
       const received = await this.mirror.branchHead(session.working_branch);
       if (received !== opts.sha) {
+        logger.warn('workspace pushed unexpected commit sha before publish', {
+          sessionId: session.id,
+          received,
+          expected: opts.sha,
+        });
         throw new Error(
-          `Workspace pushed ${(received ?? 'nothing').slice(0, 7)} but the verified commit is ${opts.sha.slice(0, 7)}; refusing to publish unverified changes. Please click Publish again.`,
+          'Your draft changed after site checks finished, so Halley stopped publishing to avoid sending unchecked changes. Click Publish to try again.',
         );
       }
     }
@@ -1419,8 +1429,9 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
         );
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       errors.push(
-        `Workspaces supervisor check failed: ${err instanceof Error ? err.message : String(err)}`,
+        `Workspaces supervisor check failed: ${msg.endsWith('.') ? msg : `${msg}.`}`,
       );
     }
 
@@ -1459,7 +1470,8 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
             );
           }
         } catch (err) {
-          errors.push(`Configured ${role} model "${raw}" is invalid: ${err instanceof Error ? err.message : String(err)}`);
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(`Configured ${role} model "${raw}" is invalid: ${msg.endsWith('.') ? msg : `${msg}.`}`);
         }
       }
     }

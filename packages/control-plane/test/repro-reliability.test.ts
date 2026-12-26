@@ -339,7 +339,7 @@ describe('control-plane reliability regressions', () => {
     const b = await setup(runnerBad.url, gh.url);
     await b.mk(b.db).publish(b.session, b.actor, {});
     expect(b.pushes).toEqual([]);
-    expect(b.db.getSession('sess-1')!.publish_error).toMatch(/unexpected response for \/internal\/verify/);
+    expect(b.db.getSession('sess-1')!.publish_error).toMatch(/Could not finish publishing right now/);
     expect(gh.state.prs).toHaveLength(0);
   });
 
@@ -435,7 +435,7 @@ describe('control-plane reliability regressions', () => {
 
     const after = t.db.getSession('sess-1')!;
     expect(after.publish_state).toBe('failed_ci');
-    expect(after.publish_error).toMatch(/Auto-merge was turned off/);
+    expect(after.publish_error).toMatch(/Automatic merging was turned off/);
     expect(after.pr_number).toBe(101);
     expect(gh.state.disableAutoMergeCalls).toBe(1);
     expect(gh.state.prs[0]!.autoMergeArmed).toBe(false);
@@ -452,7 +452,7 @@ describe('control-plane reliability regressions', () => {
 
     const after = t.db.getSession('sess-1')!;
     expect(after).toMatchObject({ publish_state: 'failed_ci', pr_number: 101 });
-    expect(after.publish_error).toMatch(/Timed out/);
+    expect(after.publish_error).toMatch(/timed out/i);
     expect(t.db.listActivePublishRuns()[0]).toMatchObject({ pr_number: 101, native_auto_merge: 1 });
     expect(gh.state.prs[0]).toMatchObject({ open: true, autoMergeArmed: true });
 
@@ -508,7 +508,7 @@ describe('control-plane reliability regressions', () => {
       `[R4] ${inFirstWindow} GitHub calls in the first 6.2s; ${after.length} calls over the whole 15-minute wait (was ~1800); ${wallMs}ms wall clock`,
     );
     expect(after.length).toBeLessThan(250);
-    expect(t.db.getSession('sess-1')!.publish_error).toMatch(/Timed out/);
+    expect(t.db.getSession('sess-1')!.publish_error).toMatch(/timed out/i);
     expect(wallMs).toBeLessThan(5000);
   });
 
@@ -813,7 +813,7 @@ describe('control-plane reliability regressions', () => {
     gh.state.prs.push({ number: 102, open: true, merged: false, autoMergeArmed: false, headSha: 'movedsha' });
     await expect(
       svc.squashMergePr({ prNumber: 102, commitTitle: 't', commitMessage: 'm', headSha: 'headsha1' }),
-    ).rejects.toThrow(/head changed/);
+    ).rejects.toThrow(/pull request changed before merging/);
     expect(gh.state.prs[1]!.merged).toBe(false);
   });
 
@@ -855,7 +855,7 @@ describe('control-plane reliability regressions', () => {
     expect(b.pushes).toEqual([]);
     expect(gh2.state.prs).toHaveLength(0);
     expect(b.db.getSession('sess-1')).toMatchObject({ publish_state: 'failed_checks' });
-    expect(b.db.getSession('sess-1')!.publish_error).toMatch(/changed while publish checks were running/);
+    expect(b.db.getSession('sess-1')!.publish_error).toMatch(/changed while site checks were running/);
 
     // (c) uncommitted edits during verify (post-verify checkpoint creates a commit) → fail closed
     let ckpts = 0;
@@ -868,7 +868,7 @@ describe('control-plane reliability regressions', () => {
     const c = await setup(dirty.url, gh2.url, undefined, clock);
     await c.mk(c.db).publish(c.session, c.actor, {});
     expect(c.pushes).toEqual([]);
-    expect(c.db.getSession('sess-1')!.publish_error).toMatch(/changed while publish checks/);
+    expect(c.db.getSession('sess-1')!.publish_error).toMatch(/changed while site checks/);
 
     // (d) the PR does not point at the verified commit → fail before arming auto-merge
     const otherHead = await startFakeRunner({ syncStatus: 200, syncBody: { review: { status: 'clean' } }, head: 'abc9999' });
@@ -879,7 +879,7 @@ describe('control-plane reliability regressions', () => {
     expect(d.pushedShas).toEqual(['abc9999']);
     expect(gh3.state.graphqlAt).toBeNull(); // auto-merge never armed
     expect(d.db.getSession('sess-1')).toMatchObject({ publish_state: 'failed_ci', pr_number: 101 });
-    expect(d.db.getSession('sess-1')!.publish_error).toMatch(/not the verified commit/);
+    expect(d.db.getSession('sess-1')!.publish_error).toMatch(/pull request changed before checks finished/);
     // the publish carried its run id to the runner
     expect(otherHead.headers.some((h) => typeof h['x-halley-run-id'] === 'string')).toBe(true);
   });
@@ -905,7 +905,7 @@ describe('control-plane reliability regressions', () => {
     const session = t.db.getSession('sess-1')!;
 
     pushAs = src.head;
-    await expect(hostDriver.pushSessionBranch(session, '', { sha: 'f'.repeat(40) })).rejects.toThrow(/refusing to publish unverified/);
+    await expect(hostDriver.pushSessionBranch(session, '', { sha: 'f'.repeat(40) })).rejects.toThrow(/stopped publishing to avoid sending unchecked changes/);
     expect(pushBody).toMatchObject({ workingBranch: 'halley/t', sha: 'f'.repeat(40) });
     expect(() => execFileSync('git', ['rev-parse', '--verify', 'refs/heads/halley/t'], { cwd: src.dir, stdio: 'pipe' })).toThrow();
 

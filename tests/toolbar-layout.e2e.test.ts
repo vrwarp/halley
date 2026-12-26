@@ -70,7 +70,7 @@ const MEASURE = `(() => {
     modeHit: Math.round((hit / total) * 100),
     // the words as drawn (the first child after the icon; the shortcut hint is not part of them)
     modeLabel: mode.querySelector('span').innerText.trim(),
-    screenSizes: Boolean(document.querySelector('[aria-label="Preview viewport"]')),
+    screenSizes: Boolean(document.querySelector('[aria-label="Preview screen size"]')),
   };
 })()`;
 
@@ -78,7 +78,7 @@ async function measureAt(page: Page, width: number): Promise<Measured> {
   await page.setViewportSize({ width, height: 800 });
   // The editor has drawn this width: the screen sizes are there from 820 px and gone below it.
   await page.waitForFunction(
-    (w) => window.innerWidth === w && Boolean(document.querySelector('[aria-label="Preview viewport"]')) === w >= 820,
+    (w) => window.innerWidth === w && Boolean(document.querySelector('[aria-label="Preview screen size"]')) === w >= 820,
     width,
   );
   return (await page.evaluate(MEASURE)) as Measured;
@@ -119,7 +119,7 @@ describe('Preview toolbar layout', () => {
       const { page } = editor;
       await page.getByRole('button', { name: 'Switch page' }).click();
       await page.getByRole('dialog', { name: 'Switch page' }).getByRole('button', { name: long }).click();
-      await page.getByRole('button', { name: 'Rename URL' }).waitFor();
+      await page.getByRole('button', { name: 'Change page URL' }).waitFor();
       await expectCleanAtEveryWidth(page, 'long address, Edit off');
       await page.setViewportSize({ width: 1280, height: 800 });
       await editButton(page).click();
@@ -173,21 +173,21 @@ describe('Preview toolbar layout', () => {
       const { page } = editor;
       await page.getByRole('button', { name: 'Switch page' }).click();
       await page.getByRole('dialog', { name: 'Switch page' }).getByRole('button', { name: '/about' }).click();
-      await page.getByRole('button', { name: 'Rename URL' }).waitFor();
+      await page.getByRole('button', { name: 'Change page URL' }).waitFor();
       const rightEdgeOf = async (text: string) => {
         const box = await page.getByText(text, { exact: true }).locator('xpath=ancestor::*[contains(@class,"absolute")][1]').boundingBox();
         return Math.round(box!.x + box!.width);
       };
 
       await page.getByRole('button', { name: 'Switch page' }).click();
-      expect(await rightEdgeOf('Current Page')).toBeLessThanOrEqual(640);
+      expect(await rightEdgeOf('Current page')).toBeLessThanOrEqual(640);
       await page.keyboard.press('Escape');
 
       await page.getByRole('button', { name: 'Page visibility: Public' }).click();
       expect(await rightEdgeOf('This page is currently public')).toBeLessThanOrEqual(640);
       await page.keyboard.press('Escape');
 
-      await page.getByRole('button', { name: 'Rename URL' }).click();
+      await page.getByRole('button', { name: 'Change page URL' }).click();
       expect(await rightEdgeOf('Change page URL')).toBeLessThanOrEqual(640);
     } finally {
       await editor.close();
@@ -198,8 +198,8 @@ describe('Preview toolbar layout', () => {
     const editor = await openStubbedEditor(app, { viewport: { width: 767, height: 800 } });
     try {
       const { page } = editor;
-      const inBar = page.getByTitle('Bring in the latest live website updates');
-      const more = page.getByRole('button', { name: 'More draft actions' });
+      const inBar = page.getByTitle('Bring in the latest updates from the live site');
+      const more = page.getByRole('button', { name: 'More actions' });
       const inMenu = page.getByRole('menuitem', { name: /Get latest/ });
       expect(await inBar.isVisible()).toBe(false);
       await more.click();
@@ -225,14 +225,14 @@ describe('Preview toolbar layout', () => {
       const { page } = editor;
       await page.getByRole('button', { name: 'Switch page' }).click();
       await page.getByRole('dialog', { name: 'Switch page' }).getByRole('button', { name: '/about' }).click();
-      await page.getByRole('button', { name: 'Rename URL' }).waitFor();
+      await page.getByRole('button', { name: 'Change page URL' }).waitFor();
       await editButton(page).click();
       await doneButton(page).waitFor();
 
       for (const [open, shows] of [
         ['Page visibility: Public', 'This page is currently public'],
-        ['Rename URL', 'Change page URL'],
-        ['Switch page', 'Current Page'],
+        ['Change page URL', 'Change page URL'],
+        ['Switch page', 'Current page'],
       ] as const) {
         await page.getByRole('button', { name: open }).first().click();
         await page.getByText(shows, { exact: true }).waitFor();

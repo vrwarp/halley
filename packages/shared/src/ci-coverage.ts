@@ -171,7 +171,7 @@ function uncoveredReason(script: string, opts: CiCoverageOptions): string | null
     if (INSTALL_COMMAND_RE.test(command)) continue;
     const script = RUN_SCRIPT_RE.exec(command)?.[1];
     if (script && custom.length === 0 && DEFAULT_COVERED_SCRIPT_RE.test(script)) continue;
-    const short = command.length > 80 ? `${command.slice(0, 77)}...` : command;
+    const short = command.length > 80 ? `${command.slice(0, 79)}…` : command;
     return custom.length > 0
       ? `runs \`${short}\`, which is not one of the \`.halley.json\` checks`
       : `runs \`${short}\`, which Halley does not run before publishing`;

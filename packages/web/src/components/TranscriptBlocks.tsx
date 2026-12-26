@@ -92,7 +92,7 @@ export function formatStepTarget(
   }
 
   if (toolName === 'rename_session') {
-    return `“${target}”`;
+    return `"${target}"`;
   }
 
   if (toolName === 'process_image') {
@@ -133,7 +133,7 @@ export function formatStepVerb(toolName?: string): string {
     case 'set_page_visibility':
       return 'Updated';
     case 'rename_session':
-      return 'Renamed thread';
+      return 'Renamed draft';
     case 'bash':
       return 'Ran';
     case 'process_image':
@@ -475,18 +475,18 @@ export const DesktopTranscriptBlocks = memo(function DesktopTranscriptBlocks({
 export function friendlyToolLabel(name?: string): string {
   switch (name) {
     case 'read':
-      return 'Read file';
+      return 'Read page';
     case 'edit':
     case 'write':
-      return 'Updated file';
+      return 'Updated page';
     case 'create_page':
       return 'Created starter page';
     case 'set_page_visibility':
       return 'Changed page visibility';
     case 'rename_session':
-      return 'Renamed thread';
+      return 'Renamed draft';
     case 'bash':
-      return 'Ran command';
+      return 'Ran a check';
     case 'process_image':
       return 'Optimized image';
     case 'screenshot_page':

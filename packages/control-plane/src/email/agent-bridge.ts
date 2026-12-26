@@ -4,7 +4,7 @@
  */
 import { splitReplyMarks, type StagedAttachment, type TranscriptEntryDto } from '@halley/shared';
 import type { Clock } from '../clock.js';
-import { ignore } from '../log.js';
+import { ignore, logger } from '../log.js';
 import type { MailAttachment, ParsedMail } from './mime.js';
 import { splitEmailBody } from './split.js';
 import { parseAttribution } from './thread-format.js';
@@ -271,7 +271,10 @@ export async function submitAndWait(
     }),
     signal: deps.clock.timeoutSignal(30_000),
   });
-  if (!res.ok) return { status: 'failed', summary: `The workspace refused the request (HTTP ${res.status}).`, notDelivered: true };
+  if (!res.ok) {
+    logger.warn('email: draft refused email prompt', { code: 'EMAIL_PROMPT_REFUSED', runnerUrl, status: res.status });
+    return { status: 'failed', summary: "The draft didn't accept the email.", notDelivered: true };
+  }
 
   const deadline = deps.clock.now() + (input.timeoutMs ?? 25 * 60_000);
   let sawOurEntry = false;
@@ -307,7 +310,7 @@ export async function submitAndWait(
       }
       idleAfterOurEntry++;
       if (idleAfterOurEntry < 40) continue;
-      return { status: 'failed', summary: 'The agent stopped without replying.' };
+      return { status: 'failed', summary: 'The assistant stopped without replying.' };
     }
     const { text: summary, marks } = splitReplyMarks(reply.text.trim());
     const didChange = async () => {
@@ -330,7 +333,7 @@ export async function submitAndWait(
     if (marks.has('question') || /\?\s*$/.test(summary.split('\n').filter(Boolean).pop() ?? '')) return { status: 'question', summary, showDraft };
     return { status: 'no_change', summary, showDraft };
   }
-  return { status: 'failed', summary: sawOurEntry ? 'The agent is still working after 25 minutes.' : 'The agent did not pick up the request.' };
+  return { status: 'failed', summary: sawOurEntry ? 'The assistant is still working after 25 minutes.' : "The assistant didn't pick up your email." };
 }
 
 function findLastIndex<T>(arr: T[], pred: (v: T) => boolean): number {

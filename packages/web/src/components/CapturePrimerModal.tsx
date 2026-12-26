@@ -47,7 +47,7 @@ export function CapturePrimerModal({ hint, onCancel, onContinue }: Props) {
               Take a preview screenshot
             </h3>
             <p id="capture-primer-body" className="mt-1 text-sm leading-relaxed text-stone-600">
-              Next, Chrome will ask to share this tab so Halley can capture your preview. You can stop sharing anytime.
+              Next, your browser will ask to share this tab so Halley can capture your preview. You can stop sharing anytime.
             </p>
           </div>
         </div>

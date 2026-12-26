@@ -17,7 +17,7 @@ import { HelpBoard, issueWords } from './HelpBoard.js';
 
 /** What the person said in Help, in order: what they typed, or the answer they tapped. */
 function saidLines(answers: readonly HelpAnswer[]): string[] {
-  return answers.map((a) => (a.typed ? `Typed: “${a.typed}”` : `Chose “${a.label.replace(/\.$/, '')}”`));
+  return answers.map((a) => (a.typed ? `Typed: "${a.typed}"` : `Chose "${a.label.replace(/\.$/, '')}"`));
 }
 
 const C = { border: '#CFE0D5', ink: '#1F3A2E', soft: '#4B6B5C', accent: '#2F5D4A', accentSoft: '#E3EEE7' };
@@ -106,12 +106,12 @@ export function MyHelpPage({ onBack, onOpenCase, onOpenBoard }: { onBack: () => 
             </button>
           )}
           <button type="button" onClick={() => help.open({ source: 'menu' })} className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-white" style={{ background: C.accent }}>
-            Help
+            Get help
           </button>
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows here.</p>}
+      {data && data.length === 0 && <p className="text-sm" style={{ color: C.soft }}>Nothing yet. When you use Help, it shows up here.</p>}
       {data && data.length > 0 && (
         <ul className="flex flex-col gap-3" data-testid="my-help-list">
           {data.map((c) => (
@@ -170,7 +170,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
                 ) : (
                   issueWords(detail.issue)
                 )}
-                {admin && detail.issue.state === 'open' ? '. Close the issue on GitHub to close this case.' : ''}
+                {admin && detail.issue.state === 'open' ? '. Close the issue on GitHub to close this report.' : ''}
               </p>
             )}
           </section>
@@ -207,7 +207,7 @@ export function HelpCasePage({ caseId, onBack, onOpenSession }: { caseId: string
             {items.length > 0 && <ul className="mt-2 flex flex-col gap-1">{items}</ul>}
             {detail.sessionId && (
               <button type="button" className="mt-3 underline underline-offset-4" onClick={() => onOpenSession(detail.sessionId!)}>
-                Open the draft
+                Open draft
               </button>
             )}
           </section>
@@ -296,7 +296,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
       setSettings(s);
       setModel(s.model ?? '');
       setThinking(s.thinkingLevel);
-      setNotice('Saved.');
+      setNotice('Saved');
     } catch (err) {
       setNotice(plainHelpError(err));
     }
@@ -307,7 +307,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-stone-900">{onOpenCases ? 'Halley Help' : 'Help settings'}</h2>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
-            {onOpenCases ? "Every help report, and Help's own settings." : "Help's own AI model and allowance, where its reports go, and how much it keeps."}
+            {onOpenCases ? "Every help report and Help's own settings." : "Help's own AI model and allowance, where its reports go, and how much it keeps."}
           </p>
         </div>
         {onOpenCases && (
@@ -323,18 +323,18 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
             <input type="number" min={0} step={0.1} value={cap} onChange={(e) => setCap(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
           <label className="text-xs font-medium text-stone-700">
-            Name the developer as (leave empty for "the developer")
+            Developer name (leave empty for "the developer")
             <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
           <label className="text-xs font-medium text-stone-700">
-            Help issues go to (GitHub repository; empty for {settings.repoInUse})
+            Help reports go to (GitHub repository; leave empty for {settings.repoInUse})
             <input value={repo} placeholder={settings.repoInUse} onChange={(e) => setRepo(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 px-3 text-sm" />
           </label>
           {/* Help's settings in one place: its model is picked here and saved with the rest */}
           <label className="text-xs font-medium text-stone-700" data-testid="admin-help-model">
             Help's AI model
             <select id="admin-help-model" value={model} onChange={(e) => setModel(e.target.value)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm">
-              <option value="">Follow the install (now: {settings.modelInUse === 'none' ? 'no AI, simple mode' : settings.modelInUse})</option>
+              <option value="">Use default (currently: {settings.modelInUse === 'none' ? 'no AI, simple mode' : settings.modelInUse})</option>
               {/* A saved model the list does not have (yet) stays shown and stays saved */}
               {model && !catalogModelRefs(catalog).has(model) && <option value={model}>{model} (current)</option>}
               {catalog && <ModelOptionGroups catalog={catalog} />}
@@ -342,7 +342,7 @@ export function AdminHelpPanel({ onOpenCases }: { onOpenCases?: () => void }) {
             {catalogFailed && <span className="mt-1 block font-normal text-stone-500">The list of AI models didn't load. Reload the page to choose a different one.</span>}
           </label>
           <label className="text-xs font-medium text-stone-700" data-testid="admin-help-thinking">
-            Help Thinking
+            Help thinking
             <select id="admin-help-thinking" value={thinking} onChange={(e) => setThinking(e.target.value as ThinkingLevel)} className="mt-1 block min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm">
               {THINKING_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>

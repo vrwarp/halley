@@ -282,7 +282,7 @@ describe('replay on GitHub', () => {
     expect(bundle.evidence.events.some((e) => e.kind === 'state' || e.kind === 'dom')).toBe(false);
     // Fix round 8: no counts written at open (the screens often arrive later and nothing rewrote them)
     expect(Object.keys(bundle.replay).sort()).toEqual(['inHalley', 'strip']);
-    expect(issue.body).toContain("The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.");
+    expect(issue.body).toContain("The full replay stays in Halley: the steps, the screens the device sent, and the server's lines on one scrubber.");
     expect(issue.body).not.toMatch(/no rebuilt screens|no masked recording|\d+ rebuilt screens?|\d+ masked frames?/);
     expect(bundle.reproduction.steps).toContainEqual({ do: 'type', text: '<typed text 1>' });
     expect(bundle.reproduction.steps).toContainEqual({ do: 'tap', label: 'editor.publish' });

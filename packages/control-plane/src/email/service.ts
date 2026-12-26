@@ -862,7 +862,7 @@ export class EmailService {
       await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: reason }, { move: !dry });
     };
     const owner = this.ctx.db.getUserById(list.ownerUserId);
-    if (!owner) return hold(`Nobody looks after ${list.address} any more: choose someone in the email settings`);
+    if (!owner) return hold(`Nobody looks after ${list.address} anymore: choose someone in the email settings`);
     const today = new Date(this.ctx.clock.now()).toISOString().slice(0, 10);
     if (this.store.countListRunsToday(list.address, today) >= MAX_LIST_RUNS_PER_DAY) return hold(`Over the daily limit for ${list.address}`);
 
@@ -964,7 +964,7 @@ export class EmailService {
         this.store.setThreadList(session.id, address);
       } else if (session.status === 'published' || session.status === 'merged') {
         const owner = this.ctx.db.getUserById(session.owner_user_id);
-        if (!owner) return holdAll('The owner of the published draft has no account any more');
+        if (!owner) return holdAll('The owner of the published draft has no account anymore');
         session = await this.startFollowUp(session, owner);
       }
       const root = session.email_thread_root ?? session.id;
@@ -1056,12 +1056,13 @@ export class EmailService {
   ): Promise<void> {
     const today = new Date(this.ctx.clock.now()).toISOString().slice(0, 10);
     if (this.store.countSessionsCreatedToday(user.id, today) >= s.maxSessionsPerUserPerDay) {
-      trace.push(`held: over the daily limit of ${s.maxSessionsPerUserPerDay} new sessions`);
+      const limit = s.maxSessionsPerUserPerDay;
+      trace.push(`held: over the daily limit of ${limit} new sessions`);
       await finish({ ...base, status: dry ? 'dry_run' : 'held', held_reason: 'Over the daily limit' });
       if (!dry) {
         await this.mailer
           .send('status', { address: mail.from!.address, userId: user.id, name: user.name }, replySubject(mail.subject),
-            `Couldn't run this request: you've started ${s.maxSessionsPerUserPerDay} sessions by email today. A staff editor can start it from the held list.`,
+            `Halley reached today's limit of ${limit} new ${limit === 1 ? 'draft' : 'drafts'} by email. A staff editor can start this one from the held list.`,
             { rootSessionId: null, sessionId: null, inReplyTo: mail.messageId, references: mail.references })
           .catch((err) => ignore(err, 'email: over-limit reply failed'));
       }
@@ -1362,8 +1363,8 @@ export class EmailService {
       this.ctx.broadcastToSession(session.id, { type: 'session_meta_updated' });
       return { outcome, skipped };
     } catch (err) {
-      ignore(err, 'email: running the agent failed', { sessionId: session.id });
-      const outcome: TurnOutcome = { status: 'failed', summary: err instanceof Error ? err.message : String(err) };
+      ignore(err, 'email: running the agent failed', { sessionId: session.id, error: err instanceof Error ? err.message : String(err) });
+      const outcome: TurnOutcome = { status: 'failed', summary: "The draft couldn't start right now." };
       // Thrown before the prompt went out (the workspace did not start): the agent never saw the email
       if (!submitted) return { outcome: this.keepForRetry(session, items, outcome), skipped };
       return { outcome, skipped };
@@ -1394,7 +1395,7 @@ export class EmailService {
     return {
       ...outcome,
       notDelivered: true,
-      summary: `${outcome.summary}\n\nYour email was not lost. Reply "try again" and I'll start on it, or open the draft in Halley and add it from **Review new emails**.`,
+      summary: `${outcome.summary}\n\nYour email was not lost. Reply "Try again" and I'll start on it, or open the draft in Halley and add it from **Review new emails**.`,
     };
   }
 
@@ -1610,8 +1611,8 @@ export class EmailService {
     input: { addIds: string[]; dismissIds: string[]; muteThread?: boolean },
   ): Promise<{ sessionId: string; added: number; dismissed: number }> {
     const root = session.email_thread_root;
-    if (!root) throw new ReviewError('This session did not start from email', 400);
-    if (this.store.newestSessionInThread(root) !== session.id) throw new ReviewError('A newer session in this thread holds the pending emails', 409);
+    if (!root) throw new ReviewError('This draft did not start from email.', 400);
+    if (this.store.newestSessionInThread(root) !== session.id) throw new ReviewError('A newer draft in this thread holds the pending emails.', 409);
     const pending = this.store.listPendingForThread(root);
     const byId = new Map(pending.map((r) => [r.id, r]));
     const add = input.addIds.map((i) => byId.get(i)).filter((r): r is InboundEmailRow => Boolean(r));
@@ -1824,7 +1825,8 @@ export class EmailService {
                 pollMs: this.turnPollMs,
               });
             } catch (err) {
-              outcome = { status: 'failed', summary: err instanceof Error ? err.message : String(err) };
+              ignore(err, 'email: scheduled follow-up turn failed', { id: f.id, sessionId: target.id });
+              outcome = { status: 'failed', summary: "The draft couldn't start right now." };
             }
             this.ctx.db.prepared('UPDATE scheduled_followups SET status = ? WHERE id = ?').run(outcome.status === 'failed' ? 'failed' : 'done', f.id);
             if (this.driver() && this.settings().mode === 'on') {
@@ -1902,7 +1904,7 @@ export class EmailService {
           'live',
           r,
           `[Halley: Live] ${s.title}`,
-          `"${s.title}" is now live on the website${publisher ? ` — published by ${publisher.name}` : ''}.\n\nSee it, or undo it, in Halley: ${this.link(s.id)}`,
+          `"${s.title}" is now live on the website${publisher ? `, published by ${publisher.name}` : ''}.\n\nView or undo it in Halley: ${this.link(s.id)}`,
           { rootSessionId: s.email_thread_root ?? null, sessionId: s.id },
         )
         .catch((err) => ignore(err, 'email: now-live notice failed'));
@@ -1951,7 +1953,7 @@ export class EmailService {
       }
       const mineStale = stale.filter((st) => st.owner_user_id === u.id && !this.store.lastNotified(u.id, `stale:${st.id}`)).slice(0, 20);
       if (mineStale.length) {
-        lines.push('Your drafts started by email and not published for more than a day:');
+        lines.push('Your unpublished email drafts (more than a day old):');
         for (const st of mineStale) lines.push(`- ${st.title}: ${this.link(st.id)}`);
         lines.push('');
       }
@@ -1977,11 +1979,19 @@ export class EmailService {
       const due = cert.daysLeft <= 7 && !sent.d7 ? 'd7' : cert.daysLeft <= 30 && !sent.d30 ? 'd30' : null;
       if (due) {
         this.store.setJson('email_cert_reminders', { ...sent, [due]: true });
+        const subject =
+          cert.daysLeft < 0
+            ? '[Halley: Action needed] Email certificate has expired'
+            : cert.daysLeft === 0
+              ? '[Halley: Action needed] Email certificate expires today'
+              : `[Halley: Action needed] Email certificate expires in ${cert.daysLeft} ${cert.daysLeft === 1 ? 'day' : 'days'}`;
+        const body =
+          cert.daysLeft < 0
+            ? `Halley's Microsoft 365 certificate expired on ${cert.notAfter.slice(0, 10)}. Email requests are paused (mail will wait in the mailbox until you renew it).\n\nRenew it here (about 10 minutes): ${this.ctx.config.publicUrl}/?view=admin&section=email&part=renew`
+            : `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email requests stop (mail will wait in the mailbox).\n\nRenew it here (about 10 minutes): ${this.ctx.config.publicUrl}/?view=admin&section=email&part=renew`;
         for (const a of status.alertRecipients) {
           await this.mailer
-            .send('cert', { address: a.email, name: a.name, userId: a.id }, `[Halley: Action needed] Email certificate expires in ${cert.daysLeft} days`,
-              `Halley's Microsoft 365 certificate expires on ${cert.notAfter.slice(0, 10)}. When it does, email intake stops (mail waits in the mailbox).\n\nRenew it here (about 10 minutes): ${this.ctx.config.publicUrl}/?view=admin&section=email&part=renew`,
-              { rootSessionId: null, sessionId: null })
+            .send('cert', { address: a.email, name: a.name, userId: a.id }, subject, body, { rootSessionId: null, sessionId: null })
             .catch((err) => ignore(err, 'email: cert reminder failed'));
         }
       }
@@ -2095,7 +2105,7 @@ export class EmailService {
       // Graph calls the notification URL before answering; a failure here usually means it could not reach Halley
       this.recordEvent('subscription', 'error', `Creating the push subscription failed: ${(err as Error).message}`, {
         notificationUrl: this.webhookUrl(),
-        hint: `Microsoft must reach this URL from the internet over HTTPS within 10 seconds. Open ${this.webhookUrl()} on a phone using mobile data (not the church Wi-Fi): it should say the endpoint is reachable. If not, check the reverse proxy, the certificate and that /api/email/notifications is not behind sign-in.`,
+        hint: `Microsoft must reach this URL from the internet over HTTPS within 10 seconds. Open ${this.webhookUrl()} on a phone using mobile data (not the church Wi-Fi): it should say the endpoint is reachable. If not, check the reverse proxy, check the certificate, and make sure /api/email/notifications is not behind sign-in.`,
         lastValidationAt: this.store.getSetting('email_last_validation_at'),
         ...errorDetail(err),
       });
@@ -2142,7 +2152,10 @@ export class EmailService {
         this.lastHousekeepingAt = 0;
       }
     }
-    if (Object.keys(rejected).length) this.noteNotification('warn', `Rejected ${values.length - accepted} notification(s)`, { rejected, accepted });
+    if (Object.keys(rejected).length) {
+      const n = values.length - accepted;
+      this.noteNotification('warn', `Rejected ${n} ${n === 1 ? 'notification' : 'notifications'}`, { rejected, accepted });
+    }
     if (lifecycle.length) this.recordEvent('webhook', 'warn', `Lifecycle notification: ${lifecycle.join(', ')}`, { subscriptionId: sub.id });
     if (accepted > 0) {
       this.store.setSetting('email_last_notification_at', new Date(this.ctx.clock.now()).toISOString());
@@ -2177,7 +2190,7 @@ export class EmailService {
     this.store.setJson('email_setup_report', { report, importedAt: new Date(this.ctx.clock.now()).toISOString() });
     const checks = await this.setupChecks(report);
     const fails = checks.filter((c) => c.level === 'fail');
-    this.recordEvent('setup', fails.length ? 'error' : 'info', `Imported a setup report (${report.outcome ?? 'unknown outcome'}, ${fails.length} problem(s))`, {
+    this.recordEvent('setup', fails.length ? 'error' : 'info', `Imported a setup report (${report.outcome ?? 'unknown outcome'}, ${fails.length} ${fails.length === 1 ? 'problem' : 'problems'})`, {
       scriptVersion: report.scriptVersion,
       finishedAt: report.finishedAt,
       problems: fails.map((f) => `${f.label}: ${f.detail}`),
@@ -2257,7 +2270,14 @@ export class EmailService {
     if (s.mode !== 'off') {
       if (!driver) problem('not_connected', 'Email requests are on but not connected: finish the setup in Admin → Email requests.');
       if (cert.active && cert.active.daysLeft <= 30) {
-        problem('certificate', cert.active.daysLeft < 0 ? 'The Microsoft 365 certificate has expired. Mail waits in the mailbox until you renew it.' : `The Microsoft 365 certificate expires in ${cert.active.daysLeft} day${cert.active.daysLeft === 1 ? '' : 's'}. After that, mail waits in the mailbox until you renew it.`);
+        problem(
+          'certificate',
+          cert.active.daysLeft < 0
+            ? 'The Microsoft 365 certificate has expired. Mail will wait in the mailbox until you renew it.'
+            : cert.active.daysLeft === 0
+              ? 'The Microsoft 365 certificate expires today. After that, mail will wait in the mailbox until you renew it.'
+              : `The Microsoft 365 certificate expires in ${cert.active.daysLeft} ${cert.active.daysLeft === 1 ? 'day' : 'days'}. After that, mail will wait in the mailbox until you renew it.`,
+        );
       }
       if (this.lastPollOkAt && this.ctx.clock.now() - this.lastPollOkAt > 60 * 60_000) problem('mailbox', 'No successful mailbox check in over an hour.');
       if (this.lastError) problem('mailbox', `Last mailbox error: ${this.lastError}`);

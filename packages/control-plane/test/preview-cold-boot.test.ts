@@ -57,6 +57,6 @@ describe('preview proxy cold boot', () => {
       headers: { Accept: 'application/json' },
     });
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ error: 'Preview upstream temporarily unavailable' });
+    expect(await res.json()).toMatchObject({ error: 'The preview is temporarily unavailable. Please try again.' });
   });
 });

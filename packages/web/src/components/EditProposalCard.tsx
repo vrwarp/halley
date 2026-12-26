@@ -21,7 +21,7 @@ export function EditProposalCard({ proposal, isBrowseOnly, onStartEditing }: Edi
         )}
         <div className="flex items-center gap-1 pt-0.5 text-[11px] font-medium text-stone-500">
           <Check className="h-3.5 w-3.5 text-emerald-600" />
-          <span>Edit started — full conversation carried over</span>
+          <span>Edit started. Your conversation was carried over.</span>
         </div>
       </div>
     );
@@ -43,7 +43,7 @@ export function EditProposalCard({ proposal, isBrowseOnly, onStartEditing }: Edi
             onClick={() => onStartEditing(proposal)}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-stone-800"
           >
-            <span>Start editing &amp; apply</span>
+            <span>Start editing and apply</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>

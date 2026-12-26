@@ -75,7 +75,7 @@ My lens: what would make this ten times better, what people would tell their fri
 - **The replay confirms the fix.** After a fix, the reproduction script is rerun and the issue gets "Replay now passes ✓" before people are told it's fixed.
 
 **R11**
-- **State that every outbound artefact passes the one gate:** issue body, comments, labels, the JSON bundle, the Playwright reproduction (typed text replaced by placeholders), the masked replay and +1 comments.
+- **State that every outbound artifact passes the one gate:** issue body, comments, labels, the JSON bundle, the Playwright reproduction (typed text replaced by placeholders), the masked replay and +1 comments.
 - **Add a seeded test** that types a church member's name into a form and checks it does not appear in the reproduction script.
 
 ## 3. Ideas the synthesis weakened
@@ -91,7 +91,7 @@ My lens: what would make this ten times better, what people would tell their fri
 - **M1 Stuck:** fails me when nothing has broken and I haven't struggled visibly yet. There is no "show me how" entry (R4 above).
 - **M2 Broken:** strong. The gap is the moment after "Try again" works: does the case still go to the developer? It should, quietly ("It worked the second time. I've told the developer anyway").
 - **M3 Most things broken:** fails on a device that never loaded Halley before, or one in private browsing (R8 above). The outage-folding message is great.
-- **M4 Walking alongside:** no hand-off to Joy mid-goal, and no walking through goals before anything goes wrong.
+- **M4 Walking alongside:** no handoff to Joy mid-goal, and no walking through goals before anything goes wrong.
 - **M5 Giving feedback:** Joy can't craft a report for someone else.
 - **M6 Gathering instrumentation:** console and Service Worker logs and clock alignment are missing; the gate's coverage of the bundle and the reproduction script is not stated.
 - **M7 The developer:** the tracker triggers, won't-fix and duplicate paths are undefined, and fixes are not confirmed by replay.

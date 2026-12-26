@@ -52,7 +52,7 @@ describe('DesktopComposer (DOM)', () => {
     expect(props.onCloseOtherPopovers).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('menu', { name: 'Add to message' })).toBeTruthy();
     // it also takes Word files and fonts, so the entry is not called "Photo or PDF"
-    expect(screen.getByRole('menuitem', { name: 'Photo or file A photo, PDF, Word document or font' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Photo or file A photo, PDF, Word document, or font' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Screenshot preview/i })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /Google link/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
@@ -132,12 +132,12 @@ describe('DesktopComposer (DOM)', () => {
     expect(screen.getByRole('button', { name: 'Editor wording: Developer' })).toBeTruthy();
   });
 
-  it('opens Diagnostics (for support) from the Editor wording menu when provided', () => {
+  it('opens Diagnostics (for Help) from the Editor wording menu when provided', () => {
     const onOpenDiagnostics = vi.fn();
     render(<DesktopComposer {...makeProps({ onOpenDiagnostics })} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Editor wording: Everyday' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Diagnostics \(for support\)/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Diagnostics \(for Help\)/i }));
     expect(onOpenDiagnostics).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu', { name: 'Editor wording' })).toBeNull();
   });
@@ -146,7 +146,7 @@ describe('DesktopComposer (DOM)', () => {
     render(<DesktopComposer {...makeProps({ spendCapped: true })} />);
     const status = screen.getByRole('status');
     // the same two sentences as on a phone
-    expect(status.textContent).toBe('Daily AI budget reachedAsk an admin to grant extra allowance to keep sending requests.');
+    expect(status.textContent).toBe('Daily AI budget reachedAsk an admin for extra budget to keep sending messages.');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

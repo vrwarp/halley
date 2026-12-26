@@ -107,8 +107,8 @@ describe('Publish link in emails (E2E)', () => {
 
       const shot = page.waitForResponse((r) => r.url().includes('/review/screenshot') && r.status() === 200, { timeout: 90_000 });
       await page.goto(`${stack.baseUrl}/?session=${id}&publish=1`);
-      await page.getByRole('heading', { name: 'Review & Publish Changes' }).waitFor({ timeout: 30_000 });
-      const publish = page.getByRole('button', { name: 'Publish to Live Site' });
+      await page.getByRole('heading', { name: 'Review & publish changes' }).waitFor({ timeout: 30_000 });
+      const publish = page.getByRole('button', { name: 'Publish to live site' });
       await expect.poll(() => publish.isEnabled(), { timeout: 90_000 }).toBe(true);
       // The pictures taken before the email went out, not new ones
       const { page: pictures } = (await (await shot).json()) as { page: { shots: { desktop: Record<string, string> } } };
@@ -117,17 +117,17 @@ describe('Publish link in emails (E2E)', () => {
       await page.locator('img[src^="blob:"]').first().waitFor();
       // The link opens it once: not again on a reload
       expect(page.url()).not.toContain('publish=1');
-      await page.getByRole('button', { name: 'Close publish modal' }).click();
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
       await page.waitForTimeout(500); // closing also steps back in history
       await page.reload();
       await page.frameLocator('iframe').locator('h1:has-text("Welcome all to")').waitFor({ timeout: 60_000 });
-      expect(await page.getByRole('heading', { name: 'Review & Publish Changes' }).count()).toBe(0);
+      expect(await page.getByRole('heading', { name: 'Review & publish changes' }).count()).toBe(0);
 
       const guest = await other.newPage();
       await signIn(guest, stack.baseUrl, 'someone@thecrossing.website');
       await guest.goto(`${stack.baseUrl}/?session=${id}&publish=1`);
-      await guest.getByText('Duplicate into my edit').waitFor({ timeout: 30_000 });
-      expect(await guest.getByRole('heading', { name: 'Review & Publish Changes' }).count()).toBe(0);
+      await guest.getByText('Copy to my drafts').waitFor({ timeout: 30_000 });
+      expect(await guest.getByRole('heading', { name: 'Review & publish changes' }).count()).toBe(0);
     } finally {
       await other.close();
       await context.close();

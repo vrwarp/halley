@@ -42,7 +42,7 @@ export function SetupSection({ status, save, reload, onDone }: Props) {
         <p className="mt-1.5 text-sm leading-relaxed text-stone-600">
           {running
             ? 'Email keeps working while you change this. Test the connection when you are done.'
-            : 'Staff write to a church address and Halley starts the draft. Setup takes about 30 minutes, once. You need a Microsoft 365 admin account and a computer with PowerShell 7. Nothing goes live until the last step.'}
+            : 'Staff write to a church address and Halley starts the draft. One-time setup takes about 30 minutes. You need a Microsoft 365 admin account and a computer with PowerShell 7. Nothing goes live until the last step.'}
         </p>
       </div>
       {problems.map((p) => (
@@ -66,7 +66,7 @@ export function SetupSection({ status, save, reload, onDone }: Props) {
           <Step n={3} open={current === 2} done={done[2]!} title="Test the connection" closed={done[2] ? 'Halley opens its own mailbox and no other.' : "Halley signs in, opens its mailbox, and proves it can't open any other."} action={reopen(2, 'Test again')}>
             <TestStep status={status} reload={reload} canContinue={done[2]!} onNext={() => next(2)} />
           </Step>
-          <Step n={4} open={current === 3} done={done[3]!} title="Try it, then switch on" closed={done[3] ? 'Email is on.' : 'In a dry run Halley notes what it would do with each email and sends nothing.'}>
+          <Step n={4} open={current === 3} done={done[3]!} title="Try it, then switch on" closed={done[3] ? 'Email is on.' : 'In a dry run, Halley notes what it would do with each email and sends nothing.'}>
             <SwitchOnStep status={status} save={save} onDone={onDone} />
           </Step>
         </ol>
@@ -140,7 +140,7 @@ function MailboxStep({ settings: s, save, onNext }: { settings: EmailSettingsDto
   const submit = async () => {
     const list = domains.split(',').map((d) => d.trim().replace(/^@/, '')).filter(Boolean);
     if (!mailbox.includes('@') || !canary.includes('@') || list.length === 0) return setProblem('Fill in all three.');
-    if (mailbox.trim().toLowerCase() === canary.trim().toLowerCase()) return setProblem("The test mailbox must be a different one from Halley's.");
+    if (mailbox.trim().toLowerCase() === canary.trim().toLowerCase()) return setProblem("The test mailbox must be different from Halley's.");
     setProblem(null);
     if (await run(() => save({ mailbox, canaryMailbox: canary, internalDomains: list }))) onNext();
   };
@@ -156,10 +156,10 @@ function MailboxStep({ settings: s, save, onNext }: { settings: EmailSettingsDto
       <Labelled label="Halley's mailbox" hint="The script creates it as a shared mailbox, which needs no license.">
         <input type="email" className={`${field} w-full`} value={mailbox} onChange={(e) => setMailbox(e.target.value)} placeholder="halley@church.org" />
       </Labelled>
-      <Labelled label="Church domains" hint="What comes after the @ in staff addresses. Mail that uses them must prove it came from inside your Microsoft 365. Separate several with commas.">
+      <Labelled label="Church domains" hint="What comes after the @ in staff addresses. Mail that uses them must prove it came from inside your Microsoft 365. Separate multiple domains with commas.">
         <input className={`${field} w-full`} value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="church.org" />
       </Labelled>
-      <Labelled label="Test mailbox" hint="Any other mailbox at your church. Halley tries to open it, to prove that it can't.">
+      <Labelled label="Test mailbox" hint="Any other mailbox at your church. Halley tries to open it to prove it can't.">
         <input type="email" className={`${field} w-full`} value={canary} onChange={(e) => setCanary(e.target.value)} placeholder="office@church.org" />
       </Labelled>
       {(problem || error) && <ErrorNote>{problem ?? error}</ErrorNote>}
@@ -238,7 +238,7 @@ function ScriptStep({
         <CopyLine text={command} what="the command" />
       </Part>
       <Part title="Give Halley the result">
-        <p className="text-sm leading-relaxed text-stone-600">The script saves a file named halley-mail-setup, ending in .json. Halley reads the two IDs from it and checks every step.</p>
+        <p className="text-sm leading-relaxed text-stone-600">The script saves a file starting with halley-mail-setup and ending in .json. Halley reads the two IDs from it and checks every step.</p>
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileRef}
@@ -368,8 +368,8 @@ function SwitchOnStep({ status, save, onDone }: { status: EmailStatusDto; save: 
     <>
       <p className="text-sm leading-relaxed text-stone-600">
         {dry
-          ? 'The dry run is on. Look under Mail to see what Halley would do with each email. When you are happy with it, switch on: Halley then works through the mail from the dry run too.'
-          : 'In a dry run Halley reads every email and notes what it would do, but starts no drafts and sends nothing. Leave it for a few days, look at the mail, then switch on.'}
+          ? 'The dry run is on. Look under Mail to see what Halley would do with each email. When you are happy with it, switch email on: Halley then works through the mail from the dry run too.'
+          : 'In a dry run, Halley reads every email and notes what it would do, but starts no drafts and sends nothing. Let it run for a few days, look at the mail, and then switch email on.'}
       </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-wrap gap-2">
@@ -425,7 +425,7 @@ export function CopyLine({ text, what }: { text: string; what: string }) {
         </button>
       </div>
       <p role="status" className={`text-[13px] text-stone-600 ${state === 'idle' ? 'sr-only' : 'mt-1'}`}>
-        {state === 'copied' ? 'Copied.' : state === 'failed' ? "Your browser didn't allow it. Select the text and copy it." : ''}
+        {state === 'copied' ? 'Copied.' : state === 'failed' ? "Your browser didn't allow copying. Select the text and copy it manually." : ''}
       </p>
     </div>
   );

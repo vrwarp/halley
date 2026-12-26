@@ -243,8 +243,8 @@ const back = (page: Page, expected: string) => traverse(page, () => page.goBack(
 const forward = (page: Page, expected: string) => traverse(page, () => page.goForward({ waitUntil: 'commit' }), expected);
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true }).first();
-const allEdits = (page: Page, mobile: boolean) =>
-  button(page, mobile ? 'All edits' : 'Back to edits');
+const allEdits = (page: Page, _mobile: boolean) =>
+  button(page, 'All edits');
 const preview = (page: Page) => page.frameLocator('iframe');
 
 async function openDraftFromDashboard(page: Page, title = 'Fix the hero') {
@@ -289,21 +289,21 @@ describe.each([
     try {
       await openDraftFromDashboard(page);
       await button(page, 'Publish').click();
-      await button(page, 'Close publish modal').waitFor();
+      await button(page, 'Close').waitFor();
       await back(page, 'editor:s1 preview=/');
-      await button(page, 'Close publish modal').waitFor({ state: 'hidden' });
+      await button(page, 'Close').waitFor({ state: 'hidden' });
       // Reopen, close with X: the next Back goes straight to the dashboard.
       await button(page, 'Publish').click();
-      await button(page, 'Close publish modal').click();
+      await button(page, 'Close').click();
       await expectAt(page, 'editor:s1 preview=/');
       await back(page, 'dashboard');
       if (!mobile) {
         await page.goForward();
         await preview(page).locator('#h').waitFor();
         await button(page, 'Publish').click();
-        await button(page, 'Close publish modal').waitFor();
+        await button(page, 'Close').waitFor();
         await page.keyboard.press('Escape');
-        await button(page, 'Close publish modal').waitFor({ state: 'hidden' });
+        await button(page, 'Close').waitFor({ state: 'hidden' });
       }
     } finally {
       await close();
@@ -348,7 +348,7 @@ describe.each([
     const { page, close } = await open({ mobile });
     try {
       await page.goto(`${APP}/`);
-      await button(page, /(?:Published )?History/).click();
+      await button(page, /(?:Published )?history/i).click();
       await page.getByText('Live updates made in Halley and outside Halley').waitFor();
       expect(new URL(page.url()).searchParams.get('tab')).toBe('history');
       await page.reload();
@@ -499,7 +499,7 @@ describe('history CUJs (mobile only)', () => {
       await button(page, 'More actions').click();
       await expectAt(page, 'editor:s1 preview=/ [Draft menu]');
       await button(page, /Version history/i).click();
-      await expectAt(page, 'editor:s1 preview=/ [Version History]');
+      await expectAt(page, 'editor:s1 preview=/ [Version history]');
       await back(page, 'editor:s1 preview=/ [Draft menu]');
       await back(page, 'editor:s1 preview=/');
       await back(page, 'dashboard');
@@ -527,7 +527,7 @@ describe('history CUJs (mobile only)', () => {
     try {
       await openDraftFromDashboard(page);
       await button(page, 'More actions').click();
-      await button(page, /Diagnostics \(for support\)/).click();
+      await button(page, /Diagnostics \(for Help\)/).click();
       await page.waitForTimeout(300);
       await settled(page);
       expect(await readWhere(page)).not.toContain('[Draft menu]');
@@ -572,7 +572,7 @@ describe('history: links, sign-in and bad deep links', () => {
       await page.getByText('Continue with Google').waitFor();
       const href = await page.getByRole('link', { name: /Continue with Google/ }).getAttribute('href');
       expect(href).toBe(`/api/auth/google?returnTo=${encodeURIComponent('/?session=s1&page=/about')}`);
-      await button(page, 'Dev Sign In').click();
+      await button(page, 'Dev sign in').click();
       await preview(page).getByRole('heading', { name: 'Preview /about' }).waitFor();
       await expectAt(page, 'editor:s1 preview=/about');
     } finally {
@@ -584,7 +584,7 @@ describe('history: links, sign-in and bad deep links', () => {
     const { page, close } = await open();
     try {
       await page.goto(`${APP}/?authError=not_allowed&email=x%40y.z`);
-      await page.getByText('Published History').first().waitFor();
+      await page.getByText('Published history').first().waitFor();
       await expect.poll(() => new URL(page.url()).search).toBe('');
     } finally {
       await close();

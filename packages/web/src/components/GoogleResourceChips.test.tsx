@@ -103,8 +103,8 @@ describe('GoogleResourceChips', () => {
         variant="desktop"
       />,
     );
-    expect(html).toContain('How to make it visible on your website:');
-    expect(html).toContain('Re-check access');
+    expect(html).toContain('How to make it visible on your site:');
+    expect(html).toContain('Recheck access');
     expect(html).toContain('Open in Google');
     expect(html).toContain('Keep private and add a sign-in link button instead');
   });
@@ -123,7 +123,7 @@ describe('GoogleResourceChips', () => {
         />,
       );
     const privateHtml = inspector(privateDoc);
-    expect(privateHtml).toContain('How to make it visible on your website:');
+    expect(privateHtml).toContain('How to make it visible on your site:');
     expect(count(privateHtml)).toBe(1);
     expect(privateHtml).toContain('Done');
     expect(count(inspector(publicForm))).toBe(1);
@@ -150,7 +150,7 @@ describe('GoogleResourceChips', () => {
   it('maps type-specific plain-English intent labels', () => {
     expect(intentLabelFor('sheet', 'extract', false)).toBe('Import table');
     expect(intentLabelFor('drive_file', 'extract', true)).toBe('Add to site');
-    expect(intentLabelFor('drive_file', 'extract', false)).toBe('Host file');
+    expect(intentLabelFor('drive_file', 'extract', false)).toBe('Add file to site');
   });
 });
 

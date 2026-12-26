@@ -28,12 +28,12 @@ export function register(app: App, ctx: ControlPlaneContext) {
   const requireSessionChat = (c: Parameters<typeof requireSessionEdit>[0]) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return { error: 'Not found', status: 404 as const };
+    if (!s) return { error: 'Not found.', status: 404 as const };
     if (isProposalLockedForUser(s, user)) {
       return { error: 'Withdraw your proposal to make more edits.', status: 409 as const };
     }
     if (!canChatSession(s, user)) {
-      return { error: 'Read-only: you do not have permission to chat in this session', status: 403 as const };
+      return { error: 'This draft is read-only. You do not have permission to send messages.', status: 403 as const };
     }
     return { session: s, user };
   };
@@ -41,7 +41,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // Workspace git, undo, verify, uploads, publish
   app.get('/api/sessions/:id/routes', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
       return c.json({ routes: [] });
     }
@@ -55,7 +55,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions/:id/page-options', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const spend = db.getSpendStatus(user.id);
     const ep = await driver.ensureRunning(s);
     const res = await runnerFetch(
@@ -166,7 +166,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/sessions/:id/changes', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
       return c.json({ changes: [], checkpoints: [] });
     }
@@ -257,7 +257,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   // Preview for the picker (any signed-in editor sees every session on the dashboard)
   app.get('/api/sessions/:id/earlier-edit', auth.requireAuth, (c) => {
     const e = earlierEdit(db, c.req.param('id')!, c.get('user'));
-    if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
+    if (!e) return c.json({ error: 'Only published edits can be attached.' }, 404);
     return c.json({ earlierEdit: e });
   });
 
@@ -269,7 +269,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const body = (await readJsonObject(c)) as { sourceSessionId?: unknown };
     const sourceId = typeof body.sourceSessionId === 'string' ? body.sourceSessionId : '';
     const e = earlierEdit(db, sourceId, check.user);
-    if (!e) return c.json({ error: 'Only published edits can be attached' }, 404);
+    if (!e) return c.json({ error: 'Only published edits can be attached.' }, 404);
     const ep = await driver.ensureRunning(check.session);
     const form = new FormData();
     const name = `Earlier edit - ${e.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'untitled'}.md`;
@@ -284,9 +284,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/sessions/:id/uploads/:stagedId', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if ((s.status === 'published' || s.status === 'merged') && !s.runner_url) {
-      return c.json({ error: 'Image not available for archived session' }, 404);
+      return c.json({ error: 'Attachment not available for this published edit.' }, 404);
     }
     const stagedId = c.req.param('stagedId')!;
     const qs = new URLSearchParams();
@@ -299,7 +299,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(20_000),
     });
     if (!res.ok) {
-      return c.json({ error: 'Image not found' }, res.status as 404);
+      return c.json({ error: 'Attachment not found.' }, res.status as 404);
     }
     const headers: Record<string, string> = {
       'Content-Type': res.headers.get('content-type') || 'application/octet-stream',
@@ -317,7 +317,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const body = (await readJsonObject(c)) as { url?: unknown };
     const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
     if (!rawUrl) {
-      return c.json({ error: 'Missing url' }, 400);
+      return c.json({ error: 'Please enter a Google link.' }, 400);
     }
 
     const result = await googleResources.inspect(rawUrl);
@@ -375,7 +375,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = SyncStartRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid sync request' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Could not start getting the latest updates.' }, 400);
     }
     const body = parsed.data;
     const check = body.kind === 'publish' ? await requireSessionPublishOrEdit(c) : await requireSessionEdit(c);
@@ -408,7 +408,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       }),
       signal: clock.timeoutSignal(55_000),
     });
-    const data = (await orDefault(res.json(), { error: 'Sync failed' }, 'sync: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
+    const data = (await orDefault(res.json(), { error: 'Could not get the latest updates.' }, 'sync: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
       review?: {
         kind?: 'sync' | 'publish' | 'revert';
         newBaseSha?: string;
@@ -481,7 +481,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       body: JSON.stringify(body),
       signal: clock.timeoutSignal(55_000),
     });
-    const data = (await orDefault(res.json(), { error: 'Choice failed' }, 'sync choose: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
+    const data = (await orDefault(res.json(), { error: 'Could not save your choices.' }, 'sync choose: runner response is not JSON', { sessionId: check.session.id, status: res.status }, 'debug')) as {
       review?: { kind?: string; newBaseSha?: string; prevBaseSha?: string; status?: string };
     };
     if (
@@ -511,7 +511,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     });
     const data = (await orDefault(
       res.json(),
-      res.ok ? { ok: true } : { error: 'Could not undo live update' },
+      res.ok ? { ok: true } : { error: 'Could not undo the live update.' },
       'sync undo: runner response is not JSON',
       { sessionId: check.session.id, status: res.status },
       'debug',
@@ -565,7 +565,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
     const data = await orDefault(
       res.json(),
-      res.ok ? { ok: true } : { error: 'Could not dismiss merge review' },
+      res.ok ? { ok: true } : { error: 'Could not close the update review.' },
       'sync dismiss: runner response is not JSON',
       { sessionId: check.session.id, status: res.status },
       'debug',
@@ -607,7 +607,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(25_000),
     });
     return c.json(
-      await orDefault(res.json(), { error: 'Estimate failed' }, 'sync estimate-escalation: runner response is not JSON', {
+      await orDefault(res.json(), { error: 'Could not estimate the cost right now.' }, 'sync estimate-escalation: runner response is not JSON', {
         sessionId: check.session.id,
         status: res.status,
       }, 'debug'),
@@ -641,7 +641,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(55_000),
     });
     return c.json(
-      await orDefault(res.json(), { error: 'Escalation failed' }, 'sync escalate: runner response is not JSON', {
+      await orDefault(res.json(), { error: 'Could not run the second pass right now.' }, 'sync escalate: runner response is not JSON', {
         sessionId: check.session.id,
         status: res.status,
       }, 'debug'),
@@ -661,7 +661,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       signal: clock.timeoutSignal(25_000),
     });
     return c.json(
-      await orDefault(res.json(), { error: 'Apply failed' }, 'sync apply-advanced: runner response is not JSON', {
+      await orDefault(res.json(), { error: 'Could not apply the second pass.' }, 'sync apply-advanced: runner response is not JSON', {
         sessionId: check.session.id,
         status: res.status,
       }, 'debug'),
@@ -672,7 +672,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/sync/refresh-browse', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind !== 'browse' || s.owner_user_id !== user.id) {
       return c.json({ error: 'Only the owner of a Browse & Ask chat can refresh it.' }, 403);
     }
@@ -690,7 +690,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       method: 'POST',
       signal: clock.timeoutSignal(45_000),
     });
-    const data = (await orDefault(res.json(), { error: 'Refresh failed' }, 'refresh-browse: runner response not JSON')) as {
+    const data = (await orDefault(res.json(), { error: 'Could not refresh the preview.' }, 'refresh-browse: runner response not JSON')) as {
       ok?: boolean;
       alreadyUpToDate?: boolean;
       baseSha?: string;

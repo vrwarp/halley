@@ -71,7 +71,8 @@ export function analyzeSetupReport(
   } else if (failed.length) {
     add('fail', 'Script run', `Failed steps: ${failed.map((f) => `${f.step} (${f.detail})`).join('; ')}`);
   } else {
-    add('ok', 'Script run', `${(r.steps ?? []).length} steps, none failed`);
+    const count = (r.steps ?? []).length;
+    add('ok', 'Script run', `${count} ${count === 1 ? 'step' : 'steps'}, none failed`);
   }
   const finished = Date.parse(r.finishedAt ?? r.startedAt ?? '');
   if (Number.isFinite(finished) && ctx.now - finished > 30 * 86_400_000) {
@@ -113,7 +114,7 @@ export function analyzeSetupReport(
   if (r.scopeTests?.canary === true && r.scopeTests.canaryContradicted) add('warn', 'Scope: canary mailbox', "Exchange's scope test contradicted the scope filter. Run Test connection: read and send on the canary must be denied (403) before you turn email on.");
   else if (r.scopeTests?.canary === true) add('fail', 'Scope: canary mailbox', 'Halley could reach the canary mailbox. Do not turn email on until this is fixed.');
   if (r.managementScope?.filter && r.mailboxObjectId && !r.managementScope.filter.includes(r.mailboxObjectId)) {
-    add('fail', 'Management scope', `The scope filter (${r.managementScope.filter}) does not target the mailbox's object id ${r.mailboxObjectId}.`);
+    add('fail', 'Management scope', `The scope filter (${r.managementScope.filter}) does not target the mailbox's object ID ${r.mailboxObjectId}.`);
   }
   if (r.rejectDirectSend === false) add('warn', 'RejectDirectSend', 'Off: anyone can deliver unauthenticated mail claiming your domain. Halley still checks, but turning it on is recommended.');
   return out;

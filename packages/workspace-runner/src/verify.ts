@@ -593,7 +593,8 @@ export async function runBuiltLinkCheck(
     const more = pages.length > 3 ? ` (+${pages.length - 3} more)` : '';
     return `${target}: ${info.reason} — linked from ${shown}${more}`;
   });
-  const extra = issues.length > BUILT_LINK_MAX_ISSUES ? [`…and ${issues.length - BUILT_LINK_MAX_ISSUES} more broken link target(s).`] : [];
+  const extraCount = issues.length - BUILT_LINK_MAX_ISSUES;
+  const extra = extraCount > 0 ? [`…and ${extraCount} more broken link target${extraCount === 1 ? '' : 's'}.`] : [];
 
   return {
     name,
@@ -602,7 +603,7 @@ export async function runBuiltLinkCheck(
     durationMs: Date.now() - start,
     output:
       issues.length === 0
-        ? `Checked ${checked} internal link(s) across ${htmlFiles.length} built page(s); all resolve.`
+        ? `Checked ${checked} internal link${checked === 1 ? '' : 's'} across ${htmlFiles.length} built page${htmlFiles.length === 1 ? '' : 's'}; all resolve.`
         : [...issues.slice(0, BUILT_LINK_MAX_ISSUES), ...extra].join('\n'),
   };
 }
@@ -729,7 +730,7 @@ export async function runUnlistedIntegrityCheck(
     durationMs: Date.now() - start,
     output:
       issues.length === 0
-        ? `Verified ${unlisted.length} page(s) hidden from search: noindex present and excluded from sitemaps; ${hiddenCount} hidden page(s) also kept out of navigation.`
+        ? `Verified ${unlisted.length} page${unlisted.length === 1 ? '' : 's'} hidden from search: noindex present and excluded from sitemaps; ${hiddenCount} hidden page${hiddenCount === 1 ? '' : 's'} also kept out of navigation.`
         : issues.join('\n'),
   };
 }

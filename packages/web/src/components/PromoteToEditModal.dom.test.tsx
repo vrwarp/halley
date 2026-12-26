@@ -75,12 +75,12 @@ describe('EditProposalCard', () => {
     const { rerender, container } = render(<EditProposalCard proposal={proposal} isBrowseOnly onStartEditing={onStartEditing} />);
     expect(screen.getByText('Edit plan')).toBeTruthy();
     expect(container.textContent).not.toContain('Ready to make this edit');
-    fireEvent.click(screen.getByRole('button', { name: 'Start editing & apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start editing and apply' }));
     expect(onStartEditing).toHaveBeenCalledWith(proposal);
 
     rerender(<EditProposalCard proposal={proposal} isBrowseOnly={false} />);
     expect(screen.getByText('Edit plan')).toBeTruthy();
-    expect(screen.getByText('Edit started — full conversation carried over')).toBeTruthy();
+    expect(screen.getByText('Edit started. Your conversation was carried over.')).toBeTruthy();
     expect(container.textContent).not.toContain('Ready to make this edit');
     expect(screen.queryByRole('button')).toBeNull();
   });

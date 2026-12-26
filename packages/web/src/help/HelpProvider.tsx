@@ -145,7 +145,7 @@ function DisabledNote({ note, onClose }: { note: { answer: DisabledAnswer; x: nu
         </div>
         {note.answer.doc && (
           <p className="mt-1 text-xs" style={{ color: HELP_COLORS.soft }}>
-            From the help page “{note.answer.doc.title}”.
+            From the help page "{note.answer.doc.title}."
           </p>
         )}
       </div>

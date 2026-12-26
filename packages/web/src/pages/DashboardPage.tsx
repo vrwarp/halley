@@ -130,7 +130,7 @@ function statusBadge(s: EditorSessionDto, opts: { inReviewList?: boolean } = {})
   if (s.status === 'error') {
     return (
       <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700 border border-red-200">
-        Start failed
+        Didn&apos;t start
       </span>
     );
   }
@@ -451,8 +451,8 @@ export function DashboardPage({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={
                   isContributor
-                    ? 'e.g. "Update Youth Summer Camp dates"'
-                    : 'e.g. "Update Easter service times" or "Add Fall Retreat page"'
+                    ? 'e.g., "Update Youth Summer Camp dates"'
+                    : 'e.g., "Update Easter service times" or "Add Fall Retreat page"'
                 }
                 className="flex-1 rounded-xl border border-stone-300 bg-[#FAF9F7] px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:bg-white focus:outline-none"
               />
@@ -500,14 +500,14 @@ export function DashboardPage({
               placeholder={
                 isContributor
                   ? 'Filter your proposals or published history'
-                  : 'Filter by title, person, date, page or what was asked'
+                  : 'Filter by title, person, date, page, or what was asked'
               }
               className="w-full rounded-xl border border-[#E7E5E4] bg-white py-2.5 pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
             />
           </label>
         </div>
 
-        {/* Split Dashboard into Active Drafts / Your Proposals, Private Browse & Ask Chats, and Published History */}
+        {/* Split Dashboard into Active drafts / Your proposals, Private Browse & Ask Chats, and Published history */}
         <div className="mt-3 flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-stone-200 sm:gap-2">
           <button
             type="button"
@@ -527,7 +527,7 @@ export function DashboardPage({
               )
             </span>
             <span className="hidden sm:inline">
-              {isContributor ? 'Your Proposals' : 'Active Drafts'} (
+              {isContributor ? 'Your proposals' : 'Active drafts'} (
               {countOf(
                 submittedProposals.length + myDrafts.length + teamDrafts.length,
                 allSubmittedProposals.length + allMyDrafts.length + allTeamDrafts.length,
@@ -571,7 +571,7 @@ export function DashboardPage({
               History ({countOf(shownHistory.length, history.length)})
             </span>
             <span className="hidden sm:inline">
-              Published History ({countOf(shownHistory.length, history.length)})
+              Published history ({countOf(shownHistory.length, history.length)})
             </span>
           </button>
         </div>
@@ -581,12 +581,12 @@ export function DashboardPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-semibold text-stone-600">Your private chats</h2>
               <span className="text-xs text-stone-500">
-                Only visible to you · Auto-expires after {browseRetentionDays} days of inactivity
+                Only visible to you · Expires after {browseRetentionDays} days of inactivity
               </span>
             </div>
             {myBrowseChats.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">
-                {matches ? 'No chats of yours match.' : 'No saved Browse & Ask chats yet.'}
+                {matches ? 'No matching chats.' : 'No saved Browse & Ask chats yet.'}
               </p>
             ) : (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -622,7 +622,9 @@ export function DashboardPage({
                                   : 'border-amber-200 bg-amber-50 text-amber-800'
                               }`}
                             >
-                              Expiring soon · {s.expiringInDays}d left
+                              {s.expiringInDays! <= 0
+                                ? 'Expires today'
+                                : `Expiring soon · ${s.expiringInDays === 1 ? '1 day left' : `${s.expiringInDays} days left`}`}
                             </span>
                           )}
                         </div>
@@ -733,7 +735,7 @@ export function DashboardPage({
                                   {s.proposalLastComment.authorName}:{' '}
                                 </strong>
                               )}
-                              &ldquo;{quoteBody}&rdquo;
+                              "{quoteBody}"
                             </p>
                           )}
                         </div>
@@ -768,8 +770,8 @@ export function DashboardPage({
                 <p className="mt-3 text-sm text-stone-600">
                   {matches
                     ? isContributor
-                      ? 'No proposals of yours match.'
-                      : 'No drafts of yours match.'
+                      ? 'No matching proposals.'
+                      : 'No matching drafts.'
                     : isContributor
                       ? 'No proposals yet.'
                       : 'No active drafts yet.'}
@@ -836,19 +838,19 @@ export function DashboardPage({
                               <span className="font-semibold text-stone-900">
                                 {s.proposalLastComment.authorName} replied:
                               </span>{' '}
-                              &ldquo;{s.proposalLastComment.body}&rdquo;
+                              "{s.proposalLastComment.body}"
                             </div>
                           ) : s.proposalStatus === 'changes_requested' && s.proposalFeedback ? (
                             <div className="mt-3 line-clamp-4 border-l-2 border-amber-400 pl-3 text-xs leading-relaxed text-stone-700">
                               <span className="font-semibold text-stone-900">
                                 {s.proposalReviewedByName || 'Reviewer'}:
                               </span>{' '}
-                              &ldquo;{s.proposalFeedback}&rdquo;
+                              "{s.proposalFeedback}"
                             </div>
                           ) : null}
                         {s.proposalStatus === 'submitted' && s.proposalNote && (
                           <p className="mt-3 border-l-2 border-stone-300 pl-3 text-xs text-stone-600 italic">
-                            &ldquo;{s.proposalNote}&rdquo;
+                            "{s.proposalNote}"
                           </p>
                         )}
                       </div>
@@ -1111,10 +1113,10 @@ export function DashboardPage({
           >
             <div>
               <h3 className="text-base font-semibold text-stone-900">
-                {discardWords.verb} &ldquo;{deleteTarget.title}&rdquo;?
+                {discardWords.verb} "{deleteTarget.title}"?
               </h3>
               <p className="mt-1 text-xs text-stone-500">
-                This permanently removes this {discardWords.thing}. Your live site is not affected.
+                This permanently removes the {discardWords.thing}. Your live site isn&apos;t affected.
               </p>
             </div>
             <div className="flex justify-end gap-2">

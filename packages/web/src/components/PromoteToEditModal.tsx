@@ -103,7 +103,13 @@ function PromoteToEditModalDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="promote-modal-title" className="text-base font-semibold text-stone-900">
-              {isApply ? 'Name this edit' : 'Start a website edit'}
+              {contributor
+                ? isApply
+                  ? 'Name this proposal'
+                  : 'Start a proposal'
+                : isApply
+                  ? 'Name this edit'
+                  : 'Start a website edit'}
             </h2>
             <p className="mt-1 text-xs text-stone-500">{lead}</p>
           </div>
@@ -126,7 +132,7 @@ function PromoteToEditModalDialog({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="promote-title-input" className="block text-xs font-semibold text-stone-700">
-              Edit title
+              {contributor ? 'Proposal title' : 'Edit title'}
             </label>
             <input
               ref={inputRef}
@@ -135,7 +141,7 @@ function PromoteToEditModalDialog({
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder='e.g. "Update Sunday service times to 10:00 AM"'
+              placeholder='e.g., "Update Sunday service times to 10:00 AM"'
               disabled={busy}
               className="w-full rounded-xl border border-stone-300 bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-900 focus:bg-white focus:outline-none disabled:opacity-60"
             />
@@ -161,7 +167,17 @@ function PromoteToEditModalDialog({
               className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-40"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{busy ? 'Starting…' : isApply ? 'Start editing & apply' : 'Start editing'}</span>
+              <span>
+                {busy
+                  ? 'Starting…'
+                  : contributor
+                    ? isApply
+                      ? 'Start proposal & apply'
+                      : 'Start proposal'
+                    : isApply
+                      ? 'Start editing & apply'
+                      : 'Start editing'}
+              </span>
             </button>
           </div>
         </form>
