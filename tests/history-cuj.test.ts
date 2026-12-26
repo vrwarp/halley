@@ -210,9 +210,9 @@ async function readWhere(page: Page): Promise<string> {
         ? 'admin'
         : document.querySelector('[data-testid="load-error"]')
         ? 'load-error'
-        : /Continue with Google|Sign in/i.test(text) && !/(?:Published )?History/.test(text)
+        : /Continue with Google|Sign in/i.test(text) && !/(?:Published )?history/i.test(text)
           ? 'signin'
-          : /(?:Published )?History/.test(text)
+          : /(?:Published )?history/i.test(text)
             ? 'dashboard'
             : 'other';
     const dialogs = [...document.querySelectorAll('[role=dialog]')]

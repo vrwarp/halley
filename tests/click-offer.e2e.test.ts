@@ -227,7 +227,7 @@ describe('Click offer in Browse', () => {
   it('on a phone docks at the bottom, and "Edit it" turns on the phone\'s Edit', async () => {
     const { page, frame, close } = await open({ viewport: { width: 390, height: 760 }, touch: true });
     try {
-      const modeSwitch = page.locator('[role="group"][aria-label="Preview interaction mode"]:visible');
+      const modeSwitch = page.locator('[role="group"][aria-label="Preview mode"]:visible');
       await modeSwitch.waitFor();
       await frame.locator('#h').tap();
       await expect.poll(() => offerOpen(frame)).toBe(true);
@@ -269,7 +269,7 @@ describe('Opening hint', () => {
   it('in a Browse & Ask conversation points to Start editing instead', async () => {
     const { page, close } = await open({ session: { id: 'b1', kind: 'browse' } });
     try {
-      await page.getByText('Ask Halley about this site. To change something, press').waitFor();
+      await page.getByText('Ask Halley about this site. To change something, click').waitFor();
       expect(await page.getByText('Two ways to change this page').count()).toBe(0);
       expect(await page.getByRole('button', { name: /Edit it yourself/ }).count()).toBe(0);
     } finally {

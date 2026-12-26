@@ -98,7 +98,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.fill('#new-page-title', "Women's Gathering");
       await page.fill('#new-page-purpose', 'Monthly coffee, prayer, and encouragement for women.');
       await page.click('button:has-text("More options")');
-      await page.selectOption('select[aria-label="Page visibility"]', 'unlisted');
+      await page.selectOption('select#new-page-visibility', 'unlisted');
       await page.click('button:has-text("Create page")');
 
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
@@ -469,7 +469,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       }
 
       // Now Tab B pulls latest from advanced `main` via "Get latest" and receives Tab A's published h1!
-      await pageB.click('button[title="Bring in the latest live website updates"]');
+      await pageB.click('button[title="Bring in the latest updates from the live site"]');
       await frameB.locator('h1:has-text("Welcome to Crossing — Live From Tab A")').waitFor({
         timeout: 30_000,
       });
@@ -591,7 +591,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
           setTimeout(() => f.contentWindow?.location.reload(), 80);
         }
       });
-      await page.click('button[title="Bring in the latest live website updates"]');
+      await page.click('button[title="Bring in the latest updates from the live site"]');
 
       await wokeFrame.locator('small:has-text("Spring Baptism Sunday")').waitFor({ timeout: 60_000 });
     } catch (err) {

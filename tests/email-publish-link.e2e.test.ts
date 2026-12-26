@@ -117,7 +117,7 @@ describe('Publish link in emails (E2E)', () => {
       await page.locator('img[src^="blob:"]').first().waitFor();
       // The link opens it once: not again on a reload
       expect(page.url()).not.toContain('publish=1');
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('button', { name: 'Close', exact: true }).first().click();
       await page.waitForTimeout(500); // closing also steps back in history
       await page.reload();
       await page.frameLocator('iframe').locator('h1:has-text("Welcome all to")').waitFor({ timeout: 60_000 });

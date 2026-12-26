@@ -354,7 +354,7 @@ describe('Browse & Ask E2E', () => {
       await page.getByRole('button', { name: /Browse & Ask/i }).filter({ hasText: /1/ }).first().click();
       await page.getByText('Check Sunday service times').waitFor();
       await page.getByText(/Sunday service is listed as 9:30 AM/).waitFor();
-      await page.getByText('Expiring soon · 8d left').waitFor();
+      await page.getByText('Expiring soon · 8 days left').waitFor();
 
       // One-click Browse & Ask launch from hero
       await page.getByRole('button', { name: 'Start a chat', exact: true }).click();
@@ -392,9 +392,9 @@ describe('Browse & Ask E2E', () => {
       ]);
 
       // Full-width freshness strip is visible when main is ahead; clicking Refresh preview syncs & dismisses
-      await page.getByText(/Live site was updated/).waitFor();
+      await page.getByText(/The live site was updated/).waitFor();
       await page.getByRole('button', { name: 'Refresh preview' }).click();
-      await page.getByText(/Live site was updated/).waitFor({ state: 'detached' });
+      await page.getByText(/The live site was updated/).waitFor({ state: 'detached' });
       expect(calls.refreshed).toEqual(['b1']);
 
       // Clicking "Edit" mode in PreviewToolbar intercepts and opens PromoteToEditModal
@@ -405,15 +405,15 @@ describe('Browse & Ask E2E', () => {
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await dialog.waitFor({ state: 'detached' });
 
-      // Clicking "Start editing & apply" on inline EditProposalCard pre-fills suggestedTitle and promotes with applyPrompt
+      // Clicking "Start editing and apply" on inline EditProposalCard pre-fills suggestedTitle and promotes with applyPrompt
       await page.getByText('Edit plan', { exact: true }).waitFor();
-      await page.getByRole('button', { name: /Start editing & apply/i }).click();
+      await page.getByRole('button', { name: /Start editing and apply/i }).click();
       await dialog.waitFor();
       await dialog.getByRole('heading', { name: 'Name this edit' }).waitFor();
       const titleInput = dialog.locator('#promote-title-input');
       expect(await titleInput.inputValue()).toBe(PROPOSAL.suggestedTitle);
 
-      await dialog.getByRole('button', { name: /Start editing & apply/i }).click();
+      await dialog.getByRole('button', { name: /Start editing (?:&|and) apply/i }).click();
       await dialog.waitFor({ state: 'detached' });
 
       expect(calls.promoted).toEqual([
@@ -427,7 +427,7 @@ describe('Browse & Ask E2E', () => {
       // Editor has transitioned in-place to Active Draft
       await page.getByRole('button', { name: /^Publish/ }).waitFor();
       expect(await page.getByText('Read-only', { exact: true }).count()).toBe(0);
-      await page.getByText('Edit started — full conversation carried over').waitFor();
+      await page.getByText('Edit started. Your conversation was carried over.').waitFor();
     } finally {
       await close();
     }
@@ -445,7 +445,7 @@ describe('Browse & Ask E2E', () => {
       await dialog.locator('#promote-title-input').fill('Fix the service time');
       await dialog.getByRole('button', { name: 'Start editing', exact: true }).click();
 
-      await dialog.getByText('Could not start editing right now. (HTTP 502)').waitFor();
+      await dialog.getByText('Could not start editing right now.').waitFor();
       expect(await dialog.locator('#promote-title-input').inputValue()).toBe('Fix the service time');
       expect(await page.getByText('Read-only', { exact: true }).count()).toBe(1);
       expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
@@ -471,7 +471,7 @@ describe('Browse & Ask E2E', () => {
 
       const dialog = page.getByRole('dialog');
       for (const [control, hint] of [
-        [page.getByRole('button', { name: 'Edit this page', exact: true }), 'Start an edit to edit text directly on the page.'],
+        [page.getByRole('button', { name: 'Edit this page', exact: true }), 'Start a draft to edit text directly on the page.'],
         [page.getByTitle('Start an edit to create a new page'), 'Start an edit to create a new page on the site.'],
       ] as const) {
         await control.click();

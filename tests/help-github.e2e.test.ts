@@ -130,7 +130,7 @@ describe('Halley Help and GitHub (E2E)', () => {
       await ruth.getByTestId('help-case-page').waitFor();
       await expect
         .poll(async () => (await ruth.getByTestId('help-case-page').getByTestId('help-case-line').textContent()) ?? '')
-        .toBe('This is sorted now. Thank you for telling us.');
+        .toBe('This is fixed now. Thank you for telling us.');
       // Having read it, the dot is gone when she is back on the dashboard (no reload in between)
       await ruth.getByRole('button', { name: 'Back' }).click();
       await ruth.getByTestId('help-case-row').first().waitFor();

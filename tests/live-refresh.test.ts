@@ -232,7 +232,7 @@ describe('live refresh through the preview proxy', () => {
       await page.getByText('Hide technical details').click();
       await page.fill('textarea', 'something I was still writing');
       await page.getByRole('button', { name: 'Ask Halley to fix it' }).click();
-      await page.getByText(/The page \/im-new shows an error in the preview.*notDefined is not defined/).first().waitFor({ timeout: 10_000 });
+      await page.getByText(/The preview for \/im-new isn't loading properly.*notDefined is not defined/).first().waitFor({ timeout: 10_000 });
       expect(await page.inputValue('textarea')).toBe('something I was still writing');
     } finally {
       await fs.writeFile(about, good);
