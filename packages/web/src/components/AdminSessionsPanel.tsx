@@ -507,12 +507,12 @@ export function AdminSessionsPanel({
               {rowNoun(deleteTarget) === 'chat' ? (
                 <>
                   This removes <strong className="text-stone-900">{deleteTarget.title}</strong> and its
-                  conversation for good. Your live site won&rsquo;t be affected.
+                  conversation for good. Your live site won't be affected.
                 </>
               ) : (
                 <>
-                  This removes <strong className="text-stone-900">{deleteTarget.title}</strong> for good:
-                  its conversation and any changes that were not published. Changes already published
+                  This removes <strong className="text-stone-900">{deleteTarget.title}</strong>, its
+                  conversation, and any unpublished changes for good. Changes already published
                   stay on your live site.
                 </>
               )}

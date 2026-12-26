@@ -484,7 +484,7 @@ async function main() {
 
       await page1.goto(cpUrl, { waitUntil: 'networkidle' });
       await page1.fill('input[placeholder="admin@example.com (optional)"]', 'editor@thecrossing.website');
-      await page1.click('button:has-text("Dev Sign In")');
+      await page1.click('button:has-text("Dev sign in")');
       await page1.waitForSelector('h3:text-is("2-Container Smoke Session")', { timeout: 15_000 });
 
       // Open original session on Tab 1 and duplicated session on Tab 2 concurrently

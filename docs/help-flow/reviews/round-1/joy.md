@@ -30,7 +30,7 @@ People bring their problems to me before they bring them to Halley. They phone, 
   - My computer keeps a cached **office log** that works offline: same fields as a case, saved locally and sent when Halley is back (a waiting tray for me too).
   - A **printable call sheet** with the same fields, for when even my computer is no help.
   - The **pre-written text to Joy** must already include the reference code, what they were doing and the time, so I don't have to ask.
-  - A plain note telling me what to do with a **Copy report / QR digest** someone sends me (e.g. "forward it to the help address").
+  - A plain note telling me what to do with a **Copy report / QR digest** someone sends me (e.g., "forward it to the help address").
   - When the outage is over, **the one outage message is drafted for me** as well as sent in Halley.
 - **R10: Plain-sentence steps on my card.** For example: "Opened the Youth page. Tapped Change image. The upload failed. Tried again. Failed again."
 - **R11:**

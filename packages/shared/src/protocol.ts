@@ -1055,8 +1055,8 @@ export function resolvePageVisibility(input: {
 }
 
 export const CreatePageRequestSchema = z.object({
-  title: z.string().trim().min(1, 'Page title is required').max(160),
-  slug: z.string().trim().min(1, 'URL slug is required').max(160),
+  title: z.string().trim().min(1, 'Page title is required.').max(160),
+  slug: z.string().trim().min(1, 'URL slug is required.').max(160),
   section: z.string().trim().default('/'),
   purpose: z.string().max(4000).optional(),
   styleLikeRoute: z.string().optional(),
@@ -1224,7 +1224,7 @@ export function validateNewPageRoute(input: ValidateNewPageRouteInput): Validate
       valid: false,
       route,
       normalizedSlug: cleanSlug,
-      error: `\`${route}\` is a reserved site path.`,
+      error: `${route} is a reserved site path.`,
     };
   }
 
@@ -1234,7 +1234,7 @@ export function validateNewPageRoute(input: ValidateNewPageRouteInput): Validate
         valid: false,
         route,
         normalizedSlug: cleanSlug,
-        error: `Paths under \`${prefix}\` are reserved.`,
+        error: `Paths under ${prefix} are reserved.`,
       };
     }
   }
@@ -1271,7 +1271,7 @@ export function validateNewPageRoute(input: ValidateNewPageRouteInput): Validate
         valid: false,
         route,
         normalizedSlug: cleanSlug,
-        error: `This URL conflicts with dynamic route \`${pattern}\`.`,
+        error: `This URL conflicts with an automatic page address (${pattern}).`,
       };
     }
   }

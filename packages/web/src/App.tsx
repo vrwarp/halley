@@ -191,7 +191,7 @@ export function App() {
           onClick={() => void refresh({ manual: true })}
           className="shrink-0 rounded-md bg-red-700 px-2 py-0.5 font-semibold text-white hover:bg-red-800"
         >
-          Retry
+          Try again
         </button>
         <button
           type="button"
@@ -206,7 +206,7 @@ export function App() {
         </button>
         <button
           type="button"
-          aria-label="Dismiss"
+          aria-label="Close"
           onClick={() => setLoadError(null)}
           className="shrink-0 px-1 text-red-700 hover:text-red-950"
         >
@@ -232,7 +232,7 @@ export function App() {
         </button>
         <button
           type="button"
-          aria-label="Dismiss"
+          aria-label="Close"
           onClick={() => setSignOutError(null)}
           className="shrink-0 px-1 text-red-700 hover:text-red-950"
         >

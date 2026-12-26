@@ -98,7 +98,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.fill('#new-page-title', "Women's Gathering");
       await page.fill('#new-page-purpose', 'Monthly coffee, prayer, and encouragement for women.');
       await page.click('button:has-text("More options")');
-      await page.selectOption('select[aria-label="Page visibility"]', 'unlisted');
+      await page.selectOption('select#new-page-visibility', 'unlisted');
       await page.click('button:has-text("Create page")');
 
       // Preview auto-navigates immediately to /womens-gathering and Pi fills real content
@@ -119,7 +119,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await page.waitForSelector('button[aria-label="Page visibility: Unlisted"]', { timeout: 10_000 });
 
       // 4c. Test toolbar URL rename (/womens-gathering -> /womens-fellowship)
-      await page.click('button[aria-label="Rename URL"]');
+      await page.click('button[aria-label="Change page URL"]');
       await page.fill('#rename-slug', 'womens-fellowship');
       await page.click('button:has-text("Update URL")');
       await page.waitForSelector('button[aria-label="Switch page"]:has-text("/womens-fellowship")', {
@@ -147,14 +147,14 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
 
       // 6b. Verify Diagnostics (Debug Trace) panel loads via Editor wording menu
       await page.click('button[aria-label^="Editor wording:"]');
-      await page.click('button[role="menuitem"]:has-text("Diagnostics (for support)")');
-      await page.waitForSelector('text=Agent Debug Trace', { timeout: 10_000 });
+      await page.click('button[role="menuitem"]:has-text("Diagnostics (for Help)")');
+      await page.waitForSelector('text=Agent debug trace', { timeout: 10_000 });
       await page.waitForSelector('text=[Current Preview]', { timeout: 10_000 });
-      await page.click('button[title="Close debug panel"]');
+      await page.click('button[title="Close debug trace"]');
 
       // 7. Publish via Modal -> fake GitHub PR + squash merge
       await page.click('button:has-text("Publish")');
-      await page.click('button:has-text("Publish to Live Site")');
+      await page.click('button:has-text("Publish to live site")');
       // Publishing waits for the full site checks (type check and build), which share the machine's cores
       // with the other suites: 30 s was not always enough on CI
       await page.waitForSelector('button:has-text("Start new edit")', { timeout: 90_000 });
@@ -306,7 +306,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
 
       // 5. Open Publish -> change cards render immediately & mobile screenshots auto-load
       await page.click('button:has-text("Publish")');
-      await page.waitForSelector('text=Review & Publish Changes', { timeout: 10_000 });
+      await page.waitForSelector('text=Review & publish changes', { timeout: 10_000 });
       // Auto-loaded mobile Draft screenshot appears with Mobile | Desktop toggle
       await page.locator('img[alt^="Draft "]').first().waitFor({ state: 'visible', timeout: 30_000 });
       await page.waitForSelector('button:has-text("Desktop")', { timeout: 5_000 });
@@ -340,13 +340,13 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       const frameLocator = page.frameLocator('iframe');
       await frameLocator.locator('h1').first().waitFor({ timeout: 60_000 });
 
-      // 1. Open More draft actions -> Make a copy... -> modal appears with pre-filled name & plain-English reassurance
-      await page.click('button[aria-label="More draft actions"]');
+      // 1. Open More actions -> Make a copy... -> modal appears with pre-filled name & plain-English reassurance
+      await page.click('button[aria-label="More actions"]');
       await page.click('button[role="menuitem"]:has-text("Make a copy…")');
       const dialog = page.locator('[role="dialog"]');
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
-      await dialog.locator('text=Make a copy of “Branch Source Draft”').waitFor({ timeout: 5_000 });
-      await dialog.locator('text=Copies all page edits, images, and chat summary.').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Make a copy of "Branch Source Draft"').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Copies all page edits, images, and the chat summary.').waitFor({ timeout: 5_000 });
       await dialog.locator('text=Leaves the original draft and live site unchanged.').waitFor({ timeout: 5_000 });
       expect(await dialog.locator('#make-copy-name').inputValue()).toBe('Branch Source Draft (Copy)');
 
@@ -357,7 +357,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
 
       // Confirm Make a copy -> opens the new draft ("Branch Source Draft (Copy)") with orientation toast
       const firstIframeSrc = await page.locator('iframe').getAttribute('src');
-      await page.click('button[aria-label="More draft actions"]');
+      await page.click('button[aria-label="More actions"]');
       await page.click('button[role="menuitem"]:has-text("Make a copy…")');
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
       await dialog.locator('button[type="submit"]:has-text("Make a copy")').click();
@@ -369,7 +369,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       expect(secondIframeSrc).not.toBe(firstIframeSrc);
 
       // 2. Return to Dashboard -> both drafts exist with lineage; Make a copy with custom name works
-      await page.click('button[title="Back to edits"]');
+      await page.click('button[title="All edits"]');
       await page.locator('h3:text-is("Branch Source Draft")').waitFor({ timeout: 10_000 });
       await page.locator('h3:text-is("Branch Source Draft (Copy)")').waitFor({ timeout: 10_000 });
       await page.locator('text=Copied from Branch Source Draft').waitFor({ timeout: 5_000 });
@@ -381,7 +381,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       await sourceCard.locator('button:has-text("Make a copy")').click();
 
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
-      await dialog.locator('text=Make a copy of “Branch Source Draft”').waitFor({ timeout: 5_000 });
+      await dialog.locator('text=Make a copy of "Branch Source Draft"').waitFor({ timeout: 5_000 });
       await dialog.locator('#make-copy-name').fill('Custom Copy Name');
       await dialog.locator('button[type="submit"]:has-text("Make a copy")').click();
 
@@ -453,7 +453,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       // Publish Tab A. Depending on timing the modal either offers "Continue in background" (still
       // running) or completes outright ("Start new edit"): wait for whichever appears first.
       await pageA.click('button:has-text("Publish")');
-      await pageA.click('button:has-text("Publish to Live Site")');
+      await pageA.click('button:has-text("Publish to live site")');
       const bgBtn = pageA.locator('button:has-text("Continue in background")');
       const doneBtn = pageA.locator('button:has-text("Start new edit")');
       await bgBtn.or(doneBtn).first().waitFor({ timeout: 30_000 });
@@ -469,7 +469,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
       }
 
       // Now Tab B pulls latest from advanced `main` via "Get latest" and receives Tab A's published h1!
-      await pageB.click('button[title="Bring in the latest live website updates"]');
+      await pageB.click('button[title="Bring in the latest updates from the live site"]');
       await frameB.locator('h1:has-text("Welcome to Crossing — Live From Tab A")').waitFor({
         timeout: 30_000,
       });
@@ -591,7 +591,7 @@ describe.concurrent('Halley E2E (with fake Anthropic SSE + fake GitHub + real As
           setTimeout(() => f.contentWindow?.location.reload(), 80);
         }
       });
-      await page.click('button[title="Bring in the latest live website updates"]');
+      await page.click('button[title="Bring in the latest updates from the live site"]');
 
       await wokeFrame.locator('small:has-text("Spring Baptism Sunday")').waitFor({ timeout: 60_000 });
     } catch (err) {

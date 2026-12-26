@@ -175,7 +175,7 @@ describe.concurrent('Halley Help (E2E)', () => {
       expect(await newEdit.isDisabled()).toBe(true);
       await newEdit.click({ force: true });
       await page.getByText('Type a title first. The button lights up as soon as there is one.').waitFor();
-      expect(await page.getByText('From the help page “The dashboard, drafts and your account”.').isVisible()).toBe(true);
+      expect(await page.getByText('From the help page "The dashboard, drafts, and your account."').isVisible()).toBe(true);
       expect(await page.getByTestId('help-sheet').count()).toBe(0);
       await page.keyboard.press('Escape');
       expect(await page.getByTestId('help-disabled-note').count()).toBe(0);

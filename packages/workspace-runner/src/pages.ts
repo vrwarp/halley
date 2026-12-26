@@ -173,7 +173,7 @@ export class PageCreationService {
       if (opts?.reconcileInterrupted && activeStatuses.has(pr.status)) {
         if (src.includes(HALLEY_PLACEHOLDER_ATTR)) {
           nextStatus = 'failed';
-          nextError = 'Workspace restarted before finishing this page.';
+          nextError = 'Halley restarted before finishing this page.';
         } else {
           nextStatus = 'done';
           nextError = undefined;
@@ -274,14 +274,14 @@ export class PageCreationService {
   ): string {
     const lines: string[] = [
       `A new starter page has already been created at \`${targetFileRel}\` (route \`${route}\`) with title "${req.title}".`,
-      `Your job is to replace the temporary \`${HALLEY_PLACEHOLDER_ATTR}\` section in \`${targetFileRel}\` with complete, well-written, on-brand content.`,
+      `Your job is to replace the temporary \`${HALLEY_PLACEHOLDER_ATTR}\` section in \`${targetFileRel}\` with complete, clear content that matches the site's voice.`,
     ];
 
     if (req.purpose?.trim()) {
-      lines.push(`Page purpose & content notes from the editor:\n${req.purpose.trim()}`);
+      lines.push(`Page purpose & content notes from the user:\n${req.purpose.trim()}`);
     } else {
       lines.push(
-        `No detailed description was provided yet—draft clean, welcoming starter content fitting "${req.title}" and let the editor know what details they may want to customize.`,
+        `No detailed description was provided yet. Draft clean, welcoming starter content fitting "${req.title}" and let the user know what details they may want to customize.`,
       );
     }
 
@@ -366,7 +366,7 @@ export class PageCreationService {
 
     if (!validation.valid) {
       throw new PageValidationError(
-        validation.error || 'Invalid page URL.',
+        validation.error || "That page address can't be used.",
         validation.collisionRoute ? 409 : 400,
         validation.collisionRoute,
       );
@@ -377,7 +377,7 @@ export class PageCreationService {
     const targetFileAbs = path.join(this.opts.repoRoot, targetFileRel);
     const pagesRootAbs = path.resolve(this.opts.repoRoot, 'src', 'pages');
     if (!path.resolve(targetFileAbs).startsWith(pagesRootAbs + path.sep)) {
-      throw new PageValidationError('Invalid target page path.', 400);
+      throw new PageValidationError("That page location can't be used.", 400);
     }
 
     const skeleton = await generatePageSkeleton({
@@ -726,7 +726,7 @@ export class PageCreationService {
 
     if (!validation.valid) {
       throw new PageValidationError(
-        validation.error || 'Invalid target URL.',
+        validation.error || "That page address can't be used.",
         validation.collisionRoute ? 409 : 400,
         validation.collisionRoute,
       );
@@ -737,7 +737,7 @@ export class PageCreationService {
     const toFileAbs = path.join(this.opts.repoRoot, toFileRel);
     const pagesRootAbs = path.resolve(this.opts.repoRoot, 'src', 'pages');
     if (!path.resolve(toFileAbs).startsWith(pagesRootAbs + path.sep)) {
-      throw new PageValidationError('Invalid target page path.', 400);
+      throw new PageValidationError("That page location can't be used.", 400);
     }
 
     await this.opts.fileLock.withLock(found.fileRel, async () => {

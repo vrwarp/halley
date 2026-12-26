@@ -32,57 +32,57 @@ export interface DisabledControl {
 
 export const DISABLED_CONTROLS: Record<string, DisabledControl> = {
   'publish-confirm': {
-    doc: { topic: 'publishing', title: 'Publishing, site checks and going live' },
+    doc: { topic: 'publishing', title: 'Publishing, site checks, and going live' },
     reasons: {
       default: {
-        line: 'Publish to Live Site waits until there are changes, no choice is waiting, and no publish is already running.',
-        docPhrase: 'is greyed out when there are no changes',
+        line: 'Publish to live site waits until there are changes, all choices are answered, and no publish is running.',
+        docPhrase: 'is grayed out when there are no changes',
       },
-      no_changes: { line: 'There are no changes to publish yet. Make a change and it will light up.', docPhrase: 'No file changes selected yet.' },
-      choice_needed: { line: 'A "Your choice needed" card is waiting. Choose on it, and Publish lights up.', docPhrase: 'when a **Your choice needed** card is waiting' },
+      no_changes: { line: 'There are no changes to publish yet. Make a change and it will light up.', docPhrase: 'No changes selected yet.' },
+      choice_needed: { line: 'A "Your choice needed" card is waiting. Pick an option on it, and Publish will light up.', docPhrase: 'when a **Your choice needed** card is waiting' },
       running: { line: 'A publish is already running. It lights up again when that one finishes.', docPhrase: 'or while a publish is already running' },
     },
   },
   'dashboard.new-edit': {
-    doc: { topic: 'dashboard-and-drafts', title: 'The dashboard, drafts and your account' },
+    doc: { topic: 'dashboard-and-drafts', title: 'The dashboard, drafts, and your account' },
     reasons: {
-      default: { line: 'Type a title first. The button lights up as soon as there is one.', docPhrase: 'The button is greyed out until you type a title.' },
+      default: { line: 'Type a title first. The button lights up as soon as there is one.', docPhrase: 'The button is grayed out until you type a title.' },
     },
   },
   'chat.get-latest': {
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
-      default: { line: 'Get latest waits while Halley is working. It comes back when Halley has finished.', docPhrase: 'Disabled while Halley is working.' },
+      default: { line: 'Get latest waits while Halley is working. It comes back when Halley has finished.', docPhrase: 'Grayed out while Halley is working.' },
     },
   },
   'chat.undo': {
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
-      default: { line: 'There is nothing to undo yet. Undo lights up after your first change.', docPhrase: 'It is greyed out when there are no restore points' },
+      default: { line: 'There is nothing to undo yet. Undo lights up after your first change.', docPhrase: 'It is grayed out when there are no restore points' },
     },
   },
   'chat.add': {
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
-      default: { line: 'Add waits for a moment while a file uploads or a screenshot is taken.', docPhrase: 'While a file is uploading or a screenshot is being taken, **Add** is greyed out for a moment.' },
+      default: { line: 'Add waits for a moment while a file uploads or a screenshot is taken.', docPhrase: 'While a file is uploading or a screenshot is being taken, **Add** is grayed out for a moment.' },
     },
   },
   'page.create': {
     doc: { topic: 'pages', title: 'Creating pages and page visibility' },
     reasons: {
-      default: { line: 'Create page waits for a title and a page address, and for any photo to finish uploading.', docPhrase: '**Create page** stays disabled until there is a title and a valid Page URL, and while a photo is uploading.' },
+      default: { line: 'Create page waits for a title and a page address, and for any photo to finish uploading.', docPhrase: '**Create page** stays grayed out until there is a title and a valid Page URL, and while a photo is uploading.' },
     },
   },
   'page.retry-content': {
     doc: { topic: 'pages', title: 'Creating pages and page visibility' },
     reasons: {
-      default: { line: "This waits until your daily assistant allowance is back. You can still write the page yourself.", docPhrase: 'disabled while your daily AI budget is still used up' },
+      default: { line: "This waits until your daily assistant allowance is back. You can still write the page yourself.", docPhrase: 'grayed out while your daily AI budget is still used up' },
     },
   },
   'chat.start-editing': {
     doc: { topic: 'chat-and-editor', title: 'The editor screen and chatting with Halley' },
     reasons: {
-      default: { line: 'Start editing waits while Halley is answering. It lights up when the answer is done.', docPhrase: '**Start editing** is disabled while Halley is answering' },
+      default: { line: 'Start editing waits while Halley is answering. It lights up when the answer is done.', docPhrase: '**Start editing** is grayed out while Halley is answering' },
     },
   },
 };

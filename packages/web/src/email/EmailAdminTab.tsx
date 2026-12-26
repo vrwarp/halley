@@ -120,10 +120,10 @@ export function EmailAdminTab({ part, active, user, onOpen, onOpenSession, onOpe
                 {key === 'mail' && needsYou > 0 && (
                   <span className="min-w-5 rounded-full bg-amber-100 px-1.5 text-center text-xs leading-5 text-amber-900">
                     {needsYou}
-                    <span className="sr-only"> need you</span>
+                    <span className="sr-only"> {needsYou === 1 ? 'needs you' : 'need you'}</span>
                   </span>
                 )}
-                {key === 'connection' && status.issues.some((i) => i.severity === 'problem') && <span className="h-2 w-2 rounded-full bg-amber-600" role="img" aria-label="needs attention" />}
+                {key === 'connection' && status.issues.some((i) => i.severity === 'problem') && <span className="h-2 w-2 rounded-full bg-amber-600" role="img" aria-label="Needs attention" />}
               </button>
             ))}
           </nav>
@@ -155,7 +155,7 @@ function SwitchedOff({ save }: { save: (patch: Partial<EmailSettingsDto>) => Pro
   return (
     <Card className="px-4 py-5 sm:px-5">
       <H2>Email is switched off</H2>
-      <p className="mt-1 text-sm leading-relaxed text-stone-600">Mail waits in the mailbox. In a dry run Halley reads it and notes what it would do, but sends nothing.</p>
+      <p className="mt-1 text-sm leading-relaxed text-stone-600">Mail waits in the mailbox. In a dry run, Halley reads it and notes what it would do, but sends nothing.</p>
       {error && (
         <div className="mt-3">
           <ErrorNote>{error}</ErrorNote>

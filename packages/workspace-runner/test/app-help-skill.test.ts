@@ -23,7 +23,7 @@ describe('app help skill', () => {
   it('covers the questions the skill exists for', () => {
     const topics = HELP_DOCS.map((d) => d.topic);
     expect(topics).toEqual(expect.arrayContaining(['editing-in-preview', 'publishing']));
-    expect(findHelpDoc('editing-in-preview')?.body).toContain('Astro component — Ask Halley for structural edits');
+    expect(findHelpDoc('editing-in-preview')?.body).toContain('Reusable component — ask Halley to add, move, or delete this');
   });
 
   it('lists every topic in the tool description and keeps the role prompt to one line', () => {

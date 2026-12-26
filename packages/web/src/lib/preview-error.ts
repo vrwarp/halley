@@ -39,7 +39,5 @@ export function readPreviewError(doc: Document): string {
 
 /** What "Ask Halley to fix it" sends. */
 export function fixPagePrompt(error: PreviewPageError): string {
-  return error.message
-    ? `The page ${error.route} shows an error in the preview instead of the page. Please find the cause and fix it. The error: ${error.message}`
-    : `The page ${error.route} shows an error in the preview instead of the page. Please find the cause and fix it.`;
+  return `The preview for ${error.route} isn't loading properly. Please find the cause and fix it.${error.message ? ` Details: ${error.message}` : ''}`;
 }

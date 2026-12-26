@@ -35,7 +35,7 @@ export function ScheduleFollowUp({ sessionId, onOpenSession }: { sessionId: stri
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title="Schedule a follow-up change, e.g. take a banner down on a date"
+        title="Schedule a follow-up change (e.g., take down a banner on a specific date)"
         className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50"
       >
         <CalendarClock className="h-3.5 w-3.5" />
@@ -50,7 +50,7 @@ export function ScheduleFollowUp({ sessionId, onOpenSession }: { sessionId: stri
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-stone-500">At this time Halley prepares a draft from the live site and emails you. Nothing goes live until someone publishes it.</p>
+            <p className="text-xs text-stone-500">At the time you choose, Halley prepares a draft from the live site and emails you. Nothing goes live until someone publishes it.</p>
             <label className="block text-xs font-medium text-stone-600" htmlFor="fu-when">
               When
               <input id="fu-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm" />
@@ -90,7 +90,7 @@ export function ScheduleFollowUp({ sessionId, onOpenSession }: { sessionId: stri
                           : f.status === 'cancelled'
                             ? 'Canceled'
                             : f.status === 'failed'
-                              ? 'Failed'
+                              ? "Couldn't run"
                               : f.status}
                       <span className="block truncate text-stone-500">{f.instruction}</span>
                     </span>

@@ -42,7 +42,7 @@ export function pageStatusText(status: PageRequestMetadata['status']): string {
     case 'capped':
       return 'Daily AI budget reached. The page is created; Halley can write its content once there is budget again.';
     case 'failed':
-      return 'Halley could not finish writing this page';
+      return "Halley couldn't finish writing this page";
   }
 }
 
@@ -207,7 +207,7 @@ export function NewPageCard({
             ) : (
               <RotateCcw className="h-3 w-3" />
             )}
-            Retry writing content
+            Try writing content again
           </button>
           <button
             type="button"

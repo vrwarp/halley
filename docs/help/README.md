@@ -7,7 +7,7 @@ checks at the end of each task: they catch the most common mistakes.
 ## What these documents are
 
 Each file `docs/help/<topic>.md` explains one part of the Halley app in plain English: what the
-screens and buttons do, and why something is disabled or cannot be edited.
+screens and buttons do, and why something is grayed out or cannot be edited.
 
 They have two readers. Write for both at once.
 
@@ -39,7 +39,7 @@ Three more files are produced from this folder and committed. Never edit them by
 1. **Only write what the code does today.** Open the source file and read it before you write a
    sentence about it. If you cannot find it in the code, do not write it. Never guess, and never
    describe what the app "probably" does.
-2. **Bold means "these exact words are on screen".** Copy button text, labels, tooltips and
+2. **Bold means "these exact words are on screen".** Copy button text, labels, tooltips, and
    messages character for character from the source and put them in `**bold**`. Do not use bold
    for anything else. For emphasis or a lead-in phrase, use `*italics*`.
 3. **No developer words in the body.** No file paths, component names, function names, or terms
@@ -82,7 +82,7 @@ Do one document at a time, from start to finish.
 
 4. For each change in the diff, decide which case it is:
 
-   - **Wording on screen changed** (a label, tooltip or message): find the old wording in the
+   - **Wording on screen changed** (a label, tooltip, or message): find the old wording in the
      document and replace it with the new wording, copied exactly. Other documents may mention
      the same wording even though they are not listed as stale, so search all of them and fix
      every match:
@@ -90,9 +90,9 @@ Do one document at a time, from start to finish.
      ```bash
      grep -rn "the old wording" docs/help --include=*.md
      ```
-   - **Behaviour changed** (what a click does, when something is disabled, a limit, a step):
+   - **Behavior changed** (what a click does, when something is grayed out, a limit, a step):
      find the sentences that describe it and correct them. Open the full source file, not just
-     the diff, to be sure you understand the new behaviour.
+     the diff, to be sure you understand the new behavior.
    - **Something was removed:** delete the sentences about it. Check the `## Common questions`
      section too.
    - **Something new was added that users can see:** add a short description in the section
@@ -103,17 +103,17 @@ Do one document at a time, from start to finish.
 5. Look at the document's screenshots (the image files `pnpm help:stale` printed; open each
    one). If a screenshot shows wording or a screen that this change altered, retake that
    screenshot with Task C before continuing. Look at the whole picture: changed wording can also
-   sit in the greyed-out background behind a window. If you cannot open images, say so in your report
+   sit in the grayed-out background behind a window. If you cannot open images, say so in your report
    and name the screenshots that need a look.
 
-6. In the frontmatter, set `reviewed` to the current commit id, which this prints:
+6. In the frontmatter, set `reviewed` to the current commit ID, which this prints:
 
    ```bash
    git rev-parse --short HEAD
    ```
 
    Do this even when you changed nothing else in the document. Update `sources` if a file was
-   renamed, moved or deleted, or if you relied on a new file.
+   renamed, moved, or deleted, or if you relied on a new file.
 
 7. Check your work. All three commands must succeed:
 
@@ -159,14 +159,14 @@ Template:
 ```markdown
 ---
 topic: my-topic
-title: Short title a person would recognise
+title: Short title a person would recognize
 summary: One sentence, under 200 characters, listing the questions this answers. The agent picks the topic from this line alone.
 reviewed: 0000000
 sources:
   - packages/web/src/components/Something.tsx
 ---
 
-# Short title a person would recognise
+# Short title a person would recognize
 
 ![What the picture shows and where to look](images/my-topic-overview.jpg)
 
@@ -178,7 +178,7 @@ One or two sentences saying what this part of the app is for.
 
 ## Common questions
 
-**A question in the user's own words?** A one to three sentence answer.
+**A question in the user's own words?** A one- to three-sentence answer.
 
 ## Technical notes (only for users who ask)
 
@@ -212,7 +212,7 @@ automatically from the real app running with a sample website. No API keys are n
    nothing half-loaded.
 4. Reference a new image in its document as `![caption](images/file-name.jpg)`. The caption is
    required. It must say what the picture shows and where to look, because the agent reads it.
-5. Run the three checks from Task A step 7, then commit the images, the documents and the
+5. Run the three checks from Task A step 7, then commit the images, the documents, and the
    generated files together.
 
 Limits: at most three screenshots per document (the agent is sent all of a topic's pictures every
@@ -228,7 +228,7 @@ looks.
   longer.
 - Short `##` sections. Bullets and tables are fine.
 - End the user-facing part with `## Common questions`: 5 to 10 questions a real user would type,
-  each in bold, each with a one to three sentence answer.
+  each in bold, each with a one- to three-sentence answer.
 - An optional last section, `## Technical notes (only for users who ask)`, may hold a few
   developer facts.
 
@@ -238,7 +238,7 @@ For each thing a user can see or do, say:
 
 - what it is called on screen (in bold) and where it is ("top right", "under the three dots");
 - what happens when they use it, and what they see next;
-- when it is missing, greyed out or refused, why, with the exact message shown, and what to do
+- when it is missing, grayed out, or refused, why, with the exact message shown, and what to do
   instead.
 
 Say who it applies to when it is not everyone: admins only, the draft's owner only, phones only,
@@ -254,20 +254,20 @@ Bad (guessing, developer words, no on-screen names):
 Good:
 
 > **Publish** is at the top right of the editor. It opens a window listing what changed. Nothing
-> goes live until you click **Publish to Live Site** in that window. That button is greyed out
+> goes live until you click **Publish to live site** in that window. That button is grayed out
 > while there are no changes to publish.
 
 ### Bold phrases with changing parts
 
 `pnpm help:labels` looks for every bold phrase in the app's source. Some on-screen wording
-contains a part that changes (a name, a number, a page address). Write the changing part as `…`
+contains a part that changes (a name, a number, or a page address). Write the changing part as `…`
 and keep the fixed words exact:
 
 | On screen | Write |
 |---|---|
-| Expiring soon · 4d left | `**Expiring soon · …d left**` |
+| Expiring soon · 4 days left | `**Expiring soon · … days left**` |
 | A page already exists at /about. | `**A page already exists at …**` |
-| Cannot move &lt;p&gt; up | `**Cannot move <…> …**` |
+| Cannot move this paragraph up. | `**Cannot move this …**` |
 
 If the app builds the wording from several separate pieces and the checker still cannot find it,
 bold only the fixed piece, or give the full wording as an example in `*italics*`. Never invent a
@@ -343,7 +343,7 @@ Read these numbers with care:
   in either direction, and twice two graders contradicted each other on the same fact.
 - Do not copy a grader's "missing" note into a document without finding it in the code yourself.
   Several corrections made in a hurry during this run were themselves wrong and had to be undone.
-- The commonest misses that the documents cannot fix: the assistant is not told the user's role
+- The most common misses that the documents cannot fix: the assistant is not told the user's role
   (contributor, editor, staff editor), so it tells contributors to click **Publish**; and users
   quote labels that do not exist, which the assistant sometimes explains instead of questioning.
 
@@ -356,7 +356,7 @@ to the documents.
 |---|---|
 | `pnpm help:stale` | Lists documents whose sources changed since the commit in their `reviewed` line, with a `git diff` command and the screenshots for each |
 | `pnpm help:labels [topic]` | Lists bold phrases that are not in the app's source. Fails if there are any |
-| `pnpm help:build` | Compiles the documents and images into the two generated files (an unchanged file shows no diff). Fails on a malformed document or image |
+| `pnpm help:build` | Compiles the documents and images into the three generated files (an unchanged file shows no diff). Fails on a malformed document or image |
 | `pnpm help:check` | Fails if the generated files are out of date. The workspace-runner tests run this |
 | `pnpm help:screenshots [names]` | Retakes the named screenshots, or all of them with no names (run `pnpm build` first) |
 
@@ -365,16 +365,16 @@ to the documents.
 Stop and report to the person you are working for, without changing the document and without
 committing anything for it, when:
 
-- two places in the code disagree about wording or behaviour (for example a message names a
-  button that is labelled differently on screen);
-- what the screen says no longer matches what the app does (for example the screen says 30 days
+- two places in the code disagree about wording or behavior (for example, a message names a
+  button that is labeled differently on screen);
+- what the screen says no longer matches what the app does (for example, the screen says 30 days
   but the code now uses 14);
 - you cannot tell from the code what the user would see;
 - a change would remove a whole section or a whole document;
 - `pnpm help:labels` lists a phrase and you can find no on-screen wording to replace it with;
 - the change you were asked for needs anything outside `docs/help/`,
-  `scripts/capture-help-screenshots.ts` and the two generated files.
+  `scripts/capture-help-screenshots.ts`, and the three generated files.
 
 In your report, quote the code you found and say what you are unsure about. Do not set
-`reviewed` on a document you stopped on: it must stay listed by `pnpm help:stale` until the
+`reviewed` on a document where you stopped: it must stay listed by `pnpm help:stale` until the
 question is settled.

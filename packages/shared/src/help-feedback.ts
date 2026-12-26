@@ -118,7 +118,7 @@ export type HelpDeveloperCase = z.infer<typeof HelpDeveloperCaseSchema>;
 export const HELP_ISSUE_TITLE_ONE_REQUEST = 'One request failed while Halley answered';
 
 export const HELP_ISSUE_TITLES: Record<string, string> = {
-  preview_not_loading: 'Preview never loads',
+  preview_not_loading: 'Preview does not load',
   publish_failed: 'Publish does not finish',
   publish_disabled: 'Publish stays disabled',
   upload_failed: 'Image upload fails',
@@ -129,7 +129,7 @@ export const HELP_ISSUE_TITLES: Record<string, string> = {
   cannot_sign_in: 'Sign-in fails',
   email_not_arriving: 'Email to Halley not answered',
   page_missing: 'Expected page missing',
-  image_wrong: 'Picture looks wrong',
+  image_wrong: 'Image looks wrong',
   slow: 'Halley is slow',
   draft_wont_open: 'Draft does not open or start',
   server_unreachable: 'Halley unreachable',

@@ -112,7 +112,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     }
     await createCheckpoint(
       REPO_ROOT,
-      `Exclude ${paths.length} unselected file${paths.length === 1 ? '' : 's'} from Undo`,
+      `Excluded ${paths.length} unselected file${paths.length === 1 ? '' : 's'} from undo`,
       gitIdentity,
     );
     const changes = await changesOrEmpty(baseRef);
@@ -132,7 +132,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     cancelInlineEditTimer(); // its pending edit is auto-saved by resetToRef before the reset
     const preHead = await resolveHeadSha();
     const ok = await resetToRef(REPO_ROOT, body.targetSha, gitIdentity);
-    if (!ok) return c.json({ error: 'Failed to restore SHA' }, 500);
+    if (!ok) return c.json({ error: 'Could not restore that version.' }, 500);
     ctx.editUndoStack.clear();
     await ctx.reconcileMergeStateAfterTreeChange();
     await reconcileAstroAfterTreeChange(preHead, await resolveHeadSha(), { restartOnSourceChange: true });
@@ -157,7 +157,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
       // An inline edit still inside its checkpoint debounce becomes its own step first, so one
       // press never takes back two changes.
       try {
-        await createCheckpoint(REPO_ROOT, 'Inline edit', gitIdentity);
+        await createCheckpoint(REPO_ROOT, 'Direct edit', gitIdentity);
       } catch (err) {
         // undoToCheckpoint auto-saves uncommitted work before restoring, so nothing is lost here
         ignore(err, 'runner: checkpoint pending inline edit before undo-last');
@@ -201,7 +201,7 @@ export function registerGitRoutes(app: Hono, ctx: RunnerContext): void {
     if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     cancelInlineEditTimer();
     const body = (await readJsonBodyOrEmpty(c)) as { summary?: string };
-    const ckpt = await createCheckpoint(REPO_ROOT, body.summary || 'Manual checkpoint', gitIdentity);
+    const ckpt = await createCheckpoint(REPO_ROOT, body.summary || 'Manual restore point', gitIdentity);
     return c.json({ ok: true, checkpoint: ckpt });
   });
 

@@ -67,21 +67,21 @@ describe('dashboard filter', () => {
       />,
     );
     await flush();
-    expect(screen.getByText('Active Drafts (2)')).toBeTruthy();
+    expect(screen.getByText('Active drafts (2)')).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText(/Filter by title/), { target: { value: 'worship' } });
     await flush(300);
     expect(api.searchSessions).toHaveBeenCalledWith('worship');
-    expect(screen.getByText('Active Drafts (1 of 2)')).toBeTruthy();
+    expect(screen.getByText('Active drafts (1 of 2)')).toBeTruthy();
     expect(screen.getByText('Picnic')).toBeTruthy();
     expect(screen.queryByText('Easter')).toBeNull();
     expect(screen.getByText('Request:')).toBeTruthy(); // where it matched
     // History: p1 matched on the server; the GitHub-only commit matched here on its title
-    expect(screen.getByText('Published History (2 of 3)')).toBeTruthy();
+    expect(screen.getByText('Published history (2 of 3)')).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText(/Filter by title/), { target: { value: '' } });
     await flush();
-    expect(screen.getByText('Active Drafts (2)')).toBeTruthy();
+    expect(screen.getByText('Active drafts (2)')).toBeTruthy();
     expect(screen.getByText('Easter')).toBeTruthy();
   });
 

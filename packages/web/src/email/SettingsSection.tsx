@@ -23,13 +23,13 @@ export function SettingsSection({ status, people, save, onOpenTeamAccess }: { st
       <SettingRow title="Mailing lists" text="Halley reads every post to these Google Groups. A new conversation starts a draft, and replies update it.">
         <MailingLists lists={s.watchedLists} mailbox={s.mailbox} lastPosts={status.lastListPosts} people={people} save={save} />
       </SettingRow>
-      <SettingRow title="Other addresses" text="Mail from these counts as coming from that person, for example a pastor's personal Gmail. They confirm each one first.">
+      <SettingRow title="Other addresses" text="Mail from these counts as coming from the person they belong to (for example, a pastor's personal Gmail). They confirm each one first.">
         <OtherAddresses people={people} />
       </SettingRow>
       <SettingRow title="Held mail" text="Staff editors and admins can start a draft from held mail, or delete it.">
         <p className="text-sm leading-relaxed text-stone-700">{status.staffEditors.map((u) => u.name || u.email).join(', ') || 'Nobody yet'}</p>
         <button type="button" onClick={onOpenTeamAccess} className="self-start text-left text-sm font-medium text-stone-900 underline underline-offset-2 hover:text-stone-600">
-          Change this in Team Access Levels
+          Change this in Team access levels
         </button>
       </SettingRow>
       <SettingRow title="Time and limits" text="These save as soon as you change them.">
@@ -181,7 +181,7 @@ function MailingLists({ lists, mailbox, lastPosts, people, save }: { lists: List
         </button>
         {draft.editing !== null && (
           <div className="sm:ml-auto">
-            <ConfirmButton label="Stop reading it" className={`${btnQuiet} text-red-800`} question="Stop reading this list? Its drafts stay." confirmLabel="Stop reading" busy={busy} onConfirm={() => void remove(draft.editing!)} />
+            <ConfirmButton label="Stop reading it" className={`${btnQuiet} text-red-800`} question="Stop reading this list? Its drafts stay." confirmLabel="Stop reading" keepLabel="Keep reading" busy={busy} onConfirm={() => void remove(draft.editing!)} />
           </div>
         )}
       </div>
@@ -200,7 +200,7 @@ function MailingLists({ lists, mailbox, lastPosts, people, save }: { lists: List
                 <div className="min-w-0 flex-1 basis-60">
                   <p className="font-semibold text-stone-900 [overflow-wrap:anywhere]">{l.address}</p>
                   <p className="text-stone-600">
-                    {owner ? `${owner.name} looks after it.` : people.length > 0 && <span className="text-amber-800">Nobody looks after it any more. Choose someone.</span>}
+                    {owner ? `${owner.name} looks after it.` : people.length > 0 && <span className="text-amber-800">Nobody looks after it anymore. Choose someone.</span>}
                     {last && ` Last post ${agoText(last)}.`}
                   </p>
                   {!last && (
@@ -280,7 +280,7 @@ function OtherAddresses({ people }: { people: UserDto[] }) {
                   </>
                 }
                 className={`${btnQuiet} w-10 px-0`}
-                question="Remove it? Halley then holds mail from it."
+                question="Remove this address? Halley will hold future mail from it."
                 confirmLabel="Remove"
                 busy={busy}
                 onConfirm={() =>
@@ -306,7 +306,7 @@ function OtherAddresses({ people }: { people: UserDto[] }) {
           }}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <Labelled label="Whose address is it">
+            <Labelled label="Whose address is this?">
               <select autoFocus className={`${field} w-full`} value={who} onChange={(e) => setWho(e.target.value)}>
                 <option value="">Choose a person</option>
                 {people.map((u) => (
@@ -320,7 +320,7 @@ function OtherAddresses({ people }: { people: UserDto[] }) {
               <input type="email" className={`${field} w-full`} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="name@gmail.com" />
             </Labelled>
           </div>
-          <p className="text-[13px] leading-relaxed text-stone-600">They see a question about it when they next open Halley. Until they say yes, mail from it is held.</p>
+          <p className="text-[13px] leading-relaxed text-stone-600">They'll be asked to confirm it the next time they open Halley. Until they say yes, mail from this address is held.</p>
           {(problem || error) && <ErrorNote>{problem ?? error}</ErrorNote>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={btnDark} disabled={busy}>

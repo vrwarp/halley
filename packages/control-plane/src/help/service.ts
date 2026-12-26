@@ -75,7 +75,7 @@ export class HelpCaseConflictError extends Error {}
 /** The case file could not be written: the server's disk is full. */
 export class HelpDiskFullError extends Error {
   constructor() {
-    super("Halley's server is out of room to keep this right now. Please try again in a little while.");
+    super("Halley's server is out of space to save this right now. Please try again in a little while.");
   }
 }
 

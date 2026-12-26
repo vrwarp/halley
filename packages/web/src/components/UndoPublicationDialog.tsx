@@ -44,7 +44,13 @@ export function UndoPublicationDialog({ target, onCancel, onPrepared }: Props) {
       });
       onPrepared(session.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : target.putBack ? 'Could not start putting it back' : 'Could not start undo');
+      setError(
+        err instanceof Error
+          ? err.message
+          : target.putBack
+            ? "Couldn't start putting it back."
+            : "Couldn't start the undo.",
+      );
     } finally {
       setBusy(false);
     }
@@ -53,17 +59,17 @@ export function UndoPublicationDialog({ target, onCancel, onPrepared }: Props) {
   const words = target.putBack
     ? {
         title: 'Put back',
-        about: 'Prepares a draft that puts these changes back on the latest live site, so you can review before publishing.',
+        about: 'Prepares a draft that puts these changes back on the latest live site so you can review them before publishing.',
         label: 'Reason for putting it back (required)',
-        example: 'e.g. "The Easter banner was right after all"',
+        example: 'e.g., "The Easter banner was right after all"',
         submit: 'Review & put back',
         busy: 'Preparing…',
       }
     : {
         title: 'Undo',
-        about: 'Prepares an undo draft on top of the latest live site so you can review before publishing.',
+        about: 'Prepares an undo draft on top of the latest live site so you can review it before publishing.',
         label: 'Reason for undoing (required)',
-        example: 'e.g. "Wrong service time listed on Easter banner"',
+        example: 'e.g., "Wrong service time listed on Easter banner"',
         submit: 'Review & undo',
         busy: 'Preparing undo…',
       };
@@ -79,7 +85,7 @@ export function UndoPublicationDialog({ target, onCancel, onPrepared }: Props) {
       >
         <div>
           <h3 id="undo-publication-title" className="text-base font-semibold text-stone-900">
-            {words.title} &ldquo;{target.title}&rdquo;?
+            {words.title} &quot;{target.title}&quot;?
           </h3>
           <p className="mt-1 text-xs text-stone-500">{words.about}</p>
         </div>

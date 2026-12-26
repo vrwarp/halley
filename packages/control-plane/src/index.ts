@@ -265,7 +265,7 @@ export function createControlPlane(
   });
 
   // Request body caps: JSON APIs 1 MB by default; uploads get their own cap (matches the runner).
-  const payloadTooLarge = (c: import('hono').Context) => c.json({ error: 'Request body is too large' }, 413);
+  const payloadTooLarge = (c: import('hono').Context) => c.json({ error: 'That file or request is too large.' }, 413);
   const apiBodyLimit = bodyLimit({ maxSize: config.apiBodyLimitBytes, onError: payloadTooLarge });
   const uploadBodyLimit = bodyLimit({ maxSize: config.uploadBodyLimitBytes, onError: payloadTooLarge });
   const llmBodyLimit = bodyLimit({
@@ -292,7 +292,7 @@ export function createControlPlane(
       return c.json({ error: err.message, retryable: true }, 503);
     }
     return c.json(
-      { error: err instanceof Error ? err.message : 'Internal server error' },
+      { error: "That didn't work. Please try again." },
       500,
     );
   });
@@ -324,18 +324,18 @@ export function createControlPlane(
   const requireSessionEdit = async (c: import('hono').Context<Env>) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return { error: 'Not found', status: 404 as const };
+    if (!s) return { error: 'Not found.', status: 404 as const };
     if (s.kind === 'browse') {
-      return { error: 'Browse & Ask session is read-only. Start an edit first.', status: 403 as const };
+      return { error: 'Browse & Ask chats are read-only. Use Start editing first.', status: 403 as const };
     }
     if (s.status === 'published' || s.status === 'merged') {
-      return { error: 'This edit has already been merged or published', status: 409 as const };
+      return { error: 'This draft has already been published.', status: 409 as const };
     }
     if (isProposalLockedForUser(s, user)) {
       return { error: 'Withdraw your proposal to make more edits.', status: 409 as const };
     }
     if (!canSteerSession(s, user)) {
-      return { error: 'Read-only: only the owner or a staff editor can edit this session', status: 403 as const };
+      return { error: 'This draft is read-only. Only the owner or a staff editor can edit it.', status: 403 as const };
     }
     return { session: s, user };
   };
@@ -343,12 +343,12 @@ export function createControlPlane(
   const requireSessionPublish = async (c: import('hono').Context<Env>) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return { error: 'Not found', status: 404 as const };
+    if (!s) return { error: 'Not found.', status: 404 as const };
     if (s.kind === 'browse') {
-      return { error: 'Browse & Ask session is read-only. Start an edit first.', status: 403 as const };
+      return { error: 'Browse & Ask chats are read-only. Use Start editing first.', status: 403 as const };
     }
     if (s.status === 'published' || s.status === 'merged') {
-      return { error: 'This edit has already been merged or published', status: 409 as const };
+      return { error: 'This draft has already been published.', status: 409 as const };
     }
     if (isContributorUser(user)) {
       return { error: 'Contributors cannot publish directly. Submit your proposal for review.', status: 403 as const };
@@ -363,7 +363,7 @@ export function createControlPlane(
       ) {
         return { error: 'This proposal is not currently submitted for review.', status: 409 as const };
       }
-      return { error: 'Only an editor or staff editor can publish this session', status: 403 as const };
+      return { error: 'Only an editor or staff editor can publish this draft.', status: 403 as const };
     }
     return { session: s, user };
   };

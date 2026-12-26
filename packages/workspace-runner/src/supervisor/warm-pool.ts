@@ -6,6 +6,7 @@ import { computePreviewBase } from '../astro-manager.js';
 import { ignore, ignoreExpected, logger } from '../log.js';
 import { writeFileAtomic } from '../fs-util.js';
 import {
+  BOOT_STAGE_MESSAGES,
   WARM_SLOT_MARKER,
   DiskPressureError,
   type StartPhaseTimings,
@@ -94,11 +95,11 @@ export function createWarmPool(ctx: SupervisorContext) {
       // W-disk: never fill the volume with standby clones/installs
       await assertDiskAdmission('warm a standby workspace');
       console.log(`[halley-warm-pool] Warming standby workspace ${slot.id.slice(0, 8)}…`);
-      updateSlotProgress('syncing_repo', 'Syncing latest website repository…');
+      updateSlotProgress('syncing_repo', BOOT_STAGE_MESSAGES.syncing_repo!);
       const headSha = await phase('mirrorFetch', () => ctx.syncLocalMirror(opts.baseBranch));
       slot.baseSha = headSha;
 
-      updateSlotProgress('cloning_repo', 'Cloning website files…');
+      updateSlotProgress('cloning_repo', BOOT_STAGE_MESSAGES.cloning_repo!);
       await fs.mkdir(stateDir, { recursive: true });
       // W6c: marks this dir as disposable so a supervisor restart can sweep it; removed on claim
       await writeFileAtomic(path.join(baseDir, WARM_SLOT_MARKER), `${new Date().toISOString()}\n`, { durable: true });
@@ -121,11 +122,11 @@ export function createWarmPool(ctx: SupervisorContext) {
           workspaceDir,
           stateDir,
           devLocalRepo: opts.devLocalRepo,
-          onInstalling: () => updateSlotProgress('installing_deps', 'Installing project packages…'),
+          onInstalling: () => updateSlotProgress('installing_deps', BOOT_STAGE_MESSAGES.installing_deps!),
         }),
       );
 
-      updateSlotProgress('starting_preview', 'Starting Astro live preview…');
+      updateSlotProgress('starting_preview', BOOT_STAGE_MESSAGES.starting_preview!);
       const managed = await ctx.spawnRunnerForSession({
         sessionId: slot.id,
         workspaceDir,
@@ -214,7 +215,7 @@ export function createWarmPool(ctx: SupervisorContext) {
         baseSha: '',
         progress: {
           stage: 'syncing_repo',
-          message: 'Preparing standby workspace…',
+          message: 'Preparing draft…',
           startedAt: now,
           updatedAt: now,
           warmHit: true,

@@ -69,7 +69,7 @@ describe('GET /api/sessions/:id/debug-trace?format=zip', () => {
     const h = await setup(() => new Response('boom', { status: 500 }));
     const res = await h.get();
     expect(res.status).toBe(502);
-    expect(((await res.json()) as { error: string }).error).toContain('HTTP 500');
+    expect(((await res.json()) as { error: string }).error).toBe('Could not build the diagnostic file right now.');
   });
 
   it('needs a login', async () => {

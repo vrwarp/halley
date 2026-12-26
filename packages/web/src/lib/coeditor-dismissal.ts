@@ -82,10 +82,10 @@ export function formatCoEditorNotice(
   const lead = opts?.prefix ? 'Heads up: ' : '';
   const tail = opts?.prefix ? '.' : '';
   if (count === 1) {
-    return `${lead}${coEditor.ownerName} also edited a file you’re changing (“${coEditor.title}”)${tail}`;
+    return `${lead}${coEditor.ownerName} also edited a page you're changing ("${coEditor.title}")${tail}`;
   }
   if (count > 1) {
-    return `${lead}${coEditor.ownerName} also edited ${count} files you’re changing (“${coEditor.title}”)${tail}`;
+    return `${lead}${coEditor.ownerName} also edited ${count} pages you're changing ("${coEditor.title}")${tail}`;
   }
-  return `${lead}${coEditor.ownerName} also has an unpublished draft (“${coEditor.title}”)${tail}`;
+  return `${lead}${coEditor.ownerName} also has an unpublished draft ("${coEditor.title}")${tail}`;
 }

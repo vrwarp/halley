@@ -46,7 +46,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
         onUpdated(res.review);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not combine changes automatically');
+      setError(err instanceof Error ? err.message : "Couldn't combine changes automatically.");
     } finally {
       setCombiningAi(false);
     }
@@ -75,7 +75,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       const res = await api.chooseSyncConflicts(sessionId, choices);
       onUpdated(res.review);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not apply choices');
+      setError(err instanceof Error ? err.message : "Couldn't apply choices.");
     } finally {
       setSubmitting(false);
     }
@@ -97,7 +97,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       const res = await api.estimateEscalation(sessionId, { recordIds, userNote: improveNote });
       setEstimate(res.estimate);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to estimate cost');
+      setError(err instanceof Error ? err.message : "Couldn't estimate cost.");
     } finally {
       setEstimating(false);
     }
@@ -136,7 +136,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       setShowImprove(false);
       onUpdated(res.review);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Advanced merge failed');
+      setError(err instanceof Error ? err.message : "Couldn't run the second pass.");
     } finally {
       setEscalating(false);
     }
@@ -150,7 +150,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       const res = await api.applyAdvancedMerge(sessionId, picks);
       onUpdated(res.review);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not apply advanced merge');
+      setError(err instanceof Error ? err.message : "Couldn't apply the second pass.");
     } finally {
       setSubmitting(false);
     }
@@ -173,7 +173,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       await api.dismissSyncReview(sessionId);
       onDismissed?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not dismiss review notice');
+      setError(err instanceof Error ? err.message : "Couldn't close the review notice.");
     } finally {
       setSubmitting(false);
     }
@@ -218,7 +218,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
               onClick={() => void openImproveDialog()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 shadow-2xs hover:bg-stone-50"
             >
-              Choose what to keep…
+              Try combining again…
             </button>
           )}
           {review.status === 'ready_for_review' && onDismissed && (
@@ -331,7 +331,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
                     setCustomText((p) => ({ ...p, [rec.id]: e.target.value }));
                     setSelected((p) => ({ ...p, [rec.id]: 'custom' }));
                   }}
-                  placeholder='Tell Halley what you want (e.g. "use Grace&#39;s date with my wording")'
+                  placeholder='Tell Halley what you want (e.g., "use Grace&#39;s date with my wording")'
                   className="mt-2 w-full rounded-lg border border-stone-300 px-3 py-2 text-xs focus:border-stone-900 focus:outline-none"
                 />
               )}
@@ -349,7 +349,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
             className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Apply choices & combine
+            {pendingRecords.length === 1 ? 'Apply choice and combine' : 'Apply choices and combine'}
           </button>
         </div>
       )}
@@ -389,7 +389,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
                                 : 'border border-stone-200 text-stone-700'
                             }`}
                           >
-                            Keep first
+                            Keep first pass
                           </button>
                           <button
                             type="button"
@@ -407,7 +407,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
                       </div>
                       <div className="mt-2 grid gap-3 border-t border-stone-100 pt-2 sm:grid-cols-2 sm:divide-x sm:divide-stone-200 text-[11px]">
                         <div>
-                          <p className="font-semibold text-stone-500">First attempt</p>
+                          <p className="font-semibold text-stone-500">First pass</p>
                           <p className="mt-1 text-stone-700">{first?.explanation}</p>
                         </div>
                         <div className="sm:pl-3">
@@ -439,18 +439,18 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
       {showImprove && (
         <div className="rounded-xl border border-stone-300 bg-white p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold text-stone-900">Try a more careful combine</h4>
+            <h4 className="text-xs font-semibold text-stone-900">Run a more careful second pass</h4>
             <button
               type="button"
               onClick={() => setShowImprove(false)}
               className="text-xs text-stone-500 hover:text-stone-900"
             >
-              Cancel
+              Close
             </button>
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-[11px] font-medium text-stone-600">Which overlapping changes should Halley retry?</p>
+            <p className="text-[11px] font-medium text-stone-600">Which overlapping changes should Halley try again?</p>
             {review.records.map((r) => (
               <label key={r.id} className="flex items-center gap-2 text-xs text-stone-800">
                 <input
@@ -471,13 +471,13 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
 
           <div>
             <label className="block text-[11px] font-medium text-stone-600">
-              What looked wrong? (optional)
+              What didn't look right? (optional)
             </label>
             <input
               type="text"
               value={improveNote}
               onChange={(e) => setImproveNote(e.target.value)}
-              placeholder='e.g. "It dropped Grace&#39;s new service time"'
+              placeholder='e.g., "It dropped Grace&#39;s new service time"'
               className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-xs"
             />
           </div>
@@ -493,12 +493,12 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
                   About ${estimate.aboutUsd.toFixed(2)} (up to $
                   {Math.min(estimate.upToUsd, estimate.hardCeilingUsd).toFixed(2)})
                 </strong>{' '}
-                · Deeper AI review · today&apos;s remaining budget: $
+                · Deeper AI review · Today's remaining budget: $
                 {estimate.remainingBudgetUsd.toFixed(2)}
               </p>
               {estimate.exceedsCeiling && (
                 <p className="text-amber-800">
-                  Estimate exceeds the ${estimate.hardCeilingUsd.toFixed(2)} per-run cap — consider
+                  This estimate is above the ${estimate.hardCeilingUsd.toFixed(2)} limit for one pass. Try
                   unchecking items that already look fine.
                 </p>
               )}
@@ -525,7 +525,7 @@ export function ConflictCards({ sessionId, review, persona = 'non-technical', on
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
             >
               {escalating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Retry combining
+              Try combining again
             </button>
           </div>
         </div>

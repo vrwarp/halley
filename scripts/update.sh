@@ -11,7 +11,7 @@
 # needs only bash and Docker with Compose v2; no jq, no sqlite3. It never removes a volume, a
 # container's data, or an image.
 #
-# See README.md ("Preflight Diagnostics & Updating") and docs/upgrading.md.
+# See README.md ("Preflight diagnostics and updating") and docs/upgrading.md.
 set -euo pipefail
 
 PROG="$(basename "$0")"
@@ -58,7 +58,7 @@ Options:
   -p, --project NAME   Compose project name. Default: that of the running install.
   --project-dir DIR    Compose project folder (where .env is). Default: that of the running install.
   --profile NAME       Compose profile to include (repeatable). COMPOSE_PROFILES in .env is
-                       honoured without this.
+                       honored without this.
   -y, --yes            Do not ask for confirmation.
   -h, --help           This text.
 EOF
@@ -152,11 +152,11 @@ case "${HEALTH_TIMEOUT}" in
   '' | *[!0-9]*) die "--timeout must be a number of seconds" ;;
 esac
 case "${NEW_TAG}" in
-  *[!A-Za-z0-9_.-]*) die "--tag may only contain letters, digits, '.', '_' and '-'" ;;
+  *[!A-Za-z0-9_.-]*) die "--tag may only contain letters, digits, '.', '_', and '-'" ;;
 esac
 
 command -v docker >/dev/null 2>&1 || die "docker was not found. Run this on the machine that runs Halley."
-docker info >/dev/null 2>&1 || die "cannot talk to Docker (is it running, and may this user use it? try sudo)."
+docker info >/dev/null 2>&1 || die "cannot talk to Docker (is it running, and does this user have permission to use it? Try sudo)."
 docker compose version >/dev/null 2>&1 || die "this needs Docker Compose v2 (the 'docker compose' command)."
 
 # ------------------------------------------------------------------------------------------------
@@ -318,7 +318,7 @@ restart_in_order() {
 print_db_restore_help() { # backup file name inside /data/backups, timestamp for the safety copy
   cat <<EOF
 If the older version does not start because the database was already changed by the newer one,
-put the backup back. Everything done in Halley since the update is lost by this, so only do it
+restore the backup. Everything done in Halley since the update is lost by this, so only do it
 when the older version refuses to start:
 
   ${COMPOSE_TEXT} stop ${CONTROL_PLANE}
@@ -376,7 +376,7 @@ EOF
       IFS="${OLD_IFS}"
     fi
   elif [ "${COUNT}" -gt 1 ]; then
-    die "found more than one Halley install on this machine. Say which with --project NAME (see 'docker compose ls')."
+    die "found more than one Halley install on this machine. Specify one with --project NAME (see 'docker compose ls')."
   fi
 fi
 
@@ -397,7 +397,7 @@ fi
 
 compose config --quiet || die "the Compose configuration is not valid (see the message above). Nothing was changed."
 [ -n "${PROJECT}" ] || PROJECT="$(compose config --format json | sed -n 's/^  "name": "\(.*\)",\{0,1\}$/\1/p' | head -n 1)"
-[ -n "${PROJECT}" ] || die "could not work out the Compose project name; pass --project NAME."
+[ -n "${PROJECT}" ] || die "could not determine the Compose project name; pass --project NAME."
 
 ACTIVE_SERVICES=()
 read_active_services() {
@@ -464,12 +464,18 @@ $(sed -n 's/^service\.\(.*\)\.image_id=.*$/\1/p' "${NOTE}")
 EOF
   [ "${#NOTE_SERVICES[@]}" -gt 0 ] || die "the note lists no containers; nothing to roll back to."
   for svc in "${NOTE_SERVICES[@]}"; do
-    say "  ${svc}: back to $(note_get "${NOTE}" "service.${svc}.image") ($(short "$(note_get "${NOTE}" "service.${svc}.build_sha")"))"
+    rb_ref="$(note_get "${NOTE}" "service.${svc}.image")"
+    rb_sha="$(short "$(note_get "${NOTE}" "service.${svc}.build_sha")")"
+    if [ -n "${rb_sha}" ]; then
+      say "  ${svc}: back to ${rb_ref} (${rb_sha})"
+    else
+      say "  ${svc}: back to ${rb_ref}"
+    fi
   done
   confirm "Roll back now? People who are editing will be interrupted for about a minute."
 
   if [ "$(note_get "${NOTE}" env_tag_changed)" = "1" ]; then
-    step "Putting HALLEY_TAG in .env back"
+    step "Restoring HALLEY_TAG in .env"
     if [ "$(note_get "${NOTE}" env_tag_was_set)" = "1" ]; then
       set_env_file_tag "$(note_get "${NOTE}" env_tag_before)" set
     else
@@ -554,7 +560,7 @@ if [ -n "${NEW_TAG}" ] && [ "${MODE}" = build ]; then
 fi
 if [ "${MODE}" = pull ] && [ -z "${NEW_TAG}" ] && [ -n "${TAG_BEFORE}" ] && [ "${TAG_BEFORE}" != latest ]; then
   warn "HALLEY_TAG is pinned to '${TAG_BEFORE}' in ${ENV_FILE}. A pinned tag never changes, so"
-  warn "there will be nothing new to pull. To move to another version: ${PROG} --tag <new tag>"
+  warn "there will be nothing new to pull. To move to another version, run: ${PROG} --tag <new tag>"
 fi
 
 confirm "Update Halley now? People who are editing will be interrupted for about a minute (their drafts are kept)."
@@ -784,7 +790,7 @@ if [ "${CHANGED}" -eq 0 ]; then
 else
   say "Halley is updated and healthy."
 fi
-say "Check: open Halley and Admin -> Diagnostics, or <your Halley address>/api/health/doctor"
+say "Check: open Halley -> Admin -> Diagnostics, or <your Halley address>/api/health/doctor"
 say ""
 say "Backup kept in: ${BACKUP_DIR}"
 say "If something is wrong, go back to the version that ran before:"

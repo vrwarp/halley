@@ -19,7 +19,7 @@ I checked my view against the current code: `docker-compose.prod.yml`, `packages
 | R6 | 4 | The support lenses are good, but all of them live on the server. There are no lenses on the device for when the server is gone. |
 | R7 | 5 | Guided cards plus a scripted brain is exactly what still works when the AI is down. |
 | R8 | 3 | The layers are right, but several are assumed, not designed. Fixes are below. |
-| R9 | 3 | Rolling log files are named, but today the logs live only in memory. Behaviour when the disk is full, during a crash loop, and against clock skew is missing. |
+| R9 | 3 | Rolling log files are named, but today the logs live only in memory. Behavior when the disk is full, during a crash loop, and against clock skew is missing. |
 | R10 | 4 | Low fidelity survives an outage. Medium fidelity has no rule for "the recorder must never be what breaks the app". |
 | R11 | 5 | One export gate, run on the server. Inside the church: trust people. |
 
@@ -29,7 +29,7 @@ I checked my view against the current code: `docker-compose.prod.yml`, `packages
 - **Precache the help bundle explicitly** with the service worker, as its own versioned entry next to `offline.html`. It must have no shared chunks with the main app, so it opens even when the main app's scripts fail to load. Test that it opens with the main bundle deleted from the cache.
 - **Treat "the server answered, but wrong" as down.** Today only a thrown fetch counts.
   - On a navigation that returns 5xx, or HTML that isn't Halley's, serve the help offline page.
-  - Give every Halley response a `X-Halley: 1` marker. Anything without it (a router or NAS error page) counts as "Halley can't reach home".
+  - Give every Halley response an `X-Halley: 1` marker. Anything without it (a router or NAS error page) counts as "Halley can't reach home".
 - **Rewrite `offline.html` into the layer-2 help page.** It should check one link at a time:
   - Phone online? (`navigator.onLine` plus a tiny no-cors fetch to a well-known site.)
   - Halley's address reachable?
@@ -59,7 +59,7 @@ I checked my view against the current code: `docker-compose.prod.yml`, `packages
   - the recorder tolerates failing to write (private mode, quota full) and records "recorder unavailable" instead of throwing;
   - tell the developer when iPad Safari has evicted stored data ("device storage was cleared; the trail is partial").
 
-**R1, R3: honest completeness per broken state.** The completeness meter should know what *can* be gathered right now. Example: "Server logs: will be added when Halley is back." When the server returns, the server attaches its snapshot for that time window. The brief marks each fact as **seen live** or **filled in afterwards**.
+**R1, R3: honest completeness per broken state.** The completeness meter should know what *can* be gathered right now. Example: "Server logs: will be added when Halley is back." When the server returns, the server attaches its snapshot for that time window. The brief marks each fact as **seen live** or **filled in afterward**.
 
 **R2: the reconnect storm.** When Halley comes back, 30 phones flush their waiting trays at once onto a server that is still recovering. Fix:
 - phones send with random jitter (0 to 60 seconds);
@@ -103,7 +103,7 @@ The GitHub outbox should also show the developer "Outbox: 4 waiting, GitHub said
 - **M4 Walking alongside:** works on the scripted brain. It needs the device lenses and the rule that repairs are skipped when the cause is upstream.
 - **M5 Giving feedback:** "Here's what I'll send" must show what is waiting, and the expected send time, while offline.
 - **M6 Gathering instrumentation:** has gaps for logs lost to a crash, a full disk and evicted device storage. Fixes are above.
-- **M7 The developer:** an outage folds into one issue. The issue needs the snapshot taken *after* recovery, labelled as such, plus restart counts and the outbox's history.
+- **M7 The developer:** an outage folds into one issue. The issue needs the snapshot taken *after* recovery, labeled as such, plus restart counts and the outbox's history.
 - **M8 Getting an answer:** "Halley was down 9:10 to 9:40" needs the server to know the outage window. Take it from the earliest queued case's device time (corrected for clock offset) and the restart counter.
 
 ### 5. Answers to the owner questions

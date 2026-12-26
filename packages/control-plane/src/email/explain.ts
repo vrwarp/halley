@@ -49,18 +49,21 @@ export function explainHeld(row: Pick<Row, 'spoof' | 'claimed_address' | 'from_a
   const reason = row.held_reason ?? '';
   if (row.spoof) {
     const address = row.claimed_address ?? row.from_address;
-    const how = isInternalPath(row.trace) ? "wasn't sent from your Microsoft 365" : "Halley couldn't confirm who sent it";
+    const how = isInternalPath(row.trace) ? "it wasn't sent from your Microsoft 365" : "Halley couldn't confirm who sent it";
     return `This may be a fake. It uses ${address}, but ${how}. Ask that person before doing anything with it.`;
   }
-  if (reason === 'Unknown sender') return row.authenticated ? "Halley doesn't know this address." : "Halley doesn't know this address, and couldn't confirm who sent it.";
+  if (reason === 'Unknown sender') return row.authenticated ? "Halley doesn't know this address." : "Halley doesn't know this address and couldn't confirm who sent it.";
   if (reason.startsWith('Halley was only copied')) return "Halley was only in Cc, so it didn't start on this.";
   if (reason.startsWith('Not addressed to Halley')) return "Halley wasn't in To, so it didn't start on this. It may have come through a group.";
   if (reason === 'Over the daily limit') return 'The sender reached the daily limit for new drafts.';
   if (reason.startsWith('Over the daily limit for ')) return `${reason.slice('Over the daily limit for '.length)} reached its daily limit.`;
-  if (reason === 'Matches more than one thread') return "It belongs to the emails of more than one draft, so Halley couldn't tell which one to use.";
+  if (reason === 'Matches more than one thread') return "It matches more than one draft's email thread, so Halley couldn't tell which one to use.";
   if (reason.startsWith('Could not start on it')) return "Halley couldn't start on this.";
   const failed = /^failed (\d+) times/.exec(reason);
-  if (failed) return `Halley tried ${failed[1]} times and couldn't read this email.`;
+  if (failed) {
+    const n = Number(failed[1]);
+    return `Halley tried ${n} ${n === 1 ? 'time' : 'times'} and couldn't read this email.`;
+  }
   return reason ? `${reason}.` : 'Halley held this for a person to look at.';
 }
 
@@ -82,7 +85,7 @@ function sentence(part: string, row: Row, sender: string | null, dry: boolean): 
   if (part.startsWith('spoof: ')) return `It claims to be from ${row.claimed_address ?? row.from_address}, so it may be a fake.`;
   if (part.startsWith('unknown')) return `Halley doesn't know ${row.from_address || 'the sender'}.`;
   if (part.startsWith('user via primary')) return `The address belongs to ${sender ?? 'someone who uses Halley'}.`;
-  if (part.startsWith('user via alias')) return `It's one of the other addresses of ${sender ?? 'someone who uses Halley'}.`;
+  if (part.startsWith('user via alias')) return `It's another email address for ${sender ?? 'someone who uses Halley'}.`;
   if ((m = /^post to the watched list (.+)$/.exec(part))) return `It was posted to ${m[1]}, which Halley reads.`;
   if (/^sender .* not verified/.test(part)) return "Halley couldn't confirm who posted it.";
   if (/^thread \w+ expired/.test(part)) return 'It answers an older conversation that had been quiet for more than 30 days.';
@@ -90,21 +93,30 @@ function sentence(part: string, row: Row, sender: string | null, dry: boolean): 
   if (part === 'thread muted: dismissed') return 'Someone chose to ignore the rest of this conversation.';
   if (part.startsWith('Halley was only copied')) return 'Halley was only in Cc.';
   if (part.startsWith('not addressed to Halley directly')) return "Halley wasn't in To.";
-  if ((m = /^already (\d+) answers/.exec(part))) return `Halley had already answered ${m[1]} times in this conversation that day.`;
+  if ((m = /^already (\d+) answers/.exec(part))) {
+    const n = Number(m[1]);
+    return `Halley had already answered ${n} ${n === 1 ? 'time' : 'times'} in this conversation that day.`;
+  }
   if (/^(the conversation continues on draft|pending review on thread|added to thread)/.test(part)) return 'It belongs to a conversation that already has a draft.';
   if ((m = /^new session for ([^\s,]+)/.exec(part))) return `Halley ${dry ? 'would start' : 'started'} a draft for ${m[1]}.`;
   if ((m = /^follow-up session for (\S+)/.exec(part))) return `Halley ${dry ? 'would start' : 'started'} a new draft from the live website for ${m[1]}.`;
-  if ((m = /^held: over the daily limit of (\d+)/.exec(part))) return `The sender had already started ${m[1]} drafts by email that day.`;
+  if ((m = /^held: over the daily limit of (\d+)/.exec(part))) {
+    const n = Number(m[1]);
+    return `The sender had already started ${n} ${n === 1 ? 'draft' : 'drafts'} by email that day.`;
+  }
   if (part.startsWith('duplicate of an earlier copy')) return 'Halley already had a copy of it.';
   if ((m = /^the copy that came through (.+) is used instead$/.exec(part))) return `Halley used the copy that came through ${m[1]}.`;
   if (part.startsWith('could not run: ')) return "Halley couldn't start on it.";
   if (part.startsWith('the workspace did not start')) return "The draft didn't open, so Halley couldn't start on it.";
   if (part.startsWith('dismissed after 30 days')) return 'Nobody looked at it for 30 days, so Halley deleted it.';
-  if (part.startsWith('nothing needed an answer')) return "It didn't need an answer, so Halley sent none.";
+  if (part.startsWith('nothing needed an answer')) return "It didn't need an answer, so Halley didn't send one.";
   if (part.startsWith('nothing to change on the website')) {
     return `There was nothing to change on the website. ${part.includes('told the sender') ? 'Halley told the sender.' : 'Halley sent no email.'}${part.includes('removed the empty draft') ? ' The empty draft was removed.' : ''}`;
   }
-  if ((m = /^self-test ✓ \((\d+) s\)/.exec(part))) return `Halley's test email arrived after ${m[1]} seconds.`;
+  if ((m = /^self-test ✓ \((\d+) s\)/.exec(part))) {
+    const n = Number(m[1]);
+    return `Halley's test email arrived after ${n} ${n === 1 ? 'second' : 'seconds'}.`;
+  }
   if (part.startsWith('help case')) return 'It reports a problem with Halley itself.';
   return null;
 }
@@ -124,11 +136,11 @@ export function explainEmail(row: Row, nameOf: NameOf = () => null): EmailExplan
 
   switch (status) {
     case 'processing':
-      return row.attempts > 0 ? say(group, 'Trying again', "Something went wrong while reading it. Halley will try again.") : say(group, 'Reading it');
+      return row.attempts > 0 ? say(group, 'Trying again', "Reading it didn't work. Halley will try again.") : say(group, 'Reading it');
     case 'session_created':
       return say(group, 'Starting on it', 'Halley is about to work on it.');
     case 'queued':
-      return say(group, 'Waiting its turn', 'Halley works on it after the emails before it.');
+      return say(group, 'Waiting its turn', 'Halley will work on it after the earlier emails finish.');
     case 'delivered': {
       const started = /(^| → )(new|follow-up) session for /.test(trace);
       return say(group, started ? 'Started a draft' : 'Worked on the draft', started ? null : 'Halley worked on it in that draft.');
@@ -146,7 +158,7 @@ export function explainEmail(row: Row, nameOf: NameOf = () => null): EmailExplan
     case 'help_reply':
       return say(group, 'Reply about a help case', 'It answers an email about a help case.');
     case 'pending_review':
-      return say(group, 'Waiting to be added', 'It waits in the draft until someone adds it.');
+      return say(group, 'Waiting to be added', 'It is waiting in the draft until someone adds it.');
     case 'held': {
       const known = /^(Unknown sender|Claimed to be|Over the daily limit$|Halley was only copied|Not addressed)/.test(row.held_reason ?? '');
       return say(group, row.spoof ? 'Held, may be a fake' : 'Held for you', known ? 'Halley held it for a person to look at.' : explainHeld(row));

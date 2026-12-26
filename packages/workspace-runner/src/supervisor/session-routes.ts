@@ -5,6 +5,7 @@ import { fetchBaseBranchLocked, GitRemoteError, pushCommitLocked } from '../chec
 import { ignore, ignoreExpected, logger, readJsonBodyOrEmpty } from '../log.js';
 import { sleep } from '../clock.js';
 import {
+  BOOT_STAGE_MESSAGES,
   WARM_SLOT_MARKER,
   DiskPressureError,
   type StartPhaseTimings,
@@ -81,7 +82,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
         warmHit: true,
       });
     } else {
-      emitProgress(slot.id, 'claiming_warm', 'Connecting to ready workspace…', {
+      emitProgress(slot.id, 'claiming_warm', BOOT_STAGE_MESSAGES.claiming_warm!, {
         warmHit: true,
       });
     }
@@ -277,7 +278,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
                 if (body.workspaceToken) managed.workspaceToken = body.workspaceToken;
                 if (claimed.baseSha) managed.baseSha = claimed.baseSha;
                 if (claimed.originalBase) managed.astroBase = claimed.originalBase;
-                emitProgress(sessionId, 'ready', 'Workspace ready!', { warmHit: true });
+                emitProgress(sessionId, 'ready', BOOT_STAGE_MESSAGES.ready!, { warmHit: true });
                 return managed;
               }
               logger.warn('supervisor: warm claim rejected by runner; cold booting instead', {
@@ -318,10 +319,10 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
 
         if (!repoReady) {
           startPath = 'cold';
-          emitProgress(sessionId, 'syncing_repo', 'Syncing latest website repository…');
+          emitProgress(sessionId, 'syncing_repo', BOOT_STAGE_MESSAGES.syncing_repo!);
           await phase('mirrorFetch', () => ctx.syncLocalMirror(body.baseBranch));
 
-          emitProgress(sessionId, 'cloning_repo', 'Cloning website files…');
+          emitProgress(sessionId, 'cloning_repo', BOOT_STAGE_MESSAGES.cloning_repo!);
           await fs.mkdir(baseDir, { recursive: true });
           // --no-checkout + explicit checkout: one working-tree write instead of two (HEAD, then branch)
           await phase('clone', () =>
@@ -350,7 +351,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
             workspaceDir,
             stateDir,
             devLocalRepo: opts.devLocalRepo,
-            onInstalling: () => emitProgress(sessionId, 'installing_deps', 'Installing project packages…'),
+            onInstalling: () => emitProgress(sessionId, 'installing_deps', BOOT_STAGE_MESSAGES.installing_deps!),
           }),
         );
         phasesMs[`nodeModules:${nm.action}`] = phasesMs.nodeModules ?? 0;
@@ -403,7 +404,7 @@ export function registerSessionRoutes(app: Hono, ctx: SupervisorContext): void {
       const msg = err instanceof Error ? err.message : String(err);
       publishPhases(true);
       logger.error('supervisor: session start failed', { code: 'SESSION_START_FAILED', sessionId, err });
-      emitProgress(sessionId, 'error', 'Workspace failed to start', { detail: msg });
+      emitProgress(sessionId, 'error', 'Your draft could not start', { detail: msg });
       if (err instanceof DiskPressureError) return c.json({ error: msg, diskPressure: true }, 507);
       return c.json({ error: msg }, 500);
     }

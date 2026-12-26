@@ -373,7 +373,7 @@ async function familyFromFiles(uploads: UploadedFontFile[], name: string | undef
   const files = new Map<string, Uint8Array>();
   for (const p of parsed) {
     const format = detectFontFormat(p.bytes);
-    if (!format) throw new FontInstallError(`${p.filename} is not a font file a website can use. Ask for a .woff2, .woff, .ttf or .otf file. Nothing was changed.`);
+    if (!format) throw new FontInstallError(`${p.filename} is not a font file a website can use. Ask for a .woff2, .woff, .ttf, or .otf file. Nothing was changed.`);
     if (p.bytes.length > MAX_UPLOADED_FONT_BYTES) {
       throw new FontInstallError(
         `${p.filename} is ${(p.bytes.length / 1024 / 1024).toFixed(1)} MB, and every visitor would have to download all of it (the limit is ${MAX_UPLOADED_FONT_BYTES / 1024 / 1024} MB). Offer a similar font from Google Fonts, which is delivered in small pieces. Nothing was changed.`,
@@ -576,7 +576,7 @@ async function installFamily(repoRoot: string, font: FontFamily, pairWith: strin
   // The rule lives in the partner's own file, so pages without that language are unaffected.
   let pairedWith: InstalledFont['pairedWith'];
   if (pairWith) {
-    if (!language) throw new FontInstallError(`pairWith is only for Chinese, Japanese and Korean fonts whose name ends in SC, TC, HK, JP or KR; ${font.family} is not one. Nothing was changed.`);
+    if (!language) throw new FontInstallError(`pairWith is only for Chinese, Japanese, and Korean fonts whose name ends in SC, TC, HK, JP, or KR; ${font.family} is not one. Nothing was changed.`);
     const target = pairWith.trim().replace(/^font-/, '').toLowerCase();
     const preset = shownFonts.find((f) => f.className === `font-${target}` || f.id === target || f.label.toLowerCase() === target);
     if (!preset?.cssFamily || !/^font-[a-z0-9-]+$/i.test(preset.className)) {

@@ -19,11 +19,12 @@ import {
   SyncStartResponseSchema,
   VerifyResponseSchema,
   createRunnerClient,
+  friendlyRunnerError,
   type RunnerClient,
 } from '../runner-client.js';
 
 const TRANSIENT_GITHUB_ERROR_MESSAGE =
-  'GitHub had a temporary hiccup while publishing your changes. Your edits are safe — please try publishing again in a moment.';
+  'GitHub had a temporary hiccup while publishing your changes. Your edits are safe. Please try publishing again in a moment.';
 
 export interface DeployPollOptions {
   initialDelayMs?: number;
@@ -610,7 +611,7 @@ export class PublishService {
       };
       const prTitle = (run.title || session.title || 'Website update').trim();
       const prBody = [
-        run.summary?.trim() || `Updates from Halley editing session **${session.title}**.`,
+        run.summary?.trim() || `Updates from Halley draft **${session.title}**.`,
         '',
         `Edited by ${actor.name} (${actor.email}) via Halley.`,
       ].join('\n');
@@ -646,14 +647,17 @@ export class PublishService {
       );
     } catch (err) {
       const transient = isTransientGitHubError(err);
+      logger.warn('publish resume: checking GitHub status failed', {
+        sessionId: session.id,
+        runId: run.run_id,
+        err,
+      });
       await this.handleCiFailure(session.id, prCtx, {
         kind: 'failed',
         reason: 'error',
         error: transient
           ? TRANSIENT_GITHUB_ERROR_MESSAGE
-          : err instanceof Error
-            ? err.message
-            : 'Failed resuming CI check after restart',
+          : 'Could not resume checking GitHub status after a restart. Your edits are safe. Please try publishing again.',
         prNodeId: null,
         ...(transient ? { retryable: true } : {}),
       });
@@ -692,7 +696,7 @@ export class PublishService {
         }
         if (nodeId && (await this.github.tryDisableNativeAutoMerge(nodeId))) {
           autoMergeArmed = false;
-          note = ' Auto-merge was turned off for this pull request.';
+          note = ' Automatic merging was turned off for this pull request.';
           logger.info('publish: disabled native auto-merge after failure', {
             sessionId,
             runId: pr.runId,
@@ -960,10 +964,9 @@ export class PublishService {
           },
           timeoutMs: 25_000,
         }).catch((err: unknown) => {
+          logger.warn('publish: excluding unchecked files failed', { sessionId: session.id, runId, err });
           throw new Error(
-            err instanceof RunnerError && err.kind === 'http'
-              ? err.message
-              : `Failed to apply excluded file selection: ${err instanceof Error ? err.message : String(err)}`,
+            friendlyRunnerError(err, 'Could not apply your file selection before publishing. Please try again.'),
           );
         });
         preExcludeSha = exclData.preExcludeSha ?? null;
@@ -999,8 +1002,9 @@ export class PublishService {
           await this.driver.fetchIntoSession(session, ghToken);
           fetchedByDriver = true;
         } catch (fetchErr) {
+          logger.warn('publish: syncing latest changes from GitHub failed', { sessionId: session.id, runId, err: fetchErr });
           throw new Error(
-            `Could not sync latest changes from GitHub before publishing: ${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`,
+            'Could not get the latest live site changes from GitHub before publishing. Your edits are safe. Please try again.',
           );
         }
       }
@@ -1070,7 +1074,7 @@ export class PublishService {
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_conflict', {
           conflictedFiles: review.touchedUserFiles,
           error:
-            'Someone just published an update to a page you edited. Please double-check Live vs Draft and click Publish again.',
+            'Someone just published an update to a page you edited. Please double-check Live vs. Draft and click Publish again.',
         });
         preExcludeSha = null;
         return;
@@ -1094,7 +1098,7 @@ export class PublishService {
         const failed = verifyData.results.filter((r) => !r.passed);
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
           checks: verifyData.results as PublishProgressPayload['checks'],
-          error: `Checks failed: ${failed.map((f) => f.name).join(', ') || 'unknown'}`,
+          error: `Site checks did not pass: ${failed.map((f) => f.name).join(', ') || 'unknown'}.`,
         });
         preExcludeSha = null;
         return;
@@ -1109,7 +1113,7 @@ export class PublishService {
       );
       if (!protData.clean) {
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
-          error: `Blocked: protected .github/** files were modified (${protData.protectedFiles.join(', ')}).`,
+          error: `Protected .github/** files were modified (${protData.protectedFiles.join(', ')}), so Halley cannot publish this draft.`,
         });
         preExcludeSha = null;
         return;
@@ -1124,7 +1128,7 @@ export class PublishService {
       const headAfterVerify = await this.readRunnerHead(runnerUrl, session.base_branch);
       const verifiedSha = verifyData.headSha || headBeforeVerify;
       if (!verifiedSha) {
-        throw new UnverifiedHeadError('Could not determine which draft commit the publish checks verified. Please try again.');
+        throw new UnverifiedHeadError('Could not confirm which version of your draft passed site checks. Please click Publish again.');
       }
       if (postVerifyCkpt.checkpoint || headAfterVerify !== verifiedSha) {
         logger.warn('publish: draft changed while checks were running; refusing to push unverified commit', {
@@ -1135,7 +1139,7 @@ export class PublishService {
           newCheckpoint: Boolean(postVerifyCkpt.checkpoint),
         });
         await this.failBeforePr(session.id, runId, runnerUrl, preExcludeSha, 'failed_checks', {
-          error: 'The draft changed while publish checks were running. Click Publish again to check and publish the latest version.',
+          error: 'Your draft changed while site checks were running. Click Publish again to check and publish the latest version.',
         });
         preExcludeSha = null;
         return;
@@ -1153,7 +1157,7 @@ export class PublishService {
       // for the archive view (best effort, in the background).
       this.snapshots?.start(session.id);
       if (!ghToken && !this.config.devLocalRepo) {
-        throw new Error('GitHub credentials are not configured for pushing');
+        throw new Error('GitHub credentials are not set up for publishing on this server.');
       }
       // The driver pushes exactly `verifiedSha` and refuses if the branch it received differs
       await this.driver.pushSessionBranch(session, ghToken, { sha: verifiedSha });
@@ -1173,7 +1177,7 @@ export class PublishService {
         session = { ...session, title: prTitle, title_source: 'user' };
       }
       const prBody = [
-        input.summary?.trim() || `Updates from Halley editing session **${session.title}**.`,
+        input.summary?.trim() || `Updates from Halley draft **${session.title}**.`,
         '',
         `Edited by ${actor.name} (${actor.email}) via Halley.`,
       ].join('\n');
@@ -1213,8 +1217,14 @@ export class PublishService {
       const prHead = pr.headSha === verifiedSha ? pr.headSha : await this.awaitPrHead(pr.number, verifiedSha, pr.headSha);
       if (prHead !== verifiedSha) {
         // Fail closed before arming auto-merge: the PR does not point at the verified commit
+        logger.warn('publish: pull request head does not match verified commit', {
+          sessionId: session.id,
+          runId,
+          prHead,
+          verifiedSha,
+        });
         throw new UnverifiedHeadError(
-          `The pull request head (${prHead.slice(0, 7)}) is not the verified commit (${verifiedSha.slice(0, 7)}). Please click Publish again.`,
+          'The pull request changed before checks finished. Please click Publish again.',
         );
       }
 
@@ -1326,14 +1336,22 @@ export class PublishService {
       );
     } catch (err) {
       try {
-        const rawMsg = err instanceof Error ? err.message : 'Publish failed unexpectedly';
+        const rawMsg = err instanceof Error ? err.message : 'Publishing stopped unexpectedly. Please try again.';
         if (prCtx) {
           // A PR exists (maybe with auto-merge armed): track it rather than forgetting it.
           const transientGitHub = !(err instanceof RunnerError) && isTransientGitHubError(err);
+          const safeError = transientGitHub
+            ? TRANSIENT_GITHUB_ERROR_MESSAGE
+            : err instanceof RunnerError
+              ? friendlyRunnerError(err, 'Publishing stopped before finishing. Your edits are safe. Please try again.')
+              : err instanceof UnverifiedHeadError
+                ? err.message
+                : 'Publishing stopped before finishing. Your edits are safe. Please try again.';
+          logger.error('publish failed after PR was opened', { code: 'PUBLISH_FAILED', sessionId: sessionInput.id, runId, err });
           await this.handleCiFailure(sessionInput.id, prCtx, {
             kind: 'failed',
             reason: 'error',
-            error: transientGitHub ? TRANSIENT_GITHUB_ERROR_MESSAGE : rawMsg,
+            error: safeError,
             prNodeId: prCtx.prNodeId,
             ...(transientGitHub ? { retryable: true } : {}),
           });
@@ -1353,12 +1371,14 @@ export class PublishService {
           isTransientGitHubApi || (!isRunnerDisconnect && !(err instanceof RunnerError) && isTransientGitHubError(err));
         const friendlyError =
           crashInfo?.oom
-            ? 'The workspace ran out of memory while running publish checks. Restart the workspace and try publishing again.'
+            ? 'Your draft ran out of memory while running site checks. Restart the preview and try publishing again.'
             : isTransientGitHub
               ? TRANSIENT_GITHUB_ERROR_MESSAGE
               : isRunnerDisconnect
-                ? 'Lost connection to the workspace while running publish checks (it may have restarted or run out of memory). Please try again.'
-                : rawMsg;
+                ? 'Lost connection to your draft while running site checks. Your edits are safe. Please try publishing again.'
+                : err instanceof RunnerError
+                  ? friendlyRunnerError(err, 'Could not finish publishing right now. Your edits are safe. Please try again.')
+                  : rawMsg;
         this.setState(sessionInput.id, 'failed_checks', {
           error: friendlyError,
           ...(isTransientGitHub || isRunnerDisconnect ? { retryable: true } : {}),
@@ -1439,7 +1459,7 @@ export class PublishService {
 
   async retryDeployCheck(session: SessionRecord): Promise<void> {
     if (!session.merged_sha || !session.pr_number || !session.pr_url) {
-      throw new Error('Session does not have a merged commit to verify');
+      throw new Error('This draft does not have a published update to check.');
     }
     if (this.activeDeployChecks.has(session.id)) {
       return;
@@ -1468,8 +1488,8 @@ export class PublishService {
   }
 
   /**
-   * A person clicked Retry deploy: with the narrow `HALLEY_ACTIONS_GITHUB_TOKEN`, ask GitHub to run
-   * the deploy again when it failed or never started. Re-runs the failed jobs only when the merge
+   * A person clicked Check again: with the narrow `HALLEY_ACTIONS_GITHUB_TOKEN`, ask GitHub to run
+   * the deploy again when it failed or never started. Reruns the failed jobs only when the merge
    * is still the newest commit (an older run would publish an older site); otherwise starts the
    * deploy workflow on the branch, whose newest commit contains the merge. Returns a note for the
    * person, or null when nothing was asked of GitHub.
@@ -1483,16 +1503,18 @@ export class PublishService {
       const head = (await this.github.listMainCommits(session.base_branch, 1))[0]?.sha;
       if (status.state === 'failed' && status.runId && head === session.merged_sha) {
         await this.github.rerunFailedJobs(status.runId);
-        logger.info('publish: re-ran the failed deploy on GitHub', { ...ctx, deployRunId: status.runId });
+        logger.info('publish: reran the failed deploy on GitHub', { ...ctx, deployRunId: status.runId });
         return 'Asked GitHub to run the deploy again…';
       }
       await this.github.dispatchDeployWorkflow(session.base_branch);
       logger.info('publish: started the deploy workflow on GitHub', { ...ctx, head });
       return 'Asked GitHub to start the deploy…';
     } catch (err) {
-      logger.warn('publish: asking GitHub to re-run the deploy failed', { ...ctx, err });
-      const detail = err instanceof GitHubApiError && err.status === 403 ? 'the Actions token lacks permission' : err instanceof Error ? err.message : String(err);
-      return `Couldn't ask GitHub to re-run the deploy (${detail}). Checking its status instead…`;
+      logger.warn('publish: asking GitHub to rerun the deploy failed', { ...ctx, err });
+      if (err instanceof GitHubApiError && err.status === 403) {
+        return "Couldn't ask GitHub to rerun the deploy because the Actions token lacks permission. Checking its status instead…";
+      }
+      return "Couldn't ask GitHub to rerun the deploy right now. Checking its status instead…";
     }
   }
 
@@ -1598,13 +1620,18 @@ export class PublishService {
         if (prState.state === 'closed') {
           // Halley's own close-and-reopen: GitHub can briefly report the PR closed
           const ownReopen = retrigger && this.clock.now() - retrigger.at < 60_000;
-          if (!ownReopen) return fail('closed', 'Pull Request was closed before merging.');
+          if (!ownReopen) return fail('closed', 'The pull request was closed before merging.');
         }
 
         if (opts.headSha && prState.headSha && prState.headSha !== opts.headSha) {
+          logger.warn('publish: pull request branch head changed during CI wait', {
+            ...ctx,
+            actualHeadSha: prState.headSha,
+            expectedHeadSha: opts.headSha,
+          });
           return fail(
             'head_changed',
-            `Pull Request branch head changed unexpectedly (${prState.headSha.slice(0, 7)} vs verified ${opts.headSha.slice(0, 7)}). Please click Publish again.`,
+            'The pull request changed while checks were running. Please click Publish again.',
           );
         }
 
@@ -1635,7 +1662,7 @@ export class PublishService {
             if (stale || infra) {
               failureRetried = true;
               if (infra && !stale) {
-                setNote("GitHub's checks failed for a reason unrelated to your edit. Halley is asking GitHub to run them again…");
+                setNote("GitHub's checks stopped for a reason unrelated to your edit. Halley is asking GitHub to run them again…");
                 await this.clock.sleep(o.ciAutoRerunDelayMs, this.stopping.signal);
                 if (this.stopping.signal.aborted) return { kind: 'stopped' };
               } else {
@@ -1648,12 +1675,12 @@ export class PublishService {
           if (infra) {
             return fail(
               'error',
-              "GitHub's checks failed again for a reason unrelated to your edit (a GitHub machine or network problem). Halley's own checks passed and your edit is safe. Please try publishing again in a few minutes.",
+              "GitHub's checks did not finish for a reason unrelated to your edit (a GitHub machine or network problem). Halley's own checks passed and your edit is safe. Please try publishing again in a few minutes.",
               ci.failedLogs,
               true,
             );
           }
-          return fail('ci_failed', ci.failedSummary || 'GitHub CI checks failed', ci.failedLogs);
+          return fail('ci_failed', ci.failedSummary || "GitHub's checks did not pass.", ci.failedLogs);
         }
 
         let effectiveState = ci.state;
@@ -1694,7 +1721,7 @@ export class PublishService {
             } else {
               return fail(
                 'timeout',
-                "GitHub didn't run its checks again. Your edit is safe: please try publishing again in a few minutes (GitHub may be having problems: githubstatus.com).",
+                "GitHub didn't run its checks again. Your edit is safe. Please try publishing again in a few minutes (GitHub status: githubstatus.com).",
                 undefined,
                 true,
               );
@@ -1734,7 +1761,7 @@ export class PublishService {
             if (noChecks && err instanceof GitHubApiError && (err.status === 405 || err.status === 409) && /status check|required|protected branch/i.test(err.message)) {
               return fail(
                 'timeout',
-                "GitHub hasn't run its checks for this change, and this website requires them before publishing. Your edit is safe: please try publishing again in a few minutes (GitHub may be having problems: githubstatus.com).",
+                "GitHub hasn't run its checks for this change, and this website requires them before publishing. Your edit is safe. Please try publishing again in a few minutes (GitHub status: githubstatus.com).",
                 undefined,
                 true,
               );
@@ -1745,7 +1772,8 @@ export class PublishService {
         }
       } catch (err) {
         if (err instanceof GitHubApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
-          return fail('error', `Could not check the pull request on GitHub: ${err.message}`);
+          logger.warn('publish: could not check pull request on GitHub', { ...ctx, status: err.status, err });
+          return fail('error', 'Could not check the pull request on GitHub right now. Your edit is safe. Please try publishing again.');
         }
         consecutiveErrors += 1;
         logger.warn('publish: transient error while waiting for CI', { ...ctx, consecutiveErrors, err });
@@ -1756,7 +1784,7 @@ export class PublishService {
           }
           return fail(
             'error',
-            `Checking GitHub CI failed repeatedly (${err instanceof Error ? err.message : String(err)}).`,
+            "Could not check GitHub's status right now. Your edit is safe. Please try publishing again in a moment.",
           );
         }
       }
@@ -1773,7 +1801,7 @@ export class PublishService {
     if (this.stopping.signal.aborted) return { kind: 'stopped' };
     return fail(
       'timeout',
-      `Timed out waiting for GitHub's checks (${Math.round(o.ciTimeoutMs / 60_000)} min), which usually means GitHub is having an outage (githubstatus.com). Your edit is safe: please try publishing again later.`,
+      `Waiting for GitHub's checks timed out after ${Math.round(o.ciTimeoutMs / 60_000)} minutes, which usually means GitHub is having an outage (githubstatus.com). Your edit is safe. Please try publishing again later.`,
       undefined,
       true,
     );
@@ -1993,19 +2021,24 @@ export class PublishService {
           if (err instanceof GitHubApiError && (err.status === 401 || err.status === 403 || err.status === 404)) {
             const detail =
               err.status === 401 || err.status === 403
-                ? 'Changes merged to GitHub, but Halley lacks permission to read GitHub Actions deploy status (check Actions: Read permission).'
-                : 'Changes merged to GitHub, but Halley could not find GitHub Actions runs for this repository.';
+                ? 'Your changes are saved on GitHub, but Halley lacks permission to read GitHub Actions deploy status (check Actions: Read permission).'
+                : 'Your changes are saved on GitHub, but Halley could not find GitHub Actions runs for this repository.';
             this.failDeploy(sessionId, prNumber, prUrl, detail);
             return;
           }
           consecutiveErrors += 1;
           if (consecutiveErrors >= opts.maxConsecutiveErrors) {
-            const detail = err instanceof Error ? err.message : 'network error';
+            logger.warn('publish: checking live site deploy failed repeatedly', {
+              sessionId,
+              prNumber,
+              consecutiveErrors,
+              err,
+            });
             this.failDeploy(
               sessionId,
               prNumber,
               prUrl,
-              `Changes merged to GitHub, but checking the live site deploy failed repeatedly (${detail}). Click Retry deploy check in a moment.`,
+              'Your changes are saved on GitHub, but Halley could not check the live site update right now. Halley will keep checking automatically, or you can click Check again in a moment.',
               undefined,
               autoRetry,
             );
@@ -2027,11 +2060,11 @@ export class PublishService {
             sessionId,
             prNumber,
             prUrl,
-            `Changes merged to GitHub, but the live site deploy${wf} did not succeed${conc}. ${
+            `Your changes are saved on GitHub, but the live site deploy${wf} did not finish${conc}. ${
               this.config.actionsGithubToken
-                ? 'Click Retry deploy to have GitHub run it again.'
+                ? 'Click Check again to have GitHub run it again.'
                 : 'To run it again, open the deploy run on GitHub and click "Re-run jobs".'
-            } Halley keeps checking automatically, and the next published edit's deploy also includes this change.`,
+            } Halley will keep checking automatically, and the next published edit's deploy also includes this change.`,
             result.runUrl,
             autoRetry,
           );
@@ -2055,7 +2088,7 @@ export class PublishService {
               sessionId,
               prNumber,
               prUrl,
-              'Changes merged to GitHub, but no live site deploy workflow run appeared for this commit. Halley will keep checking automatically, or you can click Retry deploy check.',
+              'Your changes are saved on GitHub, but no live site deploy run appeared yet for this update. Halley will keep checking automatically, or you can click Check again.',
               undefined,
               autoRetry,
             );
@@ -2079,20 +2112,19 @@ export class PublishService {
         sessionId,
         prNumber,
         prUrl,
-        'Changes merged to GitHub, but the live site deploy is still taking longer than expected. Halley will keep checking automatically, or you can click Retry deploy check.',
+        'Your changes are saved on GitHub, but the live site update is taking longer than expected. Halley will keep checking automatically, or you can click Check again.',
         undefined,
         autoRetry,
       );
     } catch (err) {
       // Never allow post-merge polling errors to escape into failed_checks (or reject: callers void us)
-      const detail = err instanceof Error ? err.message : 'unexpected error';
       logger.error('publish: deploy check crashed', { code: 'PUBLISH_DEPLOY_CHECK_CRASHED', sessionId, prNumber, err });
       try {
         this.failDeploy(
           sessionId,
           prNumber,
           prUrl,
-          `Changes merged to GitHub, but verifying the live site deploy encountered an error (${detail}). Click Retry deploy check in a moment.`,
+          'Your changes are saved on GitHub, but Halley could not verify the live site update right now. Halley will keep checking automatically, or you can click Check again in a moment.',
           undefined,
           autoRetry,
         );

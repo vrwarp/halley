@@ -216,11 +216,11 @@ export function plainSteps(f: CaseFile, max = 10): string[] {
     } else if (e.kind === 'request' && e.outcome !== 'ok' && e.outcome !== 'aborted') {
       // Help's own calls are not the person's steps
       if (e.route.startsWith('/api/help')) continue;
-      out.push(e.outcome === 'hanging' || e.outcome === 'timeout' ? "Halley didn't answer." : e.outcome === 'network_error' ? "The phone couldn't reach Halley." : "It didn't go through.");
+      out.push(e.outcome === 'hanging' || e.outcome === 'timeout' ? "Halley didn't answer." : e.outcome === 'network_error' ? "The device couldn't reach Halley." : "It didn't go through.");
     } else if (e.kind === 'error') {
       // The screen showing the failure just after it is the same moment, not a later one
       const prev = out.at(-1);
-      if (prev !== "It didn't go through." && prev !== "Halley didn't answer." && prev !== "The phone couldn't reach Halley.") out.push('Halley stopped on the screen.');
+      if (prev !== "It didn't go through." && prev !== "Halley didn't answer." && prev !== "The device couldn't reach Halley.") out.push('Halley stopped on the screen.');
     }
     else if (e.kind === 'live_connection' && e.state === 'drop') out.push('The connection dropped.');
     else if (e.kind === 'preview_load' && e.cause === 'unexplained') out.push('The preview reloaded by itself.');
@@ -349,7 +349,7 @@ export function hypothesis(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       component: 'control-plane',
       codeArea: null,
       refs: idx >= 0 ? [`evidence.serverLines[${idx}]`] : ['evidence.restarts'],
-      wouldProve: 'A crash note or the last lines before the restart, in the same window as the phones\' failed checks.',
+      wouldProve: "A crash note or the last lines before the restart, in the same window as the devices' failed checks.",
     };
   }
   const key = aiKeyLine(f);
@@ -530,7 +530,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
       ? `${failed.method} ${failed.route} → ${failed.status ?? failed.outcome}${step ? ` during ${step}` : ''}.`
       : f.frozen
         ? `${f.frozen.trigger.kind}${step ? ` during ${step}` : ''}.`
-        : (helpSituationTitle(f.row.situation) ?? 'Something went wrong.'),
+        : (helpSituationTitle(f.row.situation) ?? "Something in Halley didn't work."),
     expected: stoppedStep(f) ? `${stoppedStep(f)} completes.` : f.row.moment === 'idea' ? 'Something Halley could do.' : null,
     steps: plainSteps(f, 15),
     evidence: facts,
@@ -539,7 +539,7 @@ export function buildBrief(f: CaseFile, opts: { sameCauseTraces?: number } = {})
     likelyCause: { text: h.text, confidence: h.confidence, refs: h.refs, codeArea: h.codeArea },
     wouldProve: h.wouldProve,
     severity: severityOf(f),
-    sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}.` : null),
+    sinceLastGood: sinceLastGoodLine(f) ?? (deviceLastGood(f) ? `The device last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}.` : null),
     fingerprint: fp ? { v: fp.v, hash: fp.hash } : null,
   };
 }
@@ -841,7 +841,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
         const i = bundleIds.indexOf(req.requestId);
         return `- (seen live) ${req.method} \`${req.route}\` → ${req.status ?? req.outcome}${req.ms !== undefined ? ` in ${readableMs(req.ms)}` : ''} [\`${req.requestId}\`]${i >= 0 ? ` → \`evidence.requests[${i}]\`` : ''}`;
       }
-      return fact.ref ? `- (filled in afterwards) server evidence → \`${fact.ref}\`` : null;
+      return fact.ref ? `- (filled in afterward) server evidence → \`${fact.ref}\`` : null;
     })
     .filter(Boolean);
   const tried = f.repairs
@@ -850,7 +850,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
   const versions = Object.entries(ctx.versions)
     .map(([k, v]) => `- ${k}: ${v ? `\`${v}\`` : 'unknown'}`)
     .join('\n');
-  const lastGood = aiKeyLine(f) ? 'not known' : f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the phone last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
+  const lastGood = aiKeyLine(f) ? 'not known' : f.lastGoodAt ? `${lastGoodBasis(f, (r) => r)} last answered without an error for anyone at ${readableIso(f.lastGoodAt)}` : deviceLastGood(f) ? `the device last got an answer from Halley at ${readableIso(deviceLastGood(f)!)}` : 'not known';
   const bundleJson = JSON.stringify(bundle);
   // A failure from in front of Halley has nothing to fix in Halley's code: the coding agent is told so
   const noCheck = noCheckWords(f);
@@ -859,15 +859,15 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
   const stuck = f.row.moment === 'stuck';
   const nothingToFix =
     noneFailed && noDeviceOf(f.row)
-      ? "Nothing to replay: it was filed for them or came in by email, so no device evidence came with it. Check Halley's lines and restarts around the time it was filed (an estimate)."
+      ? "Nothing to replay: it was filed for them or came in by email, so no device evidence came with it. Check Halley's server log lines and restarts around the time it was filed (an estimate)."
       : noneFailed
-        ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's lines at that time; the step strip shows what they did."
+        ? "Nothing to replay: no request failed on the device and Halley logged no error for it. Check Halley's server log lines at that time; the step strip shows what they did."
         : noCheck === AI_KEY_NO_CHECK
-          ? "Nothing to fix in Halley's code: the AI service refused Halley's key. Put a working key in the control plane's ANTHROPIC_API_KEY (or OPENCODE_API_KEY) and restart it; there is no replay check for it."
+          ? "Nothing to fix in Halley's code: the AI service refused Halley's key. Put a working key in the control plane's ANTHROPIC_API_KEY (or OPENCODE_API_KEY) and restart it; there is no replay check for this case."
         : inFront
-          ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for it."
+          ? "Nothing to fix in Halley's code: the failure came from in front of Halley (no server line for its request). Check the proxy or gateway; there is no replay check for this case."
           : stuck
-            ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for it.'
+            ? 'Nothing broke: someone could not find how to do something. Make the next step easier to find; the step strip shows where they stopped. There is no replay check for this case.'
             : null;
   const paste = nothingToFix
     ? [nothingToFix, `Case ${code} · fingerprint ${fp.hash} (v${fp.v}) · ${brief.triage.replace(/Reproduced: not attempted$/, `Reproduced: ${noCheck ?? 'not attempted'}`)}`, `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}).`].join('\n')
@@ -877,7 +877,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
         `Failing step: ${step ?? 'unknown'} on ${route ?? 'an unknown route'}${failed ? `; ${failed.method} ${failed.route} answered ${failed.status ?? failed.outcome}${hasServerLine(f, failed.requestId) ? '' : ' (no server line for it)'}` : ''}.`,
         `Suspected component: ${h.component}${codeArea ? `; start at ${codeArea}` : ''}.`,
         `Evidence is in the JSON bundle below (schemaVersion ${HELP_EVENT_SCHEMA_VERSION}); evidence links name its fields.`,
-        `Reproduce: pnpm repro --case ${code}  (it runs against the reported build first and must fail there, then pass after your fix).`,
+        `Reproduce: pnpm repro --case ${code} (it runs against the reported build first and must fail there, then pass after your fix).`,
         `What would prove it: ${h.wouldProve}`,
         `Write a failing test first, then fix. Reference "Fixes #<this issue>" in the pull request.`,
       ].join('\n');
@@ -909,8 +909,8 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
       : [
           [
             '### Replay',
-            "The full replay stays in Halley: the steps, the screens the device sent and the server's lines on one scrubber.",
-            `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office and admins can see it there).`,
+            "The full replay stays in Halley: the steps, the screens the device sent, and the server's lines on one scrubber.",
+            `Admins open it in Halley at ${replayLink(code)} (only the reporter, the office, and admins can see it there).`,
           ],
         ]),
     ...(noDeviceOf(f.row) && ev.serverLines.length === 0 && ev.crashNotes.length === 0
@@ -918,7 +918,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
       : [
           [
             '### Evidence',
-            `- Request ids: ${failed ? `\`${failed.requestId}\` (the failing request), ` : ''}${bundleIds.length} in all → \`evidence.requests\``,
+            `- Request ids: ${failed ? `\`${failed.requestId}\` (the failing request), ` : ''}${bundleIds.length} total → \`evidence.requests\``,
             sm === 'time_window'
               ? `- Server lines (**not matched by request id**: a time window around the case, every line in full; ${ev.linesFromOtherSessions ?? 0} from other sessions, each marked \`notMatchedById\`): ${ev.serverLines.length} → \`evidence.serverLines\``
               : `- Server lines (${sm ?? 'not collected'}${f.server?.partial.length ? ', partial' : ''}): ${ev.serverLines.length} → \`evidence.serverLines\``,
@@ -959,7 +959,7 @@ export function composeIssue(f: CaseFile, ctx: IssueContext): { title: string; b
     ...sections.map((lines) => lines.join('\n')),
     '',
     '---',
-    "Closing this issue closes the case in Halley: closed as completed, the person is told it is sorted; closed as not planned, that it won't change soon.",
+    "Closing this issue closes the case in Halley: if closed as completed, the person is told it is fixed; if closed as not planned, they are told it won't change soon.",
   ].join('\n');
   const replay = bundle.replay as Record<string, unknown> | undefined;
   return {
@@ -975,13 +975,13 @@ export function seenLine(people: number, times: number, firstAt: string | null, 
   return `${people} ${people === 1 ? 'person' : 'people'}, ${times} ${times === 1 ? 'time' : 'times'}${firstAt ? `, first ${readableIso(firstAt)}` : ''}${lastAt ? `, last ${readableIso(lastAt)}` : ''}`;
 }
 
-/** "16 Dec 03:35:26 UTC", not a raw ISO timestamp. */
+/** "Dec 16 03:35:26 UTC", not a raw ISO timestamp. */
 export function readableIso(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return iso;
   const d = new Date(t);
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.toISOString().slice(11, 19)} UTC`;
+  return `${months[d.getUTCMonth()]} ${d.getUTCDate()} ${d.toISOString().slice(11, 19)} UTC`;
 }
 
 /** Device requests (on the server's clock) and the server's lines, by time, exportable fields only. */
@@ -1004,7 +1004,11 @@ export function stitchedTrace(f: CaseFile, max = 30): string[] {
   const out: string[] = [];
   const routine = { n: 0, from: 0 };
   const flush = () => {
-    if (routine.n > 0) out.push(`- ${new Date(routine.from).toISOString().slice(11, 23)} … ${routine.n} routine ${routine.n === 1 ? 'request' : 'requests'} (status checks and polling), all answered`);
+    if (routine.n > 0) {
+      out.push(
+        `- ${new Date(routine.from).toISOString().slice(11, 23)} … ${routine.n === 1 ? '1 routine request (status check or polling), answered' : `${routine.n} routine requests (status checks and polling), all answered`}`,
+      );
+    }
     routine.n = 0;
   };
   for (const r of rows) {

@@ -342,7 +342,7 @@ export class FifoBuildQueue {
       if (w.sessionId === sessionId) {
         if (w.timer) this.clock.clearTimeout(w.timer);
         this.queue.splice(i, 1);
-        w.reject(new Error('Workspace stopped while waiting in build queue'));
+        w.reject(new Error('Your draft stopped while waiting for site checks to run.'));
         removed = true;
       }
     }

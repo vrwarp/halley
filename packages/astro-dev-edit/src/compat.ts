@@ -70,11 +70,11 @@ export async function detectAstroVersions(repoRoot: string): Promise<AstroVersio
   };
   if (info.siteAstro && !SUPPORTED_ASTRO_MAJORS.includes(major(info.siteAstro))) {
     info.disabledReason =
-      `Inline editing is disabled: this site uses Astro ${info.siteAstro}, but the editor supports Astro ` +
+      `Direct editing is disabled: this site uses Astro ${info.siteAstro}, but the editor supports Astro ` +
       `${SUPPORTED_ASTRO_MAJORS.join('/')}.x. Ask Halley to make the change instead.`;
   } else if (info.siteCompiler && info.bundledCompiler && major(info.siteCompiler) !== major(info.bundledCompiler)) {
     info.disabledReason =
-      `Inline editing is disabled: the site's @astrojs/compiler ${info.siteCompiler} differs from the ` +
+      `Direct editing is disabled: the site's @astrojs/compiler ${info.siteCompiler} differs from the ` +
       `editor's ${info.bundledCompiler}. Ask Halley to make the change instead.`;
   }
   return info;

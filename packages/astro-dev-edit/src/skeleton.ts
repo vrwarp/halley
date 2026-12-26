@@ -61,7 +61,8 @@ function buildDraftDescription(title: string, purpose?: string): string {
     ? `${title} — ${cleanPurpose}`
     : `Learn more about ${title}, including details, schedule, and how to get involved.`;
   if (base.length < 32) {
-    return `${base} Details and information for visitors and our community.`.slice(0, 155);
+    const punctuated = /[.!?]$/.test(base) ? base : `${base}.`;
+    return `${punctuated} Information for visitors and our community.`.slice(0, 155);
   }
   return base.length > 155 ? `${base.slice(0, 152).trimEnd()}…` : base;
 }
@@ -207,7 +208,7 @@ function buildPlaceholderMarkup(opts: { title: string; route: string; hasPageHea
   return [
     `  <section ${HALLEY_PLACEHOLDER_ATTR}="true" data-halley-route="${escapeAttr(opts.route)}" class="mx-auto max-w-3xl px-6 py-20 text-center">`,
     `    <div class="rounded-2xl border border-dashed border-amber-400/80 bg-amber-50/70 px-8 py-12 text-stone-800">`,
-    `      <p class="text-xs font-semibold uppercase tracking-widest text-amber-800">Unfinished Page</p>`,
+    `      <p class="text-xs font-semibold uppercase tracking-widest text-amber-800">Unfinished page</p>`,
     `      <${headingTag} class="mt-2 text-2xl font-bold text-stone-900">${escapeHtml(opts.title)}</${headingTag}>`,
     `      <p class="mt-3 text-sm text-stone-600" data-halley-placeholder-status="true">Halley is writing this page…</p>`,
     `    </div>`,

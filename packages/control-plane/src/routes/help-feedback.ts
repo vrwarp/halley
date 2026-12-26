@@ -74,7 +74,11 @@ export function registerFeedback(app: App, ctx: ControlPlaneContext, help: HelpS
     const results = await Promise.all(names.map((n) => help.lens(n, { user, sessionId: null })));
     const bad = results.filter((r) => r.state === 'down' || r.state === 'no_answer' || r.state === 'degraded');
     const words: Record<string, string> = { health: "Halley's server", assistant: 'the assistant', email: 'email', github: 'the link to the developer' };
-    const sentence = bad.length === 0 ? 'Halley is fine right now: the server, the assistant, email and the link to the developer all answered.' : `Halley has trouble right now: ${bad.map((b) => words[b.lens] ?? b.lens).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not answering properly.`;
+    const listFormatter = new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' });
+    const sentence =
+      bad.length === 0
+        ? 'Halley is fine right now: the server, the assistant, email, and the link to the developer all answered.'
+        : `Halley has trouble right now: ${listFormatter.format(bad.map((b) => words[b.lens] ?? b.lens))} ${bad.length === 1 ? 'is' : 'are'} not answering properly.`;
     const out: HelpCheckNow = { sentence, lenses: results.map((r) => ({ lens: r.lens, state: r.state, code: r.code })) };
     return c.json(out);
   });

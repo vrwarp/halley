@@ -57,7 +57,7 @@ export interface ReviewLabels {
 }
 
 const DEFAULT_LABELS: ReviewLabels = {
-  heading: 'Live vs Draft',
+  heading: 'Live vs. Draft',
   live: 'Live',
   draft: 'Draft',
   liveAsOf: (t) => `Live as of ${t}`,
@@ -66,11 +66,11 @@ const DEFAULT_LABELS: ReviewLabels = {
 
 /** Wording for a published archive: the screenshots were taken just before the change went live. */
 export const ARCHIVE_REVIEW_LABELS: ReviewLabels = {
-  heading: 'Before vs After',
+  heading: 'Before vs. After',
   live: 'Before',
   draft: 'After',
   liveAsOf: (t) => `Captured ${t}`,
-  draftOnly: 'After (no before capture)',
+  draftOnly: 'After (no earlier screenshot)',
 };
 
 const ReviewLabelsContext = createContext<ReviewLabels>(DEFAULT_LABELS);
@@ -290,7 +290,7 @@ export function VisualReview({
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3.5 py-3 text-xs text-stone-600">
                       <span className="inline-flex items-center gap-1.5">
                         <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                        This page looks the same visually.
+                        This page looks the same.
                       </span>
                       {canToggleFull && (
                         <button
@@ -348,9 +348,9 @@ export function VisualReview({
                             ) : (
                               <div>
                                 <div className="mb-1 flex items-center justify-between">
-                                  <p className="text-[11px] font-medium text-stone-500">Draft</p>
+                                  <p className="text-[11px] font-medium text-stone-500">{L.draft}</p>
                                   <span className="inline-flex items-center gap-0.5 text-[10px] text-stone-400">
-                                    <ZoomIn className="h-3 w-3" /> Tap to zoom
+                                    <ZoomIn className="h-3 w-3" /> Click or tap to zoom
                                   </span>
                                 </div>
                                 <button
@@ -417,10 +417,10 @@ export function VisualReview({
                   ) : (
                     <div className={frameClass}>
                       <div className="mb-1 flex items-center justify-between">
-                        <p className="text-[11px] font-medium text-stone-500">Draft</p>
+                        <p className="text-[11px] font-medium text-stone-500">{L.draft}</p>
                         {draftUrl && (
                           <span className="inline-flex items-center gap-0.5 text-[10px] text-stone-400">
-                            <ZoomIn className="h-3 w-3" /> Tap to zoom
+                            <ZoomIn className="h-3 w-3" /> Click or tap to zoom
                           </span>
                         )}
                       </div>
@@ -444,7 +444,7 @@ export function VisualReview({
                         </button>
                       ) : (
                         <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-stone-300 bg-white text-[11px] text-stone-400">
-                          Draft screenshot unavailable
+                          {L.draft} screenshot unavailable
                         </div>
                       )}
                     </div>
@@ -575,7 +575,7 @@ export function VisualReview({
                           <button
                             type="button"
                             onClick={() => setConfirmingDiscard(card.path)}
-                            title="Discard changes to this file"
+                            title="Discard these changes"
                             className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-stone-500 hover:bg-stone-100 hover:text-red-700"
                           >
                             <RotateCcw className="h-3 w-3" />
@@ -774,7 +774,7 @@ function BeforeAfterWipe({
           )}
           {!showDiff && (
             <span className="hidden sm:inline text-[10px] text-stone-400 ml-1">
-              Drag to wipe
+              Drag to compare
             </span>
           )}
         </div>

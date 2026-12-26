@@ -29,7 +29,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/auth/google', (c) => {
     if (!config.googleClientId || !config.googleClientSecret) {
-      return c.text('Google OAuth is not configured', 500);
+      return c.text('Google sign-in is not set up on this server.', 500);
     }
     return c.redirect(auth.buildGoogleAuthUrl(c, c.req.query('returnTo')));
   });
@@ -39,7 +39,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const state = c.req.query('state') || '';
     const err = c.req.query('error');
     if (err || !code || !state) {
-      return c.redirect('/?authError=cancelled');
+      return c.redirect('/?authError=access_denied');
     }
     const result = await auth.handleGoogleCallback(c, code, state);
     if (!result.ok) {
@@ -53,7 +53,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.post('/api/auth/dev-login', async (c) => {
     if (!config.devLoginEnabled) {
-      return c.json({ error: 'Dev login is disabled' }, 403);
+      return c.json({ error: 'Developer sign-in is disabled.' }, 403);
     }
     const body = (await readJsonObject(c)) as {
       email?: string;

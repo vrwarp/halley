@@ -64,7 +64,7 @@ describe('UserMessageBadges', () => {
 
     const tags = screen.getAllByRole('button');
     expect(tags).toHaveLength(1);
-    expect(tags[0]!.textContent).toBe('Emails from Jen, Sam and 1 more');
+    expect(tags[0]!.textContent).toBe('Emails from Jen, Sam, and 1 more');
     fireEvent.click(tags[0]!);
     for (const text of ['First', 'Second', 'Third']) expect(screen.getByText(text)).toBeTruthy();
   });
@@ -73,7 +73,7 @@ describe('UserMessageBadges', () => {
     expect(emailChipLabel([])).toBe('Email');
     expect(emailChipLabel(['Jen'])).toBe('Email from Jen');
     expect(emailChipLabel(['Jen', 'Sam'])).toBe('Emails from Jen and Sam');
-    expect(emailChipLabel(['Jen', 'Sam', 'Ana', 'Li'])).toBe('Emails from Jen, Sam and 2 more');
+    expect(emailChipLabel(['Jen', 'Sam', 'Ana', 'Li'])).toBe('Emails from Jen, Sam, and 2 more');
   });
 
   it('keeps ordinary tags as plain labels', () => {

@@ -339,7 +339,7 @@ export function parseUserMessageDisplay(raw: string): {
       const snippet = parseJsonStringOrRaw(elMatch[3] ?? elMatch[2] ?? '', '');
       badges.push(
         elMatch[3]
-          ? `“${snippet.slice(0, 42)}”`
+          ? `"${snippet.slice(0, 42)}"`
           : snippet
             ? `${kind}: ${snippet.slice(0, 42)}`
             : kind,

@@ -79,7 +79,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = CreateSessionRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid session request' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Could not start the draft.' }, 400);
     }
     const kind = parsed.data.kind ?? 'edit';
     const title = (parsed.data.title || (kind === 'browse' ? 'Browse & Ask' : 'Website update')).trim();
@@ -91,20 +91,20 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const user = c.get('user');
     const id = c.req.param('id')!;
     const s = db.getVisibleSession(id, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.owner_user_id !== user.id) {
-      return c.json({ error: 'Only the owner can promote a Browse & Ask chat.' }, 403);
+      return c.json({ error: 'Only the owner can turn a Browse & Ask chat into a draft.' }, 403);
     }
     if (s.kind !== 'browse') {
       return c.json({ session: enrichSessionDto(s, user) });
     }
     if (promotingSessions.has(id)) {
-      return c.json({ error: 'Promotion is already in progress' }, 409);
+      return c.json({ error: 'Starting your draft is already in progress.' }, 409);
     }
     const rawBody = await readJsonObject(c);
     const parsed = PromoteSessionRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid title' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Please enter a valid title.' }, 400);
     }
     promotingSessions.add(id);
     try {
@@ -124,7 +124,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
           error?: string;
         };
         return c.json(
-          { error: errBody.error || 'Could not start editing right now. Try again once the agent finishes.' },
+          { error: errBody.error || 'Could not start editing right now. Try again once the assistant finishes.' },
           promoteRes.status === 409 ? 409 : 502,
         );
       }
@@ -159,7 +159,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.patch('/api/sessions/:id', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (isProposalLockedForUser(s, user)) {
       return c.json({ error: 'Withdraw your proposal to make more edits.' }, 409);
     }
@@ -169,7 +169,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = UpdateSessionRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid title' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Please enter a valid title.' }, 400);
     }
     db.updateSession(s.id, { title: parsed.data.title, title_source: 'user' });
     broadcastToSession(s.id, { type: 'session_meta_updated' });
@@ -180,7 +180,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     await driver.ensureReconciledOnce?.();
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind === 'browse' && s.owner_user_id === user.id) {
       db.touchSessionActivity(s.id, clock.now(), 0);
     }
@@ -194,7 +194,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/wake', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
 
     if (s.status === 'sleeping' || s.status === 'error') {
       db.transitionSession(s.id, {
@@ -216,9 +216,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/restart', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
-      return c.json({ error: 'Only the session owner or a staff editor can restart this workspace.' }, 403);
+      return c.json({ error: 'Only the draft owner or a staff editor can restart this draft.' }, 403);
     }
 
     const isFrozen = s.status === 'published' || s.status === 'merged';
@@ -250,9 +250,9 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/duplicate', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const src = db.getVisibleSession(c.req.param('id')!, user);
-    if (!src) return c.json({ error: 'Not found' }, 404);
+    if (!src) return c.json({ error: 'Not found.' }, 404);
     if (src.kind === 'browse') {
-      return c.json({ error: 'Use Start editing to promote a Browse & Ask chat.' }, 400);
+      return c.json({ error: 'Use Start editing to turn a Browse & Ask chat into a draft.' }, 400);
     }
 
     const body = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
@@ -321,8 +321,15 @@ export function register(app: App, ctx: ControlPlaneContext) {
         status: res.status,
       })) as RevertStartResult | null;
       if (!res.ok) {
+        logger.warn('revert-start returned non-OK status', {
+          sessionId: revertSession.id,
+          status: res.status,
+          error: revertResult?.error,
+        });
         throw new Error(
-          `revert-start failed (${res.status}): ${typeof revertResult?.error === 'string' ? revertResult.error : 'no detail'}`,
+          typeof revertResult?.error === 'string' && revertResult.error.trim()
+            ? revertResult.error
+            : 'The draft did not finish preparing the undo.',
         );
       }
       const revUpdates: Partial<import('../db.js').SessionRecord> = { revert_pending_json: null, revert_start_error: null };
@@ -391,8 +398,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     }
     const cur = db.getSession(sessionId);
     if (!cur?.revert_pending_json) return null;
-    const detail = (cur.revert_start_error ?? 'the workspace did not confirm it').replace(/^retryable:/, '');
-    return `Undo could not be applied to this draft automatically (${detail}). Ask the assistant to revert ${pending.shas
+    return `Undo could not be applied to this draft automatically. Ask the assistant to undo ${pending.shas
       .map((x) => x.slice(0, 7))
       .join(', ')}, or discard this draft and try Undo again.`;
   };
@@ -402,7 +408,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = RevertSessionCreateSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid revert request' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Could not start the undo.' }, 400);
     }
     const body = parsed.data;
     const reason = (body.reason || '').trim();
@@ -412,7 +418,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
     const srcSession = body.sessionId ? db.getVisibleSession(body.sessionId, user) : null;
     if (body.sessionId && !srcSession) {
-      return c.json({ error: 'Not found' }, 404);
+      return c.json({ error: 'Not found.' }, 404);
     }
     const targetShas =
       body.shas && body.shas.length > 0
@@ -424,7 +430,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
             : [];
 
     if (targetShas.length === 0) {
-      return c.json({ error: 'No published commit SHA found to undo.' }, 400);
+      return c.json({ error: 'No published update was found to undo.' }, 400);
     }
 
     const primarySha = targetShas[0]!;
@@ -472,16 +478,17 @@ export function register(app: App, ctx: ControlPlaneContext) {
             files = await github.getCommitFilesOrThrow(sha);
           }
         } catch (err) {
+          logger.warn('revert: verifying commit files failed', { sha, err });
           return c.json(
             {
-              error: `Could not verify commit files before undoing (${err instanceof Error ? err.message : 'GitHub unavailable'}). Please try again.`,
+              error: 'Could not verify which files changed before undoing. Please try again.',
             },
             502,
           );
         }
         if (files.some((f) => f === '.github' || f.startsWith('.github/'))) {
           return c.json(
-            { error: 'Developer infrastructure update (.github/**) — revert directly on GitHub.' },
+            { error: 'Developer infrastructure update (.github/**). Undo it directly on GitHub.' },
             403,
           );
         }
@@ -621,7 +628,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         revertReason: s.revert_reason,
         revertedBy: s.merged_sha ? (revertedBySha.get(s.merged_sha) ?? null) : null,
         canUndo: Boolean(s.merged_sha),
-        undoDisabledReason: s.merged_sha ? undefined : 'No merged commit SHA recorded',
+        undoDisabledReason: s.merged_sha ? undefined : 'No published commit was recorded.',
         volumeExpired: Boolean(s.volume_expired_at),
       });
     }
@@ -640,7 +647,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         timestamp: cm.date,
         revertedBy: revertedBySha.get(cm.sha) ?? null,
         canUndo: !isInfra,
-        undoDisabledReason: isInfra ? 'Developer infrastructure update — revert on GitHub' : undefined,
+        undoDisabledReason: isInfra ? 'Developer infrastructure update (.github/**). Undo it directly on GitHub.' : undefined,
       });
     }
 
@@ -651,7 +658,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions/:id/archive', auth.requireAuth, (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const archive = db.getSessionArchive(s.id);
     return c.json({ archive });
   });
@@ -659,12 +666,12 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/retry-deploy', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (!canPublishSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     if (s.status !== 'merged' || !s.merged_sha) {
-      return c.json({ error: 'Session is not awaiting deploy verification' }, 409);
+      return c.json({ error: 'This draft is not waiting for a live site update.' }, 409);
     }
     void publishService
       .retryDeployCheck(s)
@@ -675,7 +682,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/proposal/submit', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind === 'browse') {
       return c.json({ error: 'Browse & Ask chats cannot be submitted. Start a proposal first.' }, 400);
     }
@@ -706,7 +713,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
             s.proposal_verified_sha !== changesData.headSha
           ) {
             return c.json(
-              { error: 'Please run verification checks before sending for review.' },
+              { error: 'Please run site checks before submitting for review.' },
               409,
             );
           }
@@ -721,7 +728,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = ProposalSubmitRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid submission' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Could not submit this proposal.' }, 400);
     }
     const now = new Date(clock.now()).toISOString();
     const noteText = parsed.data.note?.trim() || null;
@@ -756,11 +763,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/proposal/withdraw', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.owner_user_id !== user.id && !user.isAdmin && !user.isStaffEditor) {
       return c.json({ error: 'Only the proposal author or a staff editor can withdraw this proposal.' }, 403);
     }
-    if (s.status === 'published' || s.status === 'merged' || isPublishInFlight(s.publish_state)) {
+    if (s.status === 'published' || s.status === 'merged') {
+      return c.json({ error: 'This proposal has already been published.' }, 409);
+    }
+    if (isPublishInFlight(s.publish_state)) {
       return c.json({ error: 'Cannot withdraw while publishing is in progress.' }, 409);
     }
     // Protect against withdrawing while a Reviewer's AI turn is actively mutating the workspace.
@@ -773,7 +783,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
           const statusData = (await statusRes.json()) as { busy?: boolean; agentBusy?: boolean };
           if (statusData?.busy || statusData?.agentBusy) {
             return c.json(
-              { error: 'A reviewer is currently making an update — try withdrawing again in a moment.' },
+              { error: 'A reviewer is currently making an update. Try withdrawing again in a moment.' },
               409,
             );
           }
@@ -798,12 +808,15 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/proposal/request-changes', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (isContributorUser(user)) {
       return c.json({ error: 'Only editors can review proposals and request changes.' }, 403);
     }
-    if (s.status === 'published' || s.status === 'merged' || isPublishInFlight(s.publish_state)) {
-      return c.json({ error: 'Cannot request changes while publishing is in progress or already published.' }, 409);
+    if (s.status === 'published' || s.status === 'merged') {
+      return c.json({ error: 'This proposal has already been published.' }, 409);
+    }
+    if (isPublishInFlight(s.publish_state)) {
+      return c.json({ error: 'Cannot request changes while publishing is in progress.' }, 409);
     }
     if ((s.proposal_status ?? 'none') !== 'submitted') {
       return c.json({ error: 'This proposal is not currently submitted for review.' }, 409);
@@ -838,14 +851,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions/:id/proposal/comments', auth.requireAuth, (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     return c.json({ comments: db.listProposalComments(s.id) });
   });
 
   app.post('/api/sessions/:id/proposal/comments', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind === 'browse') {
       return c.json({ error: 'Browse & Ask chats do not support review comments.' }, 400);
     }
@@ -857,14 +870,14 @@ export function register(app: App, ctx: ControlPlaneContext) {
       s.owner_user_id !== user.id &&
       s.original_owner_user_id !== user.id
     ) {
-      return c.json({ error: 'Not found' }, 404);
+      return c.json({ error: 'Not found.' }, 404);
     }
     if (
       (s.proposal_status ?? 'none') === 'none' &&
       db.getProposalCommentSummary(s.id).count === 0
     ) {
       return c.json(
-        { error: 'Submit this draft for review before starting a review thread.' },
+        { error: 'Submit this proposal for review before adding comments.' },
         409,
       );
     }
@@ -889,7 +902,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/takeover', auth.requireStaffEditor, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (s.kind === 'browse') return c.json({ error: 'Browse & Ask chats are private.' }, 403);
     if (s.owner_user_id === user.id) return c.json({ session: enrichSessionDto(s, user) });
     // The first owner keeps editing rights after a takeover (spend, persona and credit move)
@@ -917,7 +930,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.delete('/api/sessions/:id', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     if (!canDeleteSession(s, user)) {
       return c.json({ error: 'Forbidden' }, 403);
     }
@@ -930,7 +943,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       logger.error('deleting session: workspace destroy failed', { code: 'SESSION_DELETE_DESTROY_FAILED', sessionId: s.id, err });
       return c.json(
         {
-          error: `Could not delete the workspace: ${err instanceof Error ? err.message : String(err)}. Please try again.`,
+          error: 'Could not delete this draft right now. Please try again.',
         },
         502,
       );

@@ -64,7 +64,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
         );
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to create page' },
+        { error: err instanceof Error ? err.message : 'Could not create the page.' },
         400,
       );
     }
@@ -112,7 +112,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
       if (err instanceof PageValidationError) {
         return c.json({ error: err.message }, err.statusCode);
       }
-      return c.json({ error: err instanceof Error ? err.message : 'Failed to delete page' }, 400);
+      return c.json({ error: err instanceof Error ? err.message : 'Could not delete the page.' }, 400);
     }
   });
 
@@ -131,7 +131,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
     try {
       const parsedVisibility = PageVisibilitySchema.safeParse(body.visibility);
       if (body.visibility !== undefined && !parsedVisibility.success) {
-        return c.json({ error: 'Visibility must be public, unlisted or hidden.' }, 400);
+        return c.json({ error: 'Visibility must be public, unlisted, or hidden.' }, 400);
       }
       const res = await pageService.setPageVisibility(
         body.route,
@@ -165,7 +165,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
         return c.json({ error: err.message }, err.statusCode);
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to update page visibility' },
+        { error: err instanceof Error ? err.message : 'Could not update page visibility.' },
         400,
       );
     }
@@ -191,7 +191,7 @@ export function registerPagesRoutes(app: Hono, ctx: RunnerContext): void {
         );
       }
       return c.json(
-        { error: err instanceof Error ? err.message : 'Failed to change page URL' },
+        { error: err instanceof Error ? err.message : 'Could not change the page URL.' },
         400,
       );
     }

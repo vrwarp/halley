@@ -58,8 +58,8 @@ export class WorkspaceCrashLoopError extends Error {
     lastError: string;
   }) {
     const prefix = opts.oom
-      ? 'Workspace ran out of memory (OOM) repeatedly and was paused to prevent a crash loop.'
-      : 'Workspace crashed repeatedly and was paused to prevent a crash loop.';
+      ? 'Your draft ran out of memory repeatedly and was paused so it does not keep restarting.'
+      : 'Your draft stopped repeatedly and was paused so it does not keep restarting.';
     super(`${prefix} ${opts.lastError}`.trim());
     this.name = 'WorkspaceCrashLoopError';
     this.oom = opts.oom;

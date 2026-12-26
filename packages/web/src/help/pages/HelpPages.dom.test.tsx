@@ -96,9 +96,9 @@ describe("Halley Help's settings in one place", () => {
     const select = await picker();
     await waitFor(() => expect(select.options).toHaveLength(3));
     expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
-      ['', 'Follow the install (now: anthropic/haiku-latest)'],
+      ['', 'Use default (currently: anthropic/haiku-latest)'],
       ['anthropic/haiku-latest', 'Haiku (200k · $1/$5 per MTok)'],
-      ['opencode-go/glm-5', 'GLM 5 (200k · $1/$5 per MTok (notional cap))'],
+      ['opencode-go/glm-5', 'GLM 5 (200k · $1/$5 per MTok (estimated cap))'],
     ]);
     expect(select.value).toBe('');
     // The picker is here, so there is no link to another tab
@@ -118,14 +118,14 @@ describe("Halley Help's settings in one place", () => {
     await waitFor(() => expect(select.options).toHaveLength(3));
     fireEvent.change(select, { target: { value: 'opencode-go/glm-5' } });
     // Help's thinking level sits beside its model and goes in the same call
-    const thinking = screen.getByLabelText(/Help Thinking/) as HTMLSelectElement;
+    const thinking = screen.getByLabelText(/Help thinking/) as HTMLSelectElement;
     expect([...thinking.options].map((o) => o.textContent)).toEqual(['Off', 'Low', 'Medium', 'High']);
     expect(thinking.value).toBe('medium');
     fireEvent.change(thinking, { target: { value: 'high' } });
     fireEvent.change(field(/daily AI allowance/), { target: { value: '0.75' } });
-    fireEvent.change(field(/Name the developer as/), { target: { value: ' Benson ' } });
+    fireEvent.change(field(/Developer name/), { target: { value: ' Benson ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Help settings' }));
-    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(await screen.findByText('Saved')).toBeTruthy();
     expect(puts).toEqual([{ helpDailyCapUsd: 0.75, developerName: 'Benson', repo: null, model: 'opencode-go/glm-5', thinkingLevel: 'high', helpCapMb: 2048 }]);
     expect(select.value).toBe('opencode-go/glm-5');
     expect(thinking.value).toBe('high');

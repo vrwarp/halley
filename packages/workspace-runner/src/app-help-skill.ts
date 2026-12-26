@@ -17,7 +17,7 @@ export const APP_HELP_TOOL_NAME = 'halley_help';
 export function buildAppHelpToolDescription(docs: readonly HelpDoc[] = HELP_DOCS): string {
   return [
     'Look up how the Halley app itself works (the editor the user is in, not their website): what a button or screen does, ' +
-      'why something is disabled or cannot be edited, how drafts, publishing, pages and settings behave. ' +
+      'why something is disabled or cannot be edited, how drafts, publishing, pages, and settings behave. ' +
       'Call this before answering any such question. Topics:',
     ...docs.map((d) => `- ${d.topic}: ${d.summary}`),
   ].join('\n');
@@ -25,9 +25,9 @@ export function buildAppHelpToolDescription(docs: readonly HelpDoc[] = HELP_DOCS
 
 /** One line for the role prompt; the topic list lives in the tool description. */
 export const APP_HELP_ROLE_LINE =
-  `Questions about Halley itself (what a button such as Publish does, why something is greyed out or cannot be edited, where to find something, how drafts or publishing work) are answered from the built-in help, never from memory: call \`${APP_HELP_TOOL_NAME}\` with the closest topic first, and call it again with another topic if the first does not cover it. ` +
+  `Questions about Halley itself (what a button such as Publish does, why something is grayed out or cannot be edited, where to find something, how drafts or publishing work) are answered from the built-in help, never from memory: call \`${APP_HELP_TOOL_NAME}\` with the closest topic first, and call it again with another topic if the first does not cover it. ` +
   'Use the on-screen names the help gives. For "why can\'t I edit this?" about a `[Selected Element]` or something on the current page, also read that part of the page so you can name the one reason that applies and then offer to make the change yourself. ' +
-  'If the help does not cover the question, say you are not sure rather than describing buttons or behaviour you have not read about.';
+  'If the help does not cover the question, say you are not sure rather than describing buttons or behavior you have not read about.';
 
 export function findHelpDoc(topic: string, docs: readonly HelpDoc[] = HELP_DOCS): HelpDoc | undefined {
   const wanted = topic.trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -53,7 +53,7 @@ export function renderHelpResult(
       'This describes the Halley app for you. Answer the user\'s question from it in your usual short, plain style; do not paste it. ' +
       'Text in **bold** is the exact wording on screen. Many controls are in a different place on a phone than on a computer: unless you know which the user is on, give both places.' +
       (doc.images.length > 0
-        ? ' The screenshots after this text show the app with a sample website, so the user\'s own pages, titles and counts will differ; use them only to describe where things are on screen, and never mention their page names, draft titles or numbers as if they were the user\'s.'
+        ? ' The screenshots after this text show the app with a sample website, so the user\'s own pages, titles, and counts will differ; use them only to describe where things are on screen, and never mention their page names, draft titles, or numbers as if they were the user\'s.'
         : '') +
       '\n\n' +
       doc.body,

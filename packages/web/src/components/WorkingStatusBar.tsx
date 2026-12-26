@@ -2,6 +2,34 @@ import type { LiveRunStateDto, TranscriptEntryDto } from '@halley/shared';
 import { Loader2, Square } from 'lucide-react';
 import { friendlyToolLabel } from './TranscriptBlocks.js';
 
+export function activeToolLabel(name?: string): string {
+  switch (name) {
+    case 'read':
+      return 'Reading';
+    case 'edit':
+    case 'write':
+      return 'Updating';
+    case 'create_page':
+      return 'Creating starter page';
+    case 'set_page_visibility':
+      return 'Changing page visibility';
+    case 'rename_session':
+      return 'Renaming draft';
+    case 'bash':
+      return 'Running a check';
+    case 'process_image':
+      return 'Optimizing image';
+    case 'screenshot_page':
+      return 'Inspecting page layout';
+    case 'run_checks':
+      return 'Checking site health';
+    case 'propose_edit':
+      return 'Preparing edit plan';
+    default:
+      return name || 'Working';
+  }
+}
+
 export interface TurnProgress {
   isWorking: boolean;
   label: string;
@@ -17,7 +45,7 @@ export function computeTurnProgress(
   entries: TranscriptEntryDto[],
   live: LiveRunStateDto,
   sending: boolean,
-  formatToolLabel: (name?: string) => string = friendlyToolLabel,
+  formatToolLabel: (name?: string) => string = activeToolLabel,
 ): TurnProgress {
   let lastUserIdx = -1;
   for (let i = entries.length - 1; i >= 0; i--) {
@@ -45,8 +73,9 @@ export function computeTurnProgress(
     ? 0
     : completedToolsInTurn + (runningTools.length > 0 ? 1 : 0);
 
+  const resolveToolLabel = formatToolLabel === friendlyToolLabel ? activeToolLabel : formatToolLabel;
   const label = activeTool
-    ? `${formatToolLabel(activeTool.name)}…`
+    ? `${resolveToolLabel(activeTool.name)}…`
     : isInitialSend
       ? 'Sending…'
       : 'Thinking…';
@@ -81,7 +110,7 @@ export function WorkingStatusBar({
   live,
   sending = false,
   hideWhileStreaming = false,
-  formatToolLabel = friendlyToolLabel,
+  formatToolLabel = activeToolLabel,
   onStop,
 }: WorkingStatusBarProps) {
   const { isWorking, label, stepCount, hasActiveTool } = computeTurnProgress(

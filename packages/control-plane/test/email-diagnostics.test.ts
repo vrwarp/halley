@@ -134,7 +134,7 @@ describe('email diagnostics log and bundle', () => {
     cp.email.store.setJson('email_subscription', { id: 'sub-1', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), clientState: 'secret-client-state' });
     expect(cp.email.handleNotification({ value: [{ clientState: 'forged', subscriptionId: 'sub-1' }] }).accepted).toBe(0);
     const hooks = cp.email.listEvents({ kinds: ['webhook'] });
-    expect(hooks.map((e) => e.summary)).toEqual(['Rejected 1 notification(s)', 'Microsoft validated the notification URL (handshake reached Halley)']);
+    expect(hooks.map((e) => e.summary)).toEqual(['Rejected 1 notification', 'Microsoft validated the notification URL (handshake reached Halley)']);
     expect(hooks[0]!.detail).toMatchObject({ rejected: { 'clientState does not match': 1 } });
     expect((await (await cp.app.request('/api/email/notifications')).text())).toContain('reachable');
 

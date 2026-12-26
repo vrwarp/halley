@@ -51,8 +51,7 @@ export function registerReplay(app: App, ctx: ControlPlaneContext, help: HelpSer
     if (!user && !allowAnonymous()) return c.json({ error: 'Halley is taking a lot of help requests right now. Please try again in a few minutes.' }, 429);
     const parsed = HelpReplayUploadRequestSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return c.json({ error: issue ? `${issue.path.join('.') || 'body'}: ${issue.message}` : 'Invalid request' }, 400);
+      return c.json({ error: "That didn't work. Could not read the replay data." }, 400);
     }
     return c.json(await help.replays.accept(row, parsed.data.events as HelpEvent[]));
   });

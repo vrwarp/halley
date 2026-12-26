@@ -139,12 +139,26 @@ export function markdownToPlain(md: string): string {
 export function skippedLines(skipped: SkippedFile[]): string[] {
   const out: string[] = [];
   const by = (r: SkippedFile['reason']) => skipped.filter((s) => s.reason === r).map((s) => s.filename);
-  if (by('type').length) out.push(`Couldn't use: ${by('type').join(', ')} (only images, PDFs and Word .docx files)`);
-  if (by('damaged').length) out.push(`Couldn't read: ${by('damaged').join(', ')} — the file seems damaged; send it again, or as a PDF`);
-  if (by('old_doc').length) out.push(`Couldn't read: ${by('old_doc').join(', ')} — save it as .docx or PDF and send it again`);
-  if (by('limit').length) out.push(`Over the limit: ${by('limit').join(', ')} — reply in this thread with the rest`);
-  if (by('heic').length) out.push(`Couldn't read: ${by('heic').join(', ')} — On iPhone: Settings › Camera › Formats › Most Compatible`);
-  if (by('error').length) out.push(`Couldn't attach: ${by('error').join(', ')}`);
+  const type = by('type');
+  const damaged = by('damaged');
+  const oldDoc = by('old_doc');
+  const limit = by('limit');
+  const heic = by('heic');
+  const error = by('error');
+  if (type.length) out.push(`Couldn't use: ${type.join(', ')} (only images, PDFs, and Word .docx files)`);
+  if (damaged.length) {
+    out.push(
+      `Couldn't read: ${damaged.join(', ')}. ${damaged.length === 1 ? 'The file seems damaged; send it again, or as a PDF.' : 'These files seem damaged; send them again, or as PDFs.'}`,
+    );
+  }
+  if (oldDoc.length) {
+    out.push(
+      `Couldn't read: ${oldDoc.join(', ')}. ${oldDoc.length === 1 ? 'Save it as .docx or PDF and send it again.' : 'Save them as .docx or PDF and send them again.'}`,
+    );
+  }
+  if (limit.length) out.push(`Over the limit: ${limit.join(', ')}. Reply in this thread with the rest.`);
+  if (heic.length) out.push(`Couldn't read: ${heic.join(', ')}. On iPhone: Settings › Camera › Formats › Most Compatible.`);
+  if (error.length) out.push(`Couldn't attach: ${error.join(', ')}`);
   return out;
 }
 
@@ -288,7 +302,7 @@ function replyHtml(opts: Parameters<typeof replyEmail>[0]): string {
   }
   if (link) rows.push(`<tr><td style="padding:4px 0 0 0;${font};font-size:14px;line-height:21px"><a href="${escapeHtml(link.url)}" target="_blank" style="color:#1a56db">${escapeHtml(link.label)}</a></td></tr>`);
   if (opts.notes?.length) rows.push(`<tr><td style="padding:12px 0 0 0;${muted}">${opts.notes.map(escapeHtml).join('<br>')}</td></tr>`);
-  rows.push(`<tr><td style="padding:20px 0 0 0;${muted}">${escapeHtml(REPLY_NOTE)}<br><br>Halley AI &middot; church website assistant &middot; automated reply</td></tr>`);
+  rows.push(`<tr><td style="padding:20px 0 0 0;${muted}">${escapeHtml(REPLY_NOTE)}<br><br>Halley AI &middot; Church website assistant &middot; automated reply</td></tr>`);
   if (quote) {
     rows.push(
       `<tr><td style="padding:24px 0 0 0;${muted}">${escapeHtml(quoteAttribution(quote))}<blockquote style="margin:8px 0 0 0;padding:0 0 0 12px;border-left:2px solid #dadce0;color:#5f6368">${escapeHtml(quote.text.trim()).replace(/\r?\n/g, '<br>')}</blockquote></td></tr>`,
@@ -305,6 +319,6 @@ function replyHtml(opts: Parameters<typeof replyEmail>[0]): string {
 }
 
 export const COURTESY = {
-  subject: 'Your message to the church website',
-  body: "Thanks for your message. Halley, the church's website assistant, only makes changes for church staff, so nothing has changed. Your message has been passed to the person who handled this request.",
+  subject: 'Your message about the church website',
+  body: "Thanks for your message. Halley, the church's website assistant, only makes changes for church staff, so nothing has changed. Halley passed your message to the person working on this update.",
 };

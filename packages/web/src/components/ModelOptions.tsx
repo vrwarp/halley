@@ -18,7 +18,7 @@ function formatModelOptionLabel(m: CatalogModelDto): string {
   const ctxK = Math.round(m.contextWindow / 1000);
   const price =
     m.cost.input > 0 || m.cost.output > 0
-      ? `$${m.cost.input}/$${m.cost.output} per MTok${m.provider === 'opencode-go' ? ' (notional cap)' : ''}`
+      ? `$${m.cost.input}/$${m.cost.output} per MTok${m.provider === 'opencode-go' ? ' (estimated cap)' : ''}`
       : 'included';
   return `${m.name} (${ctxK}k · ${price})`;
 }

@@ -79,7 +79,7 @@ export function FrameView({ frame, words, ring, width, failure, testId, plain }:
 // Replay B: Halley's screen rebuilt from its state
 // ---------------------------------------------------------------------------------------------
 
-const PUBLISH_WORDS: Record<string, string> = { idle: 'Not publishing', building: 'Publishing…', checking: 'Checking…', failed_checks: 'Publish stopped at the checks', failed: 'Publish failed', failed_conflict: 'Publish stopped (a conflict)', failed_ci: 'Publish stopped (the build)', live: 'Published' };
+const PUBLISH_WORDS: Record<string, string> = { idle: 'Not publishing', building: 'Publishing…', checking: 'Checking…', failed_checks: 'Publish stopped at the checks', failed: 'Publish stopped', failed_conflict: 'Publish stopped (a conflict)', failed_ci: 'Publish stopped (the build)', live: 'Published' };
 
 /** Help's own panels, notices and buttons (folded into "Help was open" in the person's view). */
 const HELP_OWN = /^(help[-._ ]|didnt-work[-.]|error-card\.)|^help$/;
@@ -146,12 +146,12 @@ function Control({ label, disabled, wide }: { label: string; disabled?: boolean;
   return (
     <span
       data-replay-control={label}
-      title={disabled ? 'Greyed out' : undefined}
+      title={disabled ? 'Grayed out' : undefined}
       className={`inline-flex items-center rounded-lg border px-2 py-1 text-xs ${wide ? 'flex-1' : ''}`}
       style={{ borderColor: C.border, background: primary ? (disabled ? '#A8A29E' : '#1C1917') : '#FFFFFF', color: primary ? '#FFFFFF' : C.ink, opacity: disabled ? 0.5 : 1 }}
     >
       {labelWords(label)}
-      {disabled ? ' (greyed out)' : ''}
+      {disabled ? ' (grayed out)' : ''}
     </span>
   );
 }
@@ -322,13 +322,13 @@ export function Storyboard({ replay, max = 8, words, onPick, current, bigArrow, 
             <button type="button" data-testid="replay-panel" data-failure={p.failure ? 'true' : undefined} onClick={() => onPick?.(p.step)} className="relative text-left" style={{ outline: current === p.step ? `2px solid ${C.accent}` : undefined, borderRadius: 8 }}>
               {frame ? <FrameView frame={frame} words={false} ring={p.ring} width={144} failure={p.failure} /> : state ? <StateView state={state} words={words} compact /> : <div className="flex h-20 items-center justify-center rounded-lg border bg-[#FAF9F7] text-xs" style={{ borderColor: p.failure ? C.fail : C.border, color: C.soft }}>{i + 1}</div>}
               {p.failure && bigArrow && (
-                <span data-testid="replay-failure-arrow" aria-label="It went wrong here" className="absolute -top-3 left-1/2 -translate-x-1/2" style={{ color: C.fail }}>
+                <span data-testid="replay-failure-arrow" aria-label="It stopped here" className="absolute -top-3 left-1/2 -translate-x-1/2" style={{ color: C.fail }}>
                   <ArrowDown className="h-5 w-5" />
                 </span>
               )}
             </button>
             <span className="text-xs leading-snug" style={{ color: p.failure ? C.fail : C.ink, fontWeight: p.failure ? 600 : 400 }}>
-              {p.failure ? `It went wrong here: ${p.line}` : p.line}
+              {p.failure ? `It stopped here: ${p.line}` : p.line}
             </span>
           </li>
         );
@@ -361,11 +361,16 @@ export function ReplayView({ replay, person = false }: { replay: HelpReplay; per
     return replay.server.map((l, k) => ({ l, k })).filter(({ l }) => l.step === step.i || Math.abs(l.at - step.at) <= 5_000);
   }, [replay.server, step]);
   const why = [replay.layers.b, replay.layers.a, replay.layers.server].map((l) => l.why).filter((w): w is string => Boolean(w));
+  const clockOffsetSec = Math.abs(Math.round(replay.clock.offsetMs / 100) / 10);
   return (
     <div data-testid="replay" data-person={person ? 'true' : undefined} className="flex w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden text-sm" style={{ color: C.ink }}>
       {!person && <p data-testid="replay-layers" className="text-xs" style={{ color: C.soft }}>
         {[layerWord('Steps', replay.layers.strip), layerWord('Rebuilt screens', replay.layers.b), layerWord('Masked recording', replay.layers.a), layerWord("Server's lines", replay.layers.server)].join(' · ')}
-        {replay.clock.source === 'requests' ? ` · Clocks lined up (this device was ${Math.abs(Math.round(replay.clock.offsetMs / 100) / 10)} s ${replay.clock.offsetMs >= 0 ? 'behind' : 'ahead of'} Halley)` : ''}
+        {replay.clock.source === 'requests'
+          ? clockOffsetSec === 0
+            ? ' · Clocks lined up (this device was in sync with Halley)'
+            : ` · Clocks lined up (this device was ${clockOffsetSec} s ${replay.clock.offsetMs >= 0 ? 'behind' : 'ahead of'} Halley)`
+          : ''}
       </p>}
       {[...why, ...replay.notes].map((n) => (
         <p key={n} data-testid={n === PREVIEW_NOT_RECORDED_NOTE ? 'replay-preview-note' : 'replay-note'} className="rounded-lg px-3 py-2 text-xs" style={{ background: C.note, color: C.noteInk }}>
@@ -373,7 +378,7 @@ export function ReplayView({ replay, person = false }: { replay: HelpReplay; per
         </p>
       ))}
       {replay.steps.length === 0 ? (
-        <p style={{ color: C.soft }}>This device didn't keep any steps for this case.</p>
+        <p style={{ color: C.soft }}>This device didn't keep any steps for this report.</p>
       ) : (
         <>
           <div className="flex items-center gap-2">

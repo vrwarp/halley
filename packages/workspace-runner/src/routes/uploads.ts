@@ -60,7 +60,7 @@ export function registerUploadsRoutes(app: Hono, ctx: RunnerContext): void {
     const stagedId = c.req.param('stagedId') || '';
     const resolved = await uploadManager.resolveStagedFile(stagedId);
     if (!resolved) {
-      return c.json({ error: 'Image not found' }, 404);
+      return c.json({ error: 'File not found' }, 404);
     }
     const ext = path.extname(resolved.path).toLowerCase();
     const contentType = MIME_BY_EXT[ext] ?? 'application/octet-stream';

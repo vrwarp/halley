@@ -15,7 +15,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     expect(p.startsWith(`<standing_instructions from="the church's Halley admin">\nBulletins replace public/bulletin.pdf.\n</standing_instructions>`)).toBe(true);
     expect(p).not.toContain('memo.m4a');
     expect(runner.uploads).toEqual([]);
-    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs and Word .docx files)");
+    expect((await mail.sent()).at(-1)!.text).toContain("Couldn't use: memo.m4a (only images, PDFs, and Word .docx files)");
   });
 
   it('forwards of messages from the same outside conversation join the first draft', async () => {
@@ -49,7 +49,7 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     await run();
     expect(runner.prompts).toHaveLength(1);
     expect(cp.email.store.listHeld(null).map((h) => h.held_reason)).toEqual(['Over the daily limit']);
-    expect((await mail.sent()).some((m) => m.subject === 'Re: two' && m.text.includes("Couldn't run this request"))).toBe(true);
+    expect((await mail.sent()).some((m) => m.subject === 'Re: two' && m.text.includes("Halley reached today's limit of 1 new draft by email."))).toBe(true);
   });
 
   it('published thread: an outsider waits for review (adding starts a follow-up, same owner); an editor writing To Halley starts their own follow-up; thread expiry', async () => {
@@ -257,9 +257,9 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     const toOffice = d.filter((m) => m.to[0]!.address === 'office@church.org');
     expect(toOffice).toHaveLength(1);
     expect(toOffice[0]!.text).toContain('1 email waiting on the held list');
-    expect(toOffice[0]!.text).toContain('Your drafts started by email');
+    expect(toOffice[0]!.text).toContain('Your unpublished email drafts (more than a day old):');
     const toPastor = d.find((m) => m.to[0]!.address === 'pastor@church.org')!;
-    expect(toPastor.text).not.toContain('Your drafts'); // stale drafts go to their owner only
+    expect(toPastor.text).not.toContain('Your unpublished email drafts'); // stale drafts go to their owner only
     expect(d.some((m) => m.to[0]!.address === users.youth.email)).toBe(false);
 
     // Next day, nothing new: no digest at all
@@ -276,6 +276,6 @@ describe('email intake: phase 2 and 3 behaviour', () => {
     d = (await digests()).slice(before);
     const again = d.find((m) => m.to[0]!.address === 'office@church.org')!;
     expect(again.text).toContain('2 emails waiting on the held list');
-    expect(again.text).not.toContain('Your drafts');
+    expect(again.text).not.toContain('Your unpublished email drafts');
   });
 });

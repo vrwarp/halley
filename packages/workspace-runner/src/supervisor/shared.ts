@@ -29,7 +29,7 @@ export class DiskPressureError extends Error {
     super(
       `Not enough free disk space on the workspace volume to ${operation} ` +
         `(${Math.round(freeBytes / 1024 / 1024)} MB free, need ${Math.round(thresholdBytes / 1024 / 1024)} MB). ` +
-        'An administrator needs to free space (old sessions, caches) before new workspaces can start.',
+        'An administrator needs to free space (old drafts, caches) before continuing.',
     );
     this.name = 'DiskPressureError';
   }
@@ -51,13 +51,13 @@ export interface StartPhaseTimings {
 }
 
 export const BOOT_STAGE_MESSAGES: Partial<Record<BootStage, string>> = {
-  syncing_repo: 'Syncing latest website repository…',
-  cloning_repo: 'Cloning website files…',
-  installing_deps: 'Installing project packages…',
-  starting_preview: 'Starting Astro live preview…',
-  starting_ai: 'Starting AI editing assistant…',
-  claiming_warm: 'Connecting to ready workspace…',
-  ready: 'Workspace ready!',
+  syncing_repo: 'Getting the latest live site…',
+  cloning_repo: 'Preparing website files…',
+  installing_deps: 'Installing site packages…',
+  starting_preview: 'Starting live preview…',
+  starting_ai: 'Starting editing assistant…',
+  claiming_warm: 'Opening your draft…',
+  ready: 'Draft ready',
 };
 
 export interface SupervisorOptions {

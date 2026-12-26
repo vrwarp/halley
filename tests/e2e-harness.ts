@@ -1071,7 +1071,7 @@ export async function startStack(label: string, opts: StackOptions = {}): Promis
 export async function signIn(page: Page, baseUrl: string, email: string): Promise<void> {
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await page.fill('input[placeholder="admin@example.com (optional)"]', email);
-  await page.click('button:has-text("Dev Sign In")');
+  await page.click('button:has-text("Dev sign in")');
   await page.waitForSelector('input[placeholder*="Easter service times"]');
 }
 

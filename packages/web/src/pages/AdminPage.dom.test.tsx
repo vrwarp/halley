@@ -122,24 +122,24 @@ describe('the admin page', () => {
     expect(within(overview).getByText('0 reports')).toBeTruthy();
     expect(within(overview).getByText('0 drafts and chats')).toBeTruthy();
     // Nothing of the other areas is on the page yet
-    expect(screen.queryByText('Team Access Levels')).toBeNull();
+    expect(screen.queryByText('Team access levels')).toBeNull();
 
     fireEvent.click(within(overview).getByRole('button', { name: /People & access/ }));
     expect(selectedTab()).toBe('People & access');
     const people = screen.getByRole('tabpanel');
-    expect(within(people).getByText('Team Access Levels')).toBeTruthy();
-    expect(within(people).getByText('Allowed People & Domains')).toBeTruthy();
-    expect(within(people).queryByText('Daily AI Spend & Budget')).toBeNull();
+    expect(within(people).getByText('Team access levels')).toBeTruthy();
+    expect(within(people).getByText('Allowed people & domains')).toBeTruthy();
+    expect(within(people).queryByText('Daily AI spend & budget')).toBeNull();
   });
 
   it('keeps what was typed in one tab while another is looked at', async () => {
     render(<Routed start="people" />);
-    const box = await screen.findByPlaceholderText('editor@thecrossing.website');
+    const box = await screen.findByPlaceholderText('editor@example.com');
     fireEvent.change(box, { target: { value: 'new@church.example' } });
     fireEvent.click(screen.getByRole('tab', { name: 'AI & budget' }));
-    expect(within(screen.getByRole('tabpanel')).getByText('Daily AI Spend & Budget')).toBeTruthy();
+    expect(within(screen.getByRole('tabpanel')).getByText('Daily AI spend & budget')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'People & access' }));
-    expect((screen.getByPlaceholderText('editor@thecrossing.website') as HTMLInputElement).value).toBe('new@church.example');
+    expect((screen.getByPlaceholderText('editor@example.com') as HTMLInputElement).value).toBe('new@church.example');
   });
 
   it('opens email at what needs attention, and goes from its settings to the access levels', async () => {
@@ -154,9 +154,9 @@ describe('the admin page', () => {
     const parts = await screen.findByRole('navigation', { name: 'Email sections' });
     expect(within(parts).getByRole('button', { name: /Connection/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(parts).getByRole('button', { name: 'Settings' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Change this in Team Access Levels' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this in Team access levels' }));
     expect(selectedTab()).toBe('People & access');
-    expect(scrolled).toEqual(['Team Access Levels']);
+    expect(scrolled).toEqual(['Team access levels']);
   });
 
   it('has the monthly AI budget with the daily one', async () => {
@@ -180,7 +180,7 @@ describe('the admin page', () => {
     // ...and nowhere else: the AI models on the AI & budget tab are the editing ones only
     fireEvent.click(screen.getByRole('tab', { name: 'AI & budget' }));
     const budget = screen.getByRole('tabpanel');
-    expect(await within(budget).findByLabelText('Chat & Editing Model')).toBeTruthy();
+    expect(await within(budget).findByLabelText('Chat and editing model')).toBeTruthy();
     expect(within(budget).queryByText('Halley Help Model')).toBeNull();
     expect(document.querySelectorAll('#admin-help-model')).toHaveLength(1);
   });

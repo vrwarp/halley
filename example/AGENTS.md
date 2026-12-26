@@ -22,7 +22,7 @@ This repository is an **Astro 5 + Tailwind CSS v4** static website configured fo
 
 ## 2. Visual Design Language
 
-- **Neutral monochrome wireframe baseline:** System fonts (`font-sans`, `font-serif`, `font-mono`) with a clean black/white/neutral palette (`neutral-950` dark chrome with seamless overscroll, `neutral-50` page body, white clickable cards) designed to be rebranded cleanly.
+- **Neutral monochrome wireframe baseline:** System fonts (`font-sans`, `font-serif`, `font-mono`) with a clean black/white/neutral palette (`neutral-950` dark chrome with matching overscroll, `neutral-50` page body, white clickable cards) designed to be rebranded cleanly.
 - **Clickable-card discipline:** Use bordered white cards (`rounded-xl border border-neutral-300 bg-white`) strictly for clickable `<a>` links. Use hairline-ruled splits (`divide-y divide-neutral-300 border-y border-neutral-300`) and left-accented callouts (`border-l-2 border-neutral-950 pl-6`) for non-clickable informational content.
 
 ## 3. SEO & Metadata

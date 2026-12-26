@@ -26,7 +26,7 @@ describe('what Halley did, in plain words', () => {
 
     const held = ((await (await cp.app.request('/api/email/held', { headers: { Cookie: users.pastor.cookie } })).json()) as { held: Array<{ subject: string; why: string; spoof: boolean }> }).held;
     expect(held.find((h) => h.subject === 'VBS dates')!.why).toBe("Halley doesn't know this address.");
-    expect(held.find((h) => h.spoof)!.why).toBe("This may be a fake. It uses pastor@church.org, but wasn't sent from your Microsoft 365. Ask that person before doing anything with it.");
+    expect(held.find((h) => h.spoof)!.why).toBe("This may be a fake. It uses pastor@church.org, but it wasn't sent from your Microsoft 365. Ask that person before doing anything with it.");
   });
 
   it('says what a dry run would have done, and who decided', () => {

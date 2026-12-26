@@ -443,7 +443,7 @@ export function createLlmProxyHandler(
           type: 'error',
           error: {
             type: 'rate_limit_error',
-            message: `Daily AI budget ($${totalAllowanceUsd.toFixed(2)}) reached. Ask an admin to grant extra allowance to keep sending requests.`,
+            message: `Daily AI budget ($${totalAllowanceUsd.toFixed(2)}) reached. Ask an admin to grant extra allowance to keep sending messages.`,
           },
         },
         429,
@@ -525,7 +525,7 @@ export function createLlmProxyHandler(
             type: 'error',
             error: {
               type: 'api_error',
-              message: `Upstream LLM response headers timed out after ${Math.round(headersTimeoutMs / 1000)}s.`,
+              message: `The assistant took too long to respond (${Math.round(headersTimeoutMs / 1000)}s). Please try again.`,
             },
           },
           504,
@@ -584,7 +584,7 @@ export function createLlmProxyHandler(
             error: {
               type: 'rate_limit_error',
               code: 'opencode_go_quota_exceeded',
-              message: `${OPENCODE_GO_QUOTA_EXCEEDED_TEXT} (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin -> Models.`,
+              message: `${OPENCODE_GO_QUOTA_EXCEEDED_TEXT} (5-hour, weekly, or monthly plan limit reached). Wait for the window to reset or ask an admin to switch models in Admin → Models.`,
             },
           },
           429,
@@ -769,7 +769,7 @@ export function createLlmProxyHandler(
               type: 'error',
               error: {
                 type: 'api_error',
-                message: `Upstream LLM stream timed out after ${Math.round(streamIdleTimeoutMs / 1000)}s of inactivity.`,
+                message: `The assistant stopped responding after ${Math.round(streamIdleTimeoutMs / 1000)}s. Please try again.`,
               },
             });
             const prefix = lineBuf.length > 0 ? '\n\n' : '';

@@ -199,7 +199,7 @@ export function register(
             browserWs.send(
               JSON.stringify({
                 type: 'error',
-                message: 'This session is read-only. You do not have permission to send messages.',
+                message: 'This draft is read-only. You do not have permission to send messages.',
               }),
             );
           }
@@ -227,7 +227,7 @@ export function register(
           browserWs.send(
             JSON.stringify({
               type: 'error',
-              message: 'Workspace is still starting — too many queued messages.',
+              message: 'Your draft is still starting. Wait a moment before sending more messages.',
             }),
           );
         }
@@ -262,11 +262,12 @@ export function register(
           }
         });
         runnerWs.on('error', (err) => {
+          ignore(err, 'chat ws: runner socket error', { sessionId }, 'debug');
           if (browserWs.readyState === WebSocket.OPEN) {
             browserWs.send(
               JSON.stringify({
                 type: 'error',
-                message: `Workspace connection error: ${err.message}`,
+                message: 'Lost connection to your draft. Reconnecting…',
               }),
             );
           }
@@ -316,8 +317,8 @@ export function register(
                 progress: {
                   stage: 'error',
                   message: err.oom
-                    ? 'Workspace ran out of memory'
-                    : 'Workspace paused after repeated crashes',
+                    ? 'Your draft ran out of memory.'
+                    : 'Your draft was paused after stopping repeatedly.',
                   detail: err.message,
                   startedAt: now,
                   updatedAt: now,
@@ -331,7 +332,7 @@ export function register(
           browserWs.send(
             JSON.stringify({
               type: 'error',
-              message: err instanceof Error ? err.message : 'Workspace failed to connect',
+              message: err instanceof Error ? err.message : 'Could not connect to your draft.',
             }),
           );
         }

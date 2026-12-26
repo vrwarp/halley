@@ -357,7 +357,7 @@ describe('curated typography & style presets', () => {
         expect(blocked.ok).toBe(false);
         if (!blocked.ok) {
           expect(blocked.code).toBe(422);
-          expect(blocked.error).toContain('<style>');
+          expect(blocked.error).toContain('page stylesheet');
         }
 
         // Unlocked property (textSize) still succeeds

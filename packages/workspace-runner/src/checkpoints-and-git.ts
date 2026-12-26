@@ -583,7 +583,7 @@ export async function createCheckpoint(
   return withRepoGitLock(repoRoot, async () => {
     if (await readSyncIntent(repoRoot)) {
       // Never commit an un-advanced merged tree as a plain user edit (W4)
-      throw new CheckpointError('An interrupted live-site update could not be recovered; refusing to checkpoint.');
+      throw new CheckpointError('An interrupted live-site update could not be recovered; could not save a restore point.');
     }
     if (await hasUnmergedGitState(repoRoot, opts)) {
       return null;
@@ -1120,7 +1120,7 @@ export async function revertSingleFile(
       await fs.rm(path.join(repoRoot, relPath), { force: true });
       await gitUnlocked(repoRoot, ['rm', '-f', '--ignore-unmatch', relPath]);
     }
-    await createCheckpoint(repoRoot, `Revert ${relPath}`, identity);
+    await createCheckpoint(repoRoot, `Reverted ${relPath}`, identity);
   });
 }
 
@@ -1349,7 +1349,7 @@ export async function commitVirtualMergeResolution(
   },
 ): Promise<{ ok: true; mergeCommitSha: string } | { ok: false; error: string }> {
   return withRepoGitLock(repoRoot, async () => {
-    await createCheckpoint(repoRoot, 'Save edits before applying merge', opts.identity);
+    await createCheckpoint(repoRoot, 'Saved edits before applying update', opts.identity);
     const currentHeadRes = await gitUnlocked(repoRoot, ['rev-parse', 'HEAD']);
     const currentHeadSha = currentHeadRes.stdout.trim();
     if (!currentHeadSha) {
@@ -1665,7 +1665,7 @@ export async function startRevertCommits(
         status: 'conflict',
         revertedCommits,
         conflictedFiles: [],
-        error: res.stderr || 'Could not revert the selected commit.',
+        error: res.stderr || 'Could not undo the selected publication.',
       };
     }
     return { status: 'conflict', revertedCommits, conflictedFiles, preRevertSha };

@@ -55,22 +55,22 @@ const STEPS: Array<{ key: string; label: string; detail?: string }> = [
   {
     key: 'rebasing',
     label: 'Updating with latest live site',
-    detail: 'Making sure your draft includes any recent updates to the live website.',
+    detail: 'Making sure your draft includes any recent updates to the live site.',
   },
   {
     key: 'verifying',
     label: 'Checking links & pages',
-    detail: 'Checking every page for broken links, images, and search details.',
+    detail: "Checking every page's links, images, and search details.",
   },
   {
     key: 'waiting_ci',
     label: 'Running final checks',
-    detail: 'Completing final automated checks before updating the live website.',
+    detail: 'Completing final automated checks before updating the live site.',
   },
   {
     key: 'deploying_pages',
     label: 'Publishing to your website (~1 min)',
-    detail: 'Updating your live website so visitors see your changes.',
+    detail: 'Updating your live site so visitors see your changes.',
   },
   {
     key: 'published',
@@ -82,7 +82,7 @@ const PROPOSE_STEPS: Array<{ key: string; label: string; detail?: string }> = [
   {
     key: 'syncing',
     label: 'Updating with latest live site',
-    detail: 'Making sure your proposal includes any recent updates to the live website.',
+    detail: 'Making sure your proposal includes any recent updates to the live site.',
   },
   {
     key: 'verifying',
@@ -406,7 +406,7 @@ export function PublishModal({
   // changes in plain words. It is still what gets sent as the publish summary.
   const summaryNote =
     includedCards.length === 0
-      ? 'No file changes selected yet.'
+      ? 'No changes selected yet.'
       : isUndoMode && !hasExcludedFiles && session.revertReason
         ? `Undo publication: ${session.revertReason}`
         : null;
@@ -476,7 +476,7 @@ export function PublishModal({
       setProposeError(
         err instanceof Error
           ? err.message
-          : 'Could not send proposal for review. Please try again.',
+          : "Couldn't send your proposal for review. Try again.",
       );
       setProposePhase('failed');
     }
@@ -628,23 +628,23 @@ export function PublishModal({
             <h2 className="text-base font-semibold text-stone-900">
               {isProposeMode
                 ? isUndoMode
-                  ? 'Review & Send Undo Proposal'
+                  ? 'Review & send undo proposal'
                   : isResubmit
-                    ? 'Review & Resubmit Proposal'
-                    : 'Review & Send Proposal'
+                    ? 'Review & resubmit proposal'
+                    : 'Review & send proposal'
                 : isPublished
-                  ? 'Published to Live Site'
+                  ? 'Published to live site'
                   : isDeployFailed
-                    ? 'Waiting for Your Website to Update'
+                    ? 'Waiting for your website to update'
                     : isUndoMode
-                      ? 'Review & Undo Publication'
-                      : 'Review & Publish Changes'}
+                      ? 'Review & undo publication'
+                      : 'Review & publish changes'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label={isProposeMode ? 'Close proposal modal' : 'Close publish modal'}
+            aria-label="Close"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
           >
             <X className="h-4 w-4" />
@@ -764,8 +764,8 @@ export function PublishModal({
                     />
                   </div>
                   <p className="border-l-2 border-stone-300 pl-3 text-xs leading-relaxed text-stone-600">
-                    Your changes won&apos;t go live until an editor approves and publishes them. While
-                    pending review, your draft is paused — you can withdraw anytime to keep editing.
+                    Your changes won&apos;t go live until an editor approves and publishes them. Your
+                    draft is paused while under review, and you can withdraw it anytime to keep editing.
                   </p>
                 </>
               )}
@@ -862,7 +862,7 @@ export function PublishModal({
                   <p className="text-[11px] leading-relaxed text-stone-500">
                     {isProposeMode
                       ? 'Usually takes about a minute. Every page and link is checked before your proposal is sent.'
-                      : 'Usually takes 1–2 minutes. Every page and link is checked before updating the live website.'}
+                      : 'Usually takes 1–2 minutes. Every page and link is checked before updating the live site.'}
                   </p>
                 )}
               </div>
@@ -897,7 +897,7 @@ export function PublishModal({
                 <div>
                   <p className="font-semibold">Waiting for your website to update</p>
                   <p className="mt-1 text-xs text-stone-600">
-                    Your changes are saved. Halley is confirming they appear on your live website.
+                    Your changes are saved. Halley is confirming they appear on your live site.
                   </p>
                 </div>
               </div>
@@ -944,7 +944,7 @@ export function PublishModal({
                     {isProposeMode
                       ? "Couldn't send for review just yet"
                       : isTransientFailure
-                        ? 'Temporary publishing hiccup'
+                        ? "Couldn't publish right now"
                         : "Couldn't publish just yet"}
                   </p>
                   <p className="mt-1 text-xs text-amber-900">
@@ -953,7 +953,7 @@ export function PublishModal({
                         ? 'A page check found an issue. Fix it first so editors receive a clean, ready-to-publish proposal.'
                         : isTransientFailure
                           ? 'Your edits are safe — please try publishing again in a moment.'
-                          : "That didn't work. Your changes are still in your draft; Get help can look into it with you.")}
+                          : "That didn't work. Your changes are still in your draft. Choose Get help to look into it.")}
                   </p>
                 </div>
               </div>
@@ -1017,7 +1017,7 @@ export function PublishModal({
                       }}
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100/60"
                     >
-                      Ask Halley to fix
+                      Ask Halley to fix it
                     </button>
                   </>
                 ) : (
@@ -1040,7 +1040,7 @@ export function PublishModal({
                       }}
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-stone-800"
                     >
-                      Ask Halley to fix
+                      Ask Halley to fix it
                     </button>
                     <button
                       type="button"
@@ -1081,12 +1081,16 @@ export function PublishModal({
                 onClick={() => setShowDetails(!showDetails)}
                 className="underline hover:text-stone-800"
               >
-                {showDetails ? 'Hide GitHub details' : 'GitHub details'}
+                {showDetails ? 'Hide update details' : 'Update details'}
               </button>
               {showDetails && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
-                  <span className="truncate">Branch: {session.workingBranch}</span>
-                  <span>·</span>
+                  {persona === 'developer' && (
+                    <>
+                      <span className="truncate">Branch: {session.workingBranch}</span>
+                      <span>·</span>
+                    </>
+                  )}
                   <a
                     href={prUrl}
                     target="_blank"
@@ -1192,10 +1196,10 @@ export function PublishModal({
                     : isInFlight
                       ? 'Publishing…'
                       : isUndoMode && !hasExcludedFiles
-                        ? 'Publish Undo to Live Site'
+                        ? 'Publish undo to live site'
                         : isUndoMode && hasExcludedFiles
-                          ? 'Publish Selected Changes'
-                          : 'Publish to Live Site'}
+                          ? 'Publish selected changes'
+                          : 'Publish to live site'}
                 </button>
               )}
             </>

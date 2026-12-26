@@ -151,7 +151,7 @@ describe('parseGoogleUrl', () => {
   it('words a refused folder as one sentence for the link field, and as a heading and body for the notice', () => {
     const folder = parseGoogleUrl('https://drive.google.com/drive/folders/1OWMBYUc4jfj2ZtECoo0Jb3zj3Q7j3mL-');
     expect(folder && !folder.supported && folder.message).toBe(
-      "Google Drive folders aren't supported — please paste a link to a single file instead.",
+      "Google Drive folders aren't supported. Paste a link to a single file instead.",
     );
     expect(DRIVE_FOLDER_NOTICE_TITLE).toBe("Google Drive folders aren't supported");
     expect(DRIVE_FOLDER_NOTICE_BODY).toBe('Paste a link to a single file instead.');
@@ -180,6 +180,6 @@ describe('extractGoogleUrlsFromText', () => {
 
   it('formats friendly labels', () => {
     expect(friendlyGoogleKind('doc')).toBe('Google Doc');
-    expect(friendlyGoogleKind('drive_file')).toBe('Drive File');
+    expect(friendlyGoogleKind('drive_file')).toBe('Google Drive file');
   });
 });

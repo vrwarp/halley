@@ -43,8 +43,8 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
     const ownedPause = !ctx.currentPreviewPaused;
     if (ownedPause) {
       ctx.currentPreviewPaused = true;
-      ctx.currentPreviewPauseReason = 'Restarting preview server…';
-      broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+      ctx.currentPreviewPauseReason = 'Restarting preview…';
+      broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview…' });
     }
     try {
       await astroManager.restart();
@@ -263,11 +263,11 @@ export function registerSessionRoutes(app: Hono, ctx: RunnerContext): void {
   });
 
   app.post('/internal/promote/apply', async (c) => {
-    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Session is not editable' }, 403);
+    if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'This draft is read-only.' }, 403);
     const body = (await readJsonBodyOrEmpty(c)) as { applyPrompt?: string };
     const applyPrompt = body.applyPrompt?.trim();
     if (!applyPrompt) return c.json({ error: 'Missing applyPrompt' }, 400);
-    if (!ctx.piRuntime) return c.json({ error: 'AI runtime not ready' }, 503);
+    if (!ctx.piRuntime) return c.json({ error: 'The assistant is not ready yet.' }, 503);
     await ctx.piRuntime.submitUserInput({
       requestId: ctx.randomUUID(),
       text: applyPrompt,

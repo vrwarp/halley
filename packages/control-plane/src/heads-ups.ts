@@ -41,12 +41,12 @@ export function computeHeadsUps(changes: Array<{ path: string; diff?: string }>,
     if (/<script\b[^>]*\bsrc\s*=\s*["']?https?:/i.test(text) || /<iframe\b/i.test(text) || /<embed\b|<object\b/i.test(text)) {
       out.push({ kind: 'external_code', file: ch.path, message: 'This adds code or an embedded frame from another site.' });
     } else if (/\son[a-z]+\s*=\s*["']/i.test(text) || /javascript:/i.test(text)) {
-      out.push({ kind: 'external_code', file: ch.path, message: 'This adds inline script handlers.' });
+      out.push({ kind: 'external_code', file: ch.path, message: 'This adds code that runs when visitors click or interact with the page.' });
     }
   }
   for (const [d, file] of addedDomains) {
     if (removedDomains.has(d)) continue;
-    out.push({ kind: 'new_domain', file, message: `New outside website linked: ${d}` });
+    out.push({ kind: 'new_domain', file, message: `This adds a link to another site: ${d}` });
   }
   // One message per kind+text
   const seen = new Set<string>();

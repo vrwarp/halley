@@ -48,7 +48,7 @@ type View = { kind: 'thinking' } | { kind: 'card'; card: HelpAgentCard; n: numbe
 
 /** Why sending didn't go, in plain words. */
 export function failedWords(why: 'away' | 'full'): string {
-  return why === 'full' ? "Halley's server is out of room just now. Try again in a little while." : "Couldn't reach Halley. Try again.";
+  return why === 'full' ? "Halley's server is out of space right now. Try again in a little while." : "Halley's server didn't answer. Try again.";
 }
 
 /** Recent intents and screens, oldest first (`screen:editor`, `intent:publish.open`). */
@@ -196,7 +196,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, hidden =
       tried.current = [...tried.current, `${id}: ${rec.outcome}`];
     } catch (err) {
       console.warn('[halley] help: the repair did not run', err);
-      result = `${HELP_REPAIR_LABELS[id]}: it didn't run.`;
+      result = `${HELP_REPAIR_LABELS[id]} didn't run.`;
       tried.current = [...tried.current, `${id}: did_not_run`];
     }
     setRepairing(false);
@@ -296,7 +296,7 @@ export function HelpSheet({ request, place, status, onClose, navigator, hidden =
                 }}
               >
                 <label className="text-sm" style={{ color: C.soft }} htmlFor="help-typed">
-                  Type it instead
+                  Type a reply instead
                 </label>
                 <div className="flex gap-2">
                   <input id="help-typed" data-testid="help-typed" value={reply} maxLength={1000} onChange={(e) => setReply(e.target.value)} className="min-h-11 flex-1 rounded-2xl border bg-white px-4 text-base" style={{ borderColor: C.border }} />

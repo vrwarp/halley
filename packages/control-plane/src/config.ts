@@ -191,7 +191,7 @@ function validateHttpUrl(name: string, raw: string): string {
     throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected a valid http(s) URL`);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected http:// or https:// URL`);
+    throw new ConfigError(`Invalid ${name}=${JSON.stringify(raw)}: expected an http:// or https:// URL`);
   }
   return cleaned;
 }

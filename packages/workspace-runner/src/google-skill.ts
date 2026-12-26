@@ -51,10 +51,10 @@ Halley pre-processes Google Docs, Sheets, Slides, Forms, and single Drive files 
      - \`intent=extract\`: Convert the downloaded/staged file (\`path=\` / \`contentPreview=\` / \`stagedId=\`) into native Astro markup or site assets.
      - \`intent=link\`: Add a clean external link or call-to-action button pointing to \`viewUrl\` (\`target="_blank" rel="noopener noreferrer"\`).
 2. **Never Embed Private or Broken Links in an \`<iframe>\`:**
-   - If \`visibility=private\`, \`not_found\`, or \`error\`, **never** render an \`<iframe>\` (visitors will see an ugly Google sign-in wall or 404).
+   - If \`visibility=private\`, \`not_found\`, or \`error\`, **never** render an \`<iframe>\` (visitors will see a Google sign-in wall or 404).
    - If the user chose \`intent=link\` for a private resource, render an external link to \`viewUrl\` and note in plain English that visitors will need Google permission / sign-in.
    - If the user asked to embed a \`private\` resource, explain warmly that the file is currently private in Google, remind them to set **Share → Anyone with the link (Viewer)** and click **Re-check access** on the chip, and do not add a broken iframe.
-3. **Prefer the Site's Existing Embed Wrapper Component (e.g. \`EmbedFrame.astro\`):**
+3. **Prefer the Site's Existing Embed Wrapper Component (e.g., \`EmbedFrame.astro\`):**
    - Before pasting a raw \`<iframe>\`, check if the repository has \`src/components/EmbedFrame.astro\` (or a similar wrapper).
    - If \`EmbedFrame.astro\` exists, import and use it so the embed matches the site's header bar, border radius, and "Open in new tab" link:
      \`\`\`astro
@@ -72,7 +72,7 @@ const KIND_PLAYBOOKS: Record<GoogleResourceKind, string> = {
 - **When \`intent=extract\` (Import text / build page content from Doc):**
   - Halley has already exported the document as Markdown/text and saved it at \`path="..."\` (with the first 4,000 chars in \`contentPreview\`).
   - If \`contentPreview\` was truncated, call \`read\` on the exact \`path\` from \`[Google Resource Detail]\` to read the complete document.
-  - Convert the document's headings, paragraphs, lists, quotes, and tables into clean, semantic Astro markup matching the site's typography and layout system—never dump raw unstyled Markdown into an \`.astro\` file, and preserve all factual content without abridgement.
+  - Convert the document's headings, paragraphs, lists, quotes, and tables into clean, semantic Astro markup matching the site's typography and layout system — never dump raw unstyled Markdown into an \`.astro\` file, and preserve all factual content without abridgment.
 - **When \`intent=embed\` (Embed live Google Doc):**
   - Use \`embedUrl\` (\`https://docs.google.com/document/d/{id}/preview\` or \`/pub?embedded=true\`) inside \`<EmbedFrame>\` (or a responsive iframe with \`heightClass="h-[680px]"\`) and set \`openHref={viewUrl}\`.`,
 
@@ -96,7 +96,7 @@ const KIND_PLAYBOOKS: Record<GoogleResourceKind, string> = {
 - **When \`intent=embed\` (Embedded registration / contact / survey form):**
   - Always use \`embedUrl\` ending in \`/viewform?embedded=true\` (Halley has already resolved any \`forms.gle\` shortlink to its canonical embeddable URL).
   - Use \`<EmbedFrame src={embedUrl} openHref={viewUrl} title="..." heightClass="h-[640px]" />\` (or \`h-[720px]\` for longer forms) so mobile visitors also have an easy "Open in new tab" fallback link.
-  - If \`warnings\` notes that the form is **closed** (\`visibility=closed\`) or contains a **file-upload question** (which requires Google sign-in), mention that gently in your reply to the editor.
+  - If \`warnings\` notes that the form is **closed** (\`visibility=closed\`) or contains a **file-upload question** (which requires Google sign-in), mention that gently in your reply to the user.
 - **When \`intent=link\`:**
   - Render a clear call-to-action button or link to \`viewUrl\` (\`target="_blank" rel="noopener noreferrer"\`).`,
 
@@ -106,7 +106,7 @@ const KIND_PLAYBOOKS: Record<GoogleResourceKind, string> = {
   - Always call \`process_image\` with the provided \`stagedId\` to optimize and save the photo as a \`.webp\` under \`public/images/...\` and reference it via the site's \`url('/images/...')\` helper.
 - **Drive PDFs & Documents (\`mime=application/pdf\` or office files):**
   - **When \`intent=embed\`**: Embed the Drive preview viewer using \`embedUrl\` (\`https://drive.google.com/file/d/{id}/preview\`) via \`<EmbedFrame src={embedUrl} openHref={viewUrl} title="..." heightClass="h-[640px]" />\`.
-  - **When \`intent=extract\` (Host file directly on the site)**: If the file was staged at \`path="..."\`, you can copy a PDF into \`public/documents/<slug>.pdf\` (using \`bash\` \`cp\`) and link/embed it locally via \`url('/documents/<slug>.pdf')\`, or extract its text to build page content.
+  - **When \`intent=extract\` (Host file directly on the site)**: If the file was staged with a \`stagedId\`, call \`stage_to_public\` to copy a PDF into \`public/documents/<slug>.pdf\` and link/embed it locally via \`url('/documents/<slug>.pdf')\`, or extract its text from \`path="..."\` to build page content.
   - **When \`intent=link\`**: Add a clean download/view link to \`viewUrl\`.`,
 };
 
@@ -126,7 +126,7 @@ export function buildGoogleWorkspaceSkillPrompt(
     }
   }
   sections.push(
-    '## Copy & host_file Tool\n- When `intent=extract` on a staged PDF or downloadable file (`path="..."`) and the user wants visitors to download it directly from the site without relying on Google Drive, call the `stage_to_public` tool with `stagedId` and `destPath` (e.g. `public/documents/retreat-packet.pdf`) so it is tracked as a clean file mutation.',
+    '## Hosting Files with `stage_to_public`\n- When `intent=extract` on a staged PDF or downloadable file (`stagedId` / `path="..."`) and the user wants visitors to download it directly from the site without relying on Google Drive, call the `stage_to_public` tool with `stagedId` and `destPath` (e.g., `public/documents/retreat-packet.pdf`) so it is tracked as a clean file mutation.',
   );
   return sections.join('\n\n');
 }

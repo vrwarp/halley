@@ -98,10 +98,10 @@ describe('PublishModal', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const view = renderModal();
     await act(async () => {});
-    fireEvent.click(await screen.findByText('Publish to Live Site'));
+    fireEvent.click(await screen.findByText('Publish to live site'));
     const card = await screen.findByTestId('publish-error-card');
     // The card's Try again is the one way to publish again: the bottom bar does not repeat it
-    expect(screen.queryByText('Publish to Live Site')).toBeNull();
+    expect(screen.queryByText('Publish to live site')).toBeNull();
     expect(footerLabels(view)).toEqual(['Close']);
     expect(card.textContent).toContain("That didn't work.");
     expect(card.textContent).toContain("You didn't break anything.");
@@ -258,7 +258,7 @@ describe('PublishModal', () => {
     expect(screen.getByText('What changed (1)')).toBeTruthy();
     expect(screen.queryByText(/Updated 1 file/)).toBeNull();
     await act(async () => {
-      fireEvent.click(screen.getByText('Publish to Live Site'));
+      fireEvent.click(screen.getByText('Publish to live site'));
     });
     expect(publish).toHaveBeenCalledWith('s1', 'Homepage tweaks', 'Updated 1 file: index.astro.', { excludePaths: undefined, background: true });
     // While publishing, the title stands alone too
@@ -269,7 +269,7 @@ describe('PublishModal', () => {
   it('still says so under the title when nothing is selected', async () => {
     renderModal();
     await act(async () => {});
-    expect(screen.getByText('No file changes selected yet.')).toBeTruthy();
+    expect(screen.getByText('No changes selected yet.')).toBeTruthy();
   });
 
   it('a failed publish has one button to publish again, in the failure card, with Get help beside it', async () => {
@@ -289,9 +289,9 @@ describe('PublishModal', () => {
       </HelpContext.Provider>,
     );
     await act(async () => {});
-    expect(screen.getByText("That didn't work. Your changes are still in your draft; Get help can look into it with you.")).toBeTruthy();
+    expect(screen.getByText("That didn't work. Your changes are still in your draft. Choose Get help to look into it.")).toBeTruthy();
     expect(screen.getAllByText('Try publishing again')).toHaveLength(1);
-    expect(screen.queryByText('Publish to Live Site')).toBeNull();
+    expect(screen.queryByText('Publish to live site')).toBeNull();
     expect(footerLabels(view)).toEqual(['Close']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Get help' }));
@@ -315,7 +315,7 @@ describe('PublishModal', () => {
     expect(screen.getByText('Changes being sent (1)')).toBeTruthy();
     expect(screen.queryByText(/Changes being published/)).toBeNull();
     expect(screen.getByText('Usually takes about a minute. Every page and link is checked before your proposal is sent.')).toBeTruthy();
-    expect(screen.queryByText(/before updating the live website/)).toBeNull();
+    expect(screen.queryByText(/before updating the live site/)).toBeNull();
     expect(footerLabels(view)).toEqual(['Continue in background', 'Checking…']);
     fireEvent.click(screen.getByText('Continue in background'));
     expect(onClose).toHaveBeenCalled();
@@ -330,24 +330,31 @@ describe('PublishModal', () => {
     expect(screen.getByText('Undo publication: Wrong Easter date')).toBeTruthy();
     expect(screen.getByText('Want to undo only part of a page? Close this window and tell Halley in the chat what to keep.')).toBeTruthy();
     expect(screen.queryByText(/Edit \/ partial undo in chat/)).toBeNull();
-    expect(footerLabels(view)).toEqual(['Close', 'Publish Undo to Live Site']);
+    expect(footerLabels(view)).toEqual(['Close', 'Publish undo to live site']);
     fireEvent.click(screen.getByText('Close'));
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('calls the branch and GitHub link "GitHub details", and a stuck update\'s error "Update details"', async () => {
+  it('calls both the GitHub link disclosure and a stuck update\'s error "Update details", hiding branch names outside developer mode', async () => {
     const withPr = { ...session, prUrl: 'https://github.com/org/site/pull/7' } as unknown as EditorSessionDto;
     const first = renderModal(vi.fn(), null, { session: withPr });
     await act(async () => {});
     expect(screen.queryByText('Technical details')).toBeNull();
-    fireEvent.click(screen.getByText('GitHub details'));
-    expect(screen.getByText('Branch: halley/s1')).toBeTruthy();
-    expect(screen.getByText('Hide GitHub details')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Update details' }));
+    expect(screen.queryByText('Branch: halley/s1')).toBeNull();
+    expect(screen.getByText('View on GitHub')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide update details' })).toBeTruthy();
     first.unmount();
+
+    const dev = renderModal(vi.fn(), null, { session: withPr, persona: 'developer' });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Update details' }));
+    expect(screen.getByText('Branch: halley/s1')).toBeTruthy();
+    dev.unmount();
 
     renderModal(vi.fn(), { state: 'failed_deploy', error: 'Pages build timed out' }, { session: withPr });
     await act(async () => {});
-    expect(screen.getByText('Update details')).toBeTruthy();
+    expect(screen.getByText('Pages build timed out').closest('details')!.querySelector('summary')!.textContent).toBe('Update details');
     expect(screen.queryByText('Technical details')).toBeNull();
   });
 

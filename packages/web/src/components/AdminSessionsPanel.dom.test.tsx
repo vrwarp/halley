@@ -67,7 +67,7 @@ describe("the admin list of everyone's drafts and chats", () => {
     fireEvent.click(within(openMenu('Easter notice')).getByRole('menuitem', { name: 'Delete draft…' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete draft?' });
     expect(dialog.textContent).toContain(
-      'This removes Easter notice for good: its conversation and any changes that were not published. Changes already published stay on your live site.',
+      'This removes Easter notice, its conversation, and any unpublished changes for good. Changes already published stay on your live site.',
     );
     expect(dialog.textContent).not.toMatch(/session|workspace/i);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete draft' }));
@@ -81,7 +81,7 @@ describe("the admin list of everyone's drafts and chats", () => {
 
     fireEvent.click(within(openMenu('Service times question')).getByRole('menuitem', { name: 'Delete chat…' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete chat?' });
-    expect(dialog.textContent).toContain('This removes Service times question and its conversation for good. Your live site won’t be affected.');
+    expect(dialog.textContent).toContain("This removes Service times question and its conversation for good. Your live site won't be affected.");
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete chat' }));
     await waitFor(() => expect(onDeleteSession).toHaveBeenCalledWith('c1'));
   });

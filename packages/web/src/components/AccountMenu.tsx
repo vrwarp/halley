@@ -135,7 +135,7 @@ export function AccountMenu({
       {open && (
         <div
           role="menu"
-          aria-label="Account and workspace options"
+          aria-label="Account options"
           className="absolute right-0 z-30 mt-2 max-h-[calc(100dvh-5rem)] w-[264px] overflow-y-auto rounded-2xl border border-[#E7E5E4] bg-white shadow-xl"
         >
           {/* Identity header */}
@@ -213,7 +213,7 @@ export function AccountMenu({
                         1
                       </span>
                       <span className="flex items-center gap-1">
-                        Tap <Share className="inline h-3.5 w-3.5 text-stone-800" /> <strong>Share</strong>
+                        Tap <Share className="inline h-3.5 w-3.5 text-stone-800" /> <strong>Share</strong> in Safari
                       </span>
                     </li>
                     <li className="flex items-center gap-2">

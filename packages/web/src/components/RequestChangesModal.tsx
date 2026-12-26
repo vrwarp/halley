@@ -23,7 +23,7 @@ export function RequestChangesModal({ session, onClose, onSent }: Props) {
       const { session: updated } = await api.requestProposalChanges(session.id, feedback.trim());
       onSent(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send feedback right now.');
+      setError(err instanceof Error ? err.message : "Couldn't send feedback right now.");
     } finally {
       setSubmitting(false);
     }

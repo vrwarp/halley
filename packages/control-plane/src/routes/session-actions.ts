@@ -14,7 +14,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const rawBody = await readJsonObject(c);
     const parsed = PublishRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message || 'Invalid publish request' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message || 'Could not read the publish details.' }, 400);
     }
     const body = parsed.data;
     db.updateSession(check.session.id, { published_by_user_id: check.user.id });
@@ -31,11 +31,11 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.post('/api/sessions/:id/prompt', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const visible = db.getVisibleSession(c.req.param('id')!, user);
-    if (!visible) return c.json({ error: 'Not found' }, 404);
+    if (!visible) return c.json({ error: 'Not found.' }, 404);
     let session = visible;
     if (visible.kind === 'browse') {
       if (!canChatSession(visible, user)) {
-        return c.json({ error: 'This session is read-only. You do not have permission to send messages.' }, 403);
+        return c.json({ error: 'This draft is read-only. You do not have permission to send messages.' }, 403);
       }
     } else {
       const check = await requireSessionEdit(c);
@@ -64,7 +64,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
   app.get('/api/sessions/:id/transcript', auth.requireAuth, async (c) => {
     const user = c.get('user');
     const s = db.getVisibleSession(c.req.param('id')!, user);
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const parentSession = s.parent_session_id ? db.getVisibleSession(s.parent_session_id, user) : null;
     const parentArchive = parentSession ? db.getSessionArchive(parentSession.id) : null;
     const priorThread =
@@ -120,7 +120,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
       }
       return c.json(
         {
-          error: 'Workspace is not running',
+          error: 'Your draft is not running.',
           status: s.status,
           bootProgress: driver.getBootProgress?.(s.id) ?? null,
           priorThread,
@@ -150,7 +150,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         .catch((reconcileErr) => ignore(reconcileErr, 'transcript: reconcile failed', { sessionId: s.id }, 'debug'));
       return c.json(
         {
-          error: 'Workspace is not reachable',
+          error: 'Could not reach your draft right now.',
           status: s.status,
           bootProgress: driver.getBootProgress?.(s.id) ?? null,
           priorThread,
@@ -162,7 +162,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
 
   app.get('/api/sessions/:id/debug-trace', auth.requireAuth, async (c) => {
     const s = db.getVisibleSession(c.req.param('id')!, c.get('user'));
-    if (!s) return c.json({ error: 'Not found' }, 404);
+    if (!s) return c.json({ error: 'Not found.' }, 404);
     const recentLogs =
       (await driver.getSessionLogs?.(s.id).catch((err) => {
         ignore(err, 'debug-trace: reading session logs failed', { sessionId: s.id }, 'debug');
@@ -178,7 +178,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         });
         if (!zip.ok) {
           await zip.body?.cancel();
-          return c.json({ error: `The workspace could not build the trace file (HTTP ${zip.status})` }, 502);
+          return c.json({ error: 'Could not build the diagnostic file right now.' }, 502);
         }
         return new Response(zip.body, {
           status: 200,
@@ -191,7 +191,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
         });
       }
       const res = await runnerFetch(`${ep.runnerUrl}/internal/debug/trace`);
-      const data = (await orDefault(res.json(), { error: 'Invalid debug trace response' }, 'debug-trace: runner response is not JSON', {
+      const data = (await orDefault(res.json(), { error: 'Could not read the diagnostic trace.' }, 'debug-trace: runner response is not JSON', {
         sessionId: s.id,
       })) as Record<
         string,
@@ -201,7 +201,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     } catch (err) {
       return c.json(
         {
-          error: err instanceof Error ? err.message : 'Workspace is not running',
+          error: err instanceof Error ? err.message : 'Your draft is not running.',
           recentLogs,
         },
         503,

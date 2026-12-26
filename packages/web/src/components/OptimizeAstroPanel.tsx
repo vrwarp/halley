@@ -30,11 +30,11 @@ interface Props {
 }
 
 const PILLAR_META: Record<OptimizationPillar, { label: string }> = {
-  inline_edit: { label: '$0 Inline Editability' },
-  agent_context: { label: 'Lightweight-Model Context & Hops' },
-  source_mapping: { label: 'Source Mapping & Islands' },
-  guardrails: { label: 'Guardrails & Schemas' },
-  speed_and_ci: { label: 'Build, Assets & CI Speed' },
+  inline_edit: { label: '$0 inline editability' },
+  agent_context: { label: 'Lightweight-model context & hops' },
+  source_mapping: { label: 'Source mapping & islands' },
+  guardrails: { label: 'Guardrails & schemas' },
+  speed_and_ci: { label: 'Build, assets, and CI speed' },
 };
 
 const PILLAR_ORDER: OptimizationPillar[] = [
@@ -116,7 +116,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
         if (latest.report) setReport(latest.report);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load readiness advisor');
+          setError(err instanceof Error ? err.message : "Couldn't load the Astro site audit.");
         }
       } finally {
         if (!cancelled) setLoadingInitial(false);
@@ -146,7 +146,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
         return new Set([...prev].filter((id) => valid.has(id)));
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Repository scan failed');
+      setError(err instanceof Error ? err.message : "Couldn't scan the repository.");
     } finally {
       setScanning(false);
     }
@@ -160,7 +160,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
       const { estimate } = await api.adminOptimizeAiEstimate(report.sha);
       setAiEstimate(estimate);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not estimate Deep AI Review');
+      setError(err instanceof Error ? err.message : "Couldn't estimate the Deep AI review.");
     } finally {
       setEstimatingAi(false);
     }
@@ -176,7 +176,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
       setAiEstimate(null);
       onSpendChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Deep AI Review failed');
+      setError(err instanceof Error ? err.message : "Couldn't run the Deep AI review.");
     } finally {
       setRunningAi(false);
     }
@@ -258,7 +258,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
     } catch (err) {
       setWorkflowBranchErrors((prev) => ({
         ...prev,
-        [findingId]: err instanceof Error ? err.message : 'Failed to create the branch',
+        [findingId]: err instanceof Error ? err.message : "Couldn't create the branch.",
       }));
     } finally {
       setBranchingId(null);
@@ -277,7 +277,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
       });
       onOpenSession(session.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create Optimization Draft');
+      setError(err instanceof Error ? err.message : "Couldn't create the optimization draft.");
       setCreatingDraft(false);
     }
   };
@@ -383,11 +383,11 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                   <p className="font-medium text-stone-800">
                     {scoreDelta > 0 ? (
                       <span className="text-emerald-700">
-                        ↑ +{scoreDelta} pts since {report.previousReport.shortSha} ({report.previousReport.score} → {report.score})
+                        ↑ +{scoreDelta} {scoreDelta === 1 ? 'pt' : 'pts'} since {report.previousReport.shortSha} ({report.previousReport.score} → {report.score})
                       </span>
                     ) : scoreDelta < 0 ? (
                       <span className="text-amber-800">
-                        ↓ {scoreDelta} pts since {report.previousReport.shortSha} ({report.previousReport.score} → {report.score})
+                        ↓ {scoreDelta} {Math.abs(scoreDelta) === 1 ? 'pt' : 'pts'} since {report.previousReport.shortSha} ({report.previousReport.score} → {report.score})
                       </span>
                     ) : (
                       <span>Unchanged from {report.previousReport.shortSha} ({report.score}/100)</span>
@@ -396,7 +396,8 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                 )}
                 <p className="text-[11px] text-stone-500">
                   Commit <span className="font-mono">{report.shortSha}</span> on{' '}
-                  <span className="font-mono">{report.baseBranch}</span> · {report.metrics.astroPageCount} Astro pages
+                  <span className="font-mono">{report.baseBranch}</span> · {report.metrics.astroPageCount} Astro{' '}
+                  {report.metrics.astroPageCount === 1 ? 'page' : 'pages'}
                 </p>
               </div>
             </div>
@@ -411,7 +412,8 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                     {report.metrics.inlineEditablePct}%
                   </span>
                   <span className="text-xs text-stone-500 tabular-nums">
-                    ({report.metrics.inlineEditableElements} / {report.metrics.totalTextElements} text blocks)
+                    ({report.metrics.inlineEditableElements} / {report.metrics.totalTextElements}{' '}
+                    {report.metrics.totalTextElements === 1 ? 'text block' : 'text blocks'})
                   </span>
                 </div>
               </div>
@@ -420,7 +422,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                   <>
                     <strong className="font-medium text-emerald-800">0 avoidable locks.</strong>{' '}
                     {report.metrics.intentionalDynamicElements > 0
-                      ? `${report.metrics.intentionalDynamicElements} structured Content Collection / config expressions carry zero score penalty.`
+                      ? `${report.metrics.intentionalDynamicElements} structured Content Collection / config ${report.metrics.intentionalDynamicElements === 1 ? 'expression carries' : 'expressions carry'} zero score penalty.`
                       : 'All static copy can be edited inline at $0.'}
                   </>
                 ) : (
@@ -429,9 +431,9 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                       {report.metrics.avoidableLockedElements} avoidable locked element
                       {report.metrics.avoidableLockedElements === 1 ? '' : 's'}
                     </strong>{' '}
-                    (e.g. static prop text or nested icons).{' '}
+                    (e.g., static prop text or nested icons).{' '}
                     {report.metrics.intentionalDynamicElements > 0 &&
-                      `${report.metrics.intentionalDynamicElements} intentional Content Collection expressions are not penalized.`}
+                      `${report.metrics.intentionalDynamicElements} intentional Content Collection ${report.metrics.intentionalDynamicElements === 1 ? 'expression is' : 'expressions are'} not penalized.`}
                   </>
                 )}
               </p>
@@ -466,14 +468,14 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
             </div>
           </div>
 
-          {/* Tier 2: Deep AI Architecture Review */}
+          {/* Tier 2: Deep AI review */}
           <div className="border-b border-stone-200 pb-5">
             {report.aiReviewedAt ? (
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-stone-900">
-                      Deep AI architecture review
+                      Deep AI review
                     </span>
                     <span className="text-[11px] text-stone-500">
                       Completed {new Date(report.aiReviewedAt).toLocaleString()} · ${report.aiCostUsd.toFixed(3)}
@@ -491,17 +493,17 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                   onClick={() => void handleEstimateAi()}
                   className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50"
                 >
-                  Re-run AI review…
+                  Rerun AI review…
                 </button>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="max-w-2xl">
                   <h3 className="text-xs sm:text-sm font-semibold text-stone-900">
-                    Optional: Deep AI architecture review ({escalationModelId})
+                    Optional: Deep AI review ({escalationModelId})
                   </h3>
                   <p className="mt-0.5 text-xs text-stone-500">
-                    Spots semantic patterns AST rules can&apos;t see — repeated card blocks ready for a Content Collection, multi-hop data indirection, or missing <code className="font-mono">AGENTS.md</code> conventions. Hard-capped at ${aiCeilingUsd.toFixed(2)}.
+                    Spots semantic patterns AST rules can&apos;t see — repeated card blocks ready for a Content Collection, multi-hop data indirection, or missing <code className="font-mono">AGENTS.md</code> conventions. Hard cap: ${aiCeilingUsd.toFixed(2)}.
                   </p>
                 </div>
 
@@ -529,7 +531,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs">
                 <div className="text-stone-800">
                   <strong>{aiEstimate.modelId}</strong> · ~{aiEstimate.inputTokens.toLocaleString()} input tokens · Est.{' '}
-                  <strong>${aiEstimate.estimatedUsd.toFixed(3)}</strong> (hard ceiling ${aiEstimate.ceilingUsd.toFixed(2)})
+                  <strong>${aiEstimate.estimatedUsd.toFixed(3)}</strong> (hard cap ${aiEstimate.ceilingUsd.toFixed(2)})
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -663,7 +665,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                       {isWorkflow ? (
                         <div
                           className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-stone-100 text-stone-500"
-                          title="GitHub Workflow — create a branch for review, or copy the YAML and apply it on GitHub"
+                          title="GitHub workflow — create a branch for review, or copy the YAML and apply it on GitHub"
                         >
                           <FileCode2 className="h-3.5 w-3.5" />
                         </div>
@@ -725,7 +727,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                                 onClick={() => toggleYaml(f.id)}
                                 className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-50"
                               >
-                                {yamlOpen ? 'Hide Workflow YAML' : 'View Recommended YAML'}
+                                {yamlOpen ? 'Hide workflow YAML' : 'View recommended YAML'}
                               </button>
                               <button
                                 type="button"
@@ -737,7 +739,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                                 {copiedId === f.id ? (
                                   <>
                                     <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                    Copied!
+                                    Copied
                                   </>
                                 ) : (
                                   <>
@@ -814,7 +816,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <div>
-                <strong>Batching tip:</strong> You have {selectedAgentRefactorCount} AI structural refactors selected. Grouping <strong>3–5 AI refactors</strong> per Optimization Draft keeps diffs easy to visually verify before publishing ($0 image &amp; <code className="font-mono">.gitignore</code> fixes don&apos;t add review complexity).
+                <strong>Batching tip:</strong> You have {selectedAgentRefactorCount} AI structural refactors selected. Grouping <strong>3–5 AI refactors</strong> per optimization draft keeps diffs easy to visually verify before publishing ($0 image &amp; <code className="font-mono">.gitignore</code> fixes don&apos;t add review complexity).
               </div>
             </div>
           )}
@@ -838,7 +840,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                           : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
                       }`}
                     >
-                      {escalationModelId} (Recommended · steps back to {defaultModelId} after)
+                      {escalationModelId} (Recommended · switches back to {defaultModelId} afterward)
                     </button>
                     <button
                       type="button"
@@ -873,7 +875,7 @@ export function OptimizeAstroPanel({ onOpenSession, onSpendChanged }: Props) {
                   </>
                 ) : (
                   <>
-                    Create Optimization Draft ({selectedIds.size})
+                    Create optimization draft ({selectedIds.size})
                     <ArrowUpRight className="h-4 w-4" />
                   </>
                 )}

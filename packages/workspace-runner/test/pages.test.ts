@@ -254,7 +254,7 @@ describe('PageCreationService & verification checks', () => {
         `<urlset><url><loc>https://example.org/</loc></url></urlset>`,
       );
       const unlistedPass = await runUnlistedIntegrityCheck(tmp, '/');
-      expect(unlistedPass.output).toContain('0 hidden page(s) also kept out of navigation');
+      expect(unlistedPass.output).toContain('0 hidden pages also kept out of navigation');
       expect(unlistedPass.passed).toBe(true);
 
       // Also check placeholder detection in dist/

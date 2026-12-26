@@ -24,7 +24,7 @@ R1: two changes.
 - Rule: no more than 3 taps before something useful has happened (an answer, a workaround, or a sent report).
 
 R3: add two lines to the developer brief.
-- "What the person thinks happened" (summarised, not exported as text). Useful because the gap between belief and evidence is often the usability bug.
+- "What the person thinks happened" (summarized, not exported as text). Useful because the gap between belief and evidence is often the usability bug.
 - "How confident Help is in the goal" (confirmed by the person, or guessed).
 
 R4:
@@ -41,7 +41,7 @@ R6: settle the boundary with one clear rule. Help may point (ghost hand), prepar
 
 R7:
 - A guidance rule: typed or spoken input only ever fills an answer slot in a card. The agent always replies with a card, never with free prose. Every card has "I'm not sure" as an answer, which Help treats as a real answer and works around.
-- A single visual identity: Help opens as a sheet sliding up over the current screen (so the person keeps their place and context), with its own calm colour, slow motion and one consistent voice. That sheet is what people will describe to friends.
+- A single visual identity: Help opens as a sheet sliding up over the current screen (so the person keeps their place and context), with its own calm color, slow motion and one consistent voice. That sheet is what people will describe to friends.
 - A written voice guide: short sentences, never blame, always say what happens next, give a time expectation when one is known.
 
 R8: one look across the layers.
@@ -53,11 +53,11 @@ R10: place the person's own replay in the rhythm, as an optional "Want to see wh
 
 3. IDEAS I CARE ABOUT THAT WERE LOST OR WEAKENED
 
-- Contextual "why is this disabled / where is this" answers drawn from Halley's help documents. M1 (stuck, nothing broken) is mostly handled by goal guessing and the ghost hand. The plain answer card ("Publish is greyed out because the preview hasn't finished checking. It usually takes under a minute.") isn't named. It should be the first card when someone taps a disabled control or long-presses it. Help-document gaps are flagged, but the help documents aren't used as the first source of answers.
+- Contextual "why is this disabled / where is this" answers drawn from Halley's help documents. M1 (stuck, nothing broken) is mostly handled by goal guessing and the ghost hand. The plain answer card ("Publish is grayed out because the preview hasn't finished checking. It usually takes under a minute.") isn't named. It should be the first card when someone taps a disabled control or long-presses it. Help-document gaps are flagged, but the help documents aren't used as the first source of answers.
 - A live human as part of the flow (see R5). It only survives as "call or text Joy" in the broken layer.
 - The ending ritual and closure (see R4). Finishing is mentioned once and never designed.
 - "I'm not sure" as a first-class answer.
-- The voice guide and the single visual identity for Help. Distinctiveness is described through features, not through a recognisable look and voice.
+- The voice guide and the single visual identity for Help. Distinctiveness is described through features, not through a recognizable look and voice.
 - Heartbeat updates during long waits (see M8).
 
 4. WALKING THE MOMENTS AS MYSELF
@@ -67,20 +67,20 @@ R10: place the person's own replay in the rhythm, as an optional "Want to see wh
 - M3 Most things broken: the layers are right. It fails if the help bundle wasn't cached, if each layer looks different, and if the person isn't told who has been alerted and roughly when to try again ("Joy and the developer know. Try again after lunch.").
 - M4 Walking alongside: the goal card and ghost hand are good. It fails on small phones, where the ghost-hand outline and the strip can cover the very button. The strip has to move itself out of the way of what it highlights. Pause, resume and "I'll do it myself" are missing. The editing boundary contradicts itself.
 - M5 Giving feedback: the three renderings are excellent. It fails Joy: she can't yet file for someone who phoned her, and it isn't clear where her cards land (her ticket board, plus an email digest).
-- M6 Gathering: "Try it while I watch" is the developer's favourite, but it could frighten Ruth ("will it break again?"). It must always be optional, framed as "only if you're happy to; your work is safe", and never block sending.
+- M6 Gathering: "Try it while I watch" is the developer's favorite, but it could frighten Ruth ("will it break again?"). It must always be optional, framed as "only if you're happy to; your work is safe", and never block sending.
 - M7 Developer: strong. One risk: `/ask` questions reaching a volunteer's phone repeatedly. Allow at most one open question per person at a time, with an option to route through Joy for people who prefer that.
 - M8 Getting an answer: it fails during long silences. If an issue hasn't moved in 5 days, send a gentle heartbeat ("Still on the developer's list. Your workaround still works."). An honest "won't be fixed soon" message should come with the workaround pinned to the goal card.
 
 5. RECOMMENDATIONS ON THE OWNER QUESTIONS (SECTION 10)
 
-1. Name and voice: label the button "Help" (people recognise it under stress), with the first card titled "Let's sort this out." Give Help its own sheet, colour and voice guide. Name the developer by first name inside the church; it's warmer and Ruth knows who they are.
+1. Name and voice: label the button "Help" (people recognize it under stress), with the first card titled "Let's sort this out." Give Help its own sheet, color and voice guide. Name the developer by first name inside the church; it's warmer and Ruth knows who they are.
 2. Proactivity: pulse only, never a pop-up. Nudge about half-finished drafts as a quiet line on the next visit, not mid-task.
 3. Repairs: allow all the listed repairs. Restarting the preview or workspace needs one confirm card. A repair opens or +1s an issue only when it fixed a fault (a fingerprint matched). Clearing the app cache is recorded in the case only.
 5. Replay: build B (rebuilt from state) first for the person-facing storyboard, because it looks like the real app and calms people. A covers screens that B doesn't model. Unmasked replays: the person, Joy and admins. Fixed labels may show.
 6. Recorder scope: always on, kept on the device. "Already listening" is what makes the flow feel effortless.
 8. When fully down: yes, allow a pre-filled email or text to Joy. Joy's office number goes on the offline page and the office card, with the developer as the second contact.
 9. Notifications: a badge in Halley for everyone, plus email for people who emailed in or chose it. Joy gets every report on her board and a daily digest, not an email per report.
-11. Extras: practice switch yes; it is how the scripted brain and every broken-state card get designed and checked. Weekly summary for Joy yes. Stuck moments should become usability issues, folded by fingerprint and labelled, not one issue per moment.
+11. Extras: practice switch yes; it is how the scripted brain and every broken-state card get designed and checked. Weekly summary for Joy yes. Stuck moments should become usability issues, folded by fingerprint and labeled, not one issue per moment.
 12. "Fixed" message: the agent drafts it from the fix, and the developer approves with one tap.
 
 6. QUESTIONS FOR THE OWNER (NOT CUTS)

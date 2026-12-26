@@ -85,7 +85,7 @@ export function ImageLightbox({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close fullscreen preview"
+            aria-label="Close full-screen preview"
             className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
           >
             <X className="h-4 w-4" />

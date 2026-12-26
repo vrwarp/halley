@@ -116,7 +116,7 @@ export async function getUpstreamCommits(
     .trim()
     .split(/\r?\n/)
     .map((line) => {
-      const [sha = '', shortSha = '', author = 'a developer', date = '', subject = ''] = line.split('|');
+      const [sha = '', shortSha = '', author = 'a teammate', date = '', subject = ''] = line.split('|');
       return { sha, shortSha, author, date, subject };
     })
     .filter((c) => Boolean(c.sha));
@@ -502,7 +502,7 @@ export function tryDeterministicResolve(
       category: 'formatting_vs_content',
       confidence: 'high',
       status: 'auto_resolved',
-      explanation: `Live site only reformatted whitespace; kept your content update in ${pack.path}.`,
+      explanation: `The live site only reformatted whitespace; kept your content update in ${pack.path}.`,
       evidenceUsed,
       affectedRoute: pack.affectedRoute,
       resolvedContent: ours,
@@ -635,7 +635,7 @@ export function buildContradictionRecord(
         {
           id: 'theirs',
           label: 'Restore earlier version (force undo)',
-          description: 'Reverts this file to before the publication (overwrites newer edits)',
+          description: 'Restores this file to before this update was published (overwrites newer edits)',
           recommended: opts?.recommended === 'theirs',
           previewText: previewSnippet(pack.theirsContent),
           source: 'theirs',
@@ -683,7 +683,7 @@ export function buildContradictionRecord(
     explanation:
       opts?.explanation ||
       (isRevert
-        ? `Someone updated ${pack.path} after this publication. Choose whether to keep the newer live version or restore the earlier state.`
+        ? `Someone updated ${pack.path} after this update was published. Choose whether to keep the newer live version or restore the earlier version.`
         : `Both you and ${theirAuthor} changed the same section in ${pack.path}. Choose which version to keep.`),
     evidenceUsed,
     affectedRoute: pack.affectedRoute,
@@ -1080,7 +1080,7 @@ export async function resolvePackWithLlm(
       if (!check.valid) {
         return {
           record: buildContradictionRecord(pack, {
-            explanation: `Automatic merge could not be validated (${check.error}). Please choose which version to keep.`,
+            explanation: 'Halley could not verify the combined version automatically. Please choose which version to keep.',
             modelUsed: caller.modelId,
           }),
           usageUsd,

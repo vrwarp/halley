@@ -913,7 +913,7 @@ describe('createRunner (dependency-injected runner)', () => {
       ] as const) {
         const res = await post(route, body);
         expect(res.status, route).toBe(409);
-        expect(((await res.json()) as { error: string }).error, route).toBe('Pi is currently editing; try again once it finishes.');
+        expect(((await res.json()) as { error: string }).error, route).toBe('Halley is still working on an edit; try again once it finishes.');
       }
       // publish's rollback of its own exclusion must still run
       expect((await post('/internal/git/restore-sha', { targetSha: head })).status).toBe(200);

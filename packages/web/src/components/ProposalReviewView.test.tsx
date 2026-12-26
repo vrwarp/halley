@@ -73,17 +73,17 @@ describe('ProposalReviewView', () => {
     getReview.mockResolvedValue({ cards: [card('index')], targetRoutes: ['/'] });
     const view = show();
     await act(async () => {});
-    expect(screen.getByText('Live vs Draft')).toBeTruthy();
-    expect(view.container.textContent).toContain("What this proposal changes: Live is the current site, Draft is Ruth's proposed edit.");
+    expect(screen.getByText('Live vs. Draft')).toBeTruthy();
+    expect(view.container.textContent).toContain("What this proposal changes: Live is the current site; Draft is Ruth's proposed edit.");
     expect(view.container.textContent).not.toMatch(/before|after/i);
   });
 
-  it('says "Live vs Draft" when the comparison cannot be loaded, too', async () => {
+  it('says "Live vs. Draft" when the comparison cannot be loaded, too', async () => {
     vi.spyOn(console, 'debug').mockImplementation(() => {});
     getReview.mockRejectedValue(new Error('no'));
     const view = show();
     await act(async () => {});
-    expect(screen.getByText("Couldn't load the Live vs Draft comparison")).toBeTruthy();
+    expect(screen.getByText("Couldn't load the Live vs. Draft comparison")).toBeTruthy();
     expect(view.container.textContent).not.toMatch(/before|after/i);
     // The list did not load, so the header keeps the draft's own count
     expect(screen.getByText(/5 page changes/)).toBeTruthy();

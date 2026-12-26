@@ -125,7 +125,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
       });
 
       if (vres.status === 'error') {
-        return c.json({ error: vres.error || 'Failed to sync with live site' }, 502);
+        return c.json({ error: vres.error || 'Could not update from the live site.' }, 502);
       }
 
       if (vres.status === 'clean' && vres.alreadyUpToDate) {
@@ -449,7 +449,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           for (const item of resolvedList) {
             const applied = await applyResolvedFile(REPO_ROOT, item.path, item.content);
             if (!applied.ok) {
-              return c.json({ error: applied.error || `Failed to apply ${item.path}` }, 400);
+              return c.json({ error: applied.error || `Could not apply ${item.path}.` }, 400);
             }
           }
           await runLockedGit(
@@ -503,7 +503,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
     // If the conflict was purely virtual (`needs_choices`), HEAD wasn't moved unless the user edited later
     if (!wasVirtualNeedsChoices || inPlaceRevert || (currentHead && currentHead !== targetSha)) {
       const ok = await resetToRef(REPO_ROOT, targetSha, gitIdentity);
-      if (!ok) return c.json({ error: 'Failed to undo update' }, 500);
+      if (!ok) return c.json({ error: 'Could not undo the update.' }, 500);
       ctx.editUndoStack.clear();
       await reconcileAstroAfterTreeChange(currentHead, await resolveHeadSha(), { restartOnSourceChange: true });
     }
@@ -534,7 +534,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
   app.post('/internal/sync/dismiss', async (c) => {
     if (ctx.readOnly || ctx.browseOnly) return c.json({ error: 'Read-only' }, 403);
     if (ctx.activeMergeState?.status === 'needs_choices') {
-      return c.json({ error: 'Resolve pending conflict choices before dismissing' }, 409);
+      return c.json({ error: 'Resolve pending conflict choices before closing.' }, 409);
     }
     ctx.activeMergeState = null;
     ctx.activeConflictPacks.clear();
@@ -649,7 +649,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           ? `Stopped at $${totalUsage.toFixed(2)} to stay within the $${ceilingUsd.toFixed(2)} ceiling. First attempt kept.`
           : identicalToFirst
             ? 'The Advanced model reached the same result.'
-            : 'Compare First vs Advanced below and choose which to keep.',
+            : 'Compare First vs. Advanced below and choose which to keep.',
       };
       await persistMergeReviewState();
       return c.json({ review: ctx.activeMergeState });
@@ -844,8 +844,8 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
           newBaseSha: result.targetParentSha || ctx.baseSha,
           summary:
             !needsChoices && resolvedAndCommitted
-              ? 'Combined your undo with newer live-site updates — please review.'
-              : 'Someone updated these pages after your publication — choose what to keep.',
+              ? 'Combined your undo with newer live site updates — please review.'
+              : 'Someone updated these pages after this update was published — choose what to keep.',
           records,
           upstreamCommits: [],
           touchedUserFiles: result.conflictedFiles,
@@ -926,7 +926,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
    */
   app.post('/internal/sync/refresh-browse', async (c) => {
     if (ctx.readOnly || !ctx.browseOnly) {
-      return c.json({ error: 'Only Browse & Ask sessions support refresh-browse' }, 403);
+      return c.json({ error: 'Only Browse & Ask views can be refreshed.' }, 403);
     }
     const baseBranch = BASE_BRANCH;
     const baseRef = `origin/${baseBranch}`;
@@ -937,7 +937,7 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
 
     const fetchRes = await runLockedGit(REPO_ROOT, fetchArgs, undefined, 30_000);
     if (fetchRes.code !== 0) {
-      return c.json({ error: fetchRes.stderr.trim() || 'Failed to fetch latest live site' }, 502);
+      return c.json({ error: fetchRes.stderr.trim() || 'Could not get the latest live site.' }, 502);
     }
 
     const prevSha = (await runLockedGit(REPO_ROOT, ['rev-parse', 'HEAD'])).stdout.trim();
@@ -955,12 +955,12 @@ export function registerSyncRoutes(app: Hono, ctx: RunnerContext): void {
 
     const statusRes = await runLockedGit(REPO_ROOT, ['status', '--porcelain']);
     if (statusRes.stdout.trim()) {
-      return c.json({ error: 'Workspace has unexpected local modifications' }, 409);
+      return c.json({ error: 'This preview has unexpected local changes.' }, 409);
     }
 
     const resetRes = await runLockedGit(REPO_ROOT, ['reset', '--hard', baseRef]);
     if (resetRes.code !== 0) {
-      return c.json({ error: resetRes.stderr.trim() || 'Failed to fast-forward workspace' }, 500);
+      return c.json({ error: resetRes.stderr.trim() || 'Could not update the preview.' }, 500);
     }
 
     ctx.prevBaseSha = prevSha;

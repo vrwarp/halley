@@ -1,17 +1,19 @@
 # Architecture PRD & Technical Design Doc: Chat-Forward Astro GitHub Web Editor
 
+> **Status: Historical initial architecture document.** This PRD/TDD captures the original design plan. For the current two-container implementation (including Google OAuth, the shared `workspaces` supervisor, email requests, and Halley Help), see [`README.md`](../README.md).
+
 ## 1. Executive Summary & Market Context
 
 ### Problem Statement
 Non-technical or semi-technical site maintainers want to edit an Astro website hosted on GitHub (such as `vrwarp/thecrossing.website`) through natural-language conversation while still being able to click directly on rendered text to fine-tune copy. Existing tools solve only half of the problem:
 - **Local dev-only visual editors** ([`astro-dev-edit`](https://github.com/janjcwebtech/astro-dev-edit), [`@opacedev/astro-visual-editor`](https://github.com/OpaceDigitalAgency/astro-visual-editor), [`@sudodevstudio/astro-ai`](https://github.com/SudoDevStudio/astro-ai/)) run only inside a local `astro dev` process and lack a hosted GitHub workspace or multi-turn web chat runtime.
-- **Git-backed headless CMSs** ([CloudCannon](https://cloudcannon.com/), [TinaCMS](https://tina.io/), [`@plinto/astro`](https://github.com/maxmart/plinto)) require refactoring sites into rigid CMS schemas, MDX blocks, or component contracts—breaking down on sites that mix static `.astro` templates, TypeScript data modules (`src/data/site.ts`), frontmatter arrays, and JSON content collections (`src/content/sermons/*.json`).
+- **Git-backed headless CMSs** ([CloudCannon](https://cloudcannon.com/), [TinaCMS](https://tina.io/), [`@plinto/astro`](https://github.com/maxmart/plinto)) require refactoring sites into rigid CMS schemas, MDX blocks, or component contracts — breaking down on sites that mix static `.astro` templates, TypeScript data modules (`src/data/site.ts`), frontmatter arrays, and JSON content collections (`src/content/sermons/*.json`).
 
 ### Solution
 A **hosted, chat-agent-forward web editor** powered by the **Pi harness** (`@earendil-works/pi-coding-agent` / `@earendil-works/pi-durable`) paired with a **live `astro dev` preview** and **dev-mode `contenteditable` overlay**:
 1. **Chat-Forward Primary Workflow:** Users describe changes in natural language (content updates, new pages, layout/Tailwind tweaks, sermon JSON additions, nav updates). Pi edits the cloned repository directly and `astro dev` hot-reloads the preview.
 2. **Direct `contenteditable` Fine-Tuning:** Users toggle **Edit Mode** in the preview iframe to click static `.astro` text and edit inline. Edits patch exact source spans on disk via `data-astro-source-file` and `data-astro-source-loc`.
-3. **Seamless Agentic Handoff:** When a user clicks an element backed by a frontmatter array, `src/data/site.ts`, or a JSON content collection (which AST span patching cannot safely rewrite), the overlay sends the element's source location, DOM path, and text to Pi as structured context so the user can edit it conversationally.
+3. **Chat Handoff for Dynamic Content:** When a user clicks an element backed by a frontmatter array, `src/data/site.ts`, or a JSON content collection (which AST span patching cannot safely rewrite), the overlay sends the element's source location, DOM path, and text to Pi as structured context so the user can edit it conversationally.
 4. **GitHub-Native Publishing:** All edits happen on an isolated working branch, with live `git diff` review and one-click commit/push/PR creation.
 
 ---
@@ -19,8 +21,8 @@ A **hosted, chat-agent-forward web editor** powered by the **Pi harness** (`@ear
 ## 2. Product Requirements Document (PRD)
 
 ### 2.1 Target Users & Core Flows
-- **Site Maintainers / Editors:** Connect a GitHub repo, preview the live site, click-to-edit typos inline, or ask the chat agent to update schedules, add sermon series, or restyle sections—then open a Pull Request.
-- **Developers:** Retain 100% ownership of standard Astro code (no proprietary CMS lock-in, zero editor runtime shipped in `astro build`).
+- **Site Maintainers / Editors:** Connect a GitHub repo, preview the live site, click-to-edit typos inline, or ask the chat agent to update schedules, add sermon series, or restyle sections — then open a pull request.
+- **Developers:** Keep standard Astro code with no proprietary CMS lock-in and zero editor runtime shipped in `astro build`.
 
 ### 2.2 Functional Requirements
 | ID | Requirement | Priority |
@@ -67,7 +69,7 @@ A **hosted, chat-agent-forward web editor** powered by the **Pi harness** (`@ear
 │  │ - pi-coding-agent (SDK  │       │ - Injected `dev-editor`         │  │
 │  │   or RPC) / pi-durable  │       │   Astro integration (dev-only)  │  │
 │  │ - Built-in file/bash    │       │ - Vite HMR WebSocket            │  │
-│  │   tools + custom tools  │       │ - Patch API: POST /__edit       │  │
+│  │   tools + custom tools  │       │ - Patch: POST /__editor/patch   │  │
 │  └────────────┬────────────┘       └────────────────┬────────────────┘  │
 │               │          Shared File Lock           │                   │
 │               └──────────────────┬──────────────────┘                   │
@@ -101,12 +103,12 @@ A **hosted, chat-agent-forward web editor** powered by the **Pi harness** (`@ear
   - When a user sends a chat message with an attached element chip, inject the `{ file, loc, route, renderedText }` metadata into the user message or via `transformContext` so Pi jumps straight to the right file (`src/data/site.ts`, `src/content/sermons/*.json`, etc.).
 - **Concurrency Control (`beforeToolCall`):**
   - Register a Pi `beforeToolCall` hook (or extension) that acquires the same per-file lock used by `POST /__editor/patch` before `edit`/`write` executes, and notifies the preview iframe to temporarily pause `contenteditable` saves while Pi is actively writing.
-- **Streaming & Queueing:**
+- **Streaming & Queuing:**
   - Forward Pi's `message_update`, `tool_execution_start`/`end`, and `agent_settled` events over WebSocket to the chat UI.
   - If the user submits a correction while Pi is streaming, call `session.steer(...)`; for next-task requests, call `session.followUp(...)`.
 
 ### 3.5 Git & GitHub Workflow
-1. **Branching:** On workspace boot, `git checkout -b pi-editor/<timestamp>-<shortid>`.
+1. **Branching:** On workspace boot, `git checkout -b editor/<session-id>` (matching FR-1 above).
 2. **Diff & Rollback:** Editor UI queries `git status --porcelain` and `git diff` after `agent_settled` or any `POST /__editor/patch`. Users can discard individual file changes via `git checkout -- <file>`.
 3. **Pre-PR Verification:** Before enabling/completing "Create PR", run `npm run check` (`astro check`) and `npm run build` (or repo-specific checks like `verify:seo`). If errors occur, feed them back to Pi to fix.
 4. **Publish:** Push branch via GitHub App installation token (kept in the Control Plane, never exposed to Pi's bash environment) and open a PR against `main`.

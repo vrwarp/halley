@@ -353,7 +353,7 @@ export class ModelCatalogService {
       }
 
       if (visionModels.length === 0) {
-        throw new Error('Live Go catalog returned 0 vision chat models');
+        throw new Error('OpenCode Go catalog returned no vision-capable chat models.');
       }
 
       this.goState = {

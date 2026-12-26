@@ -29,7 +29,7 @@ describe('the error card', () => {
     await screen.findByRole('button', { name: 'Try again' });
     expect(first()).toBe('Try again');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('It still didn’t work. Help can look into it with you.');
+    await screen.findByText("It still didn't work. Help can look into it with you.");
     expect(first()).toBe('Get help');
     expect(retry).toHaveBeenCalledTimes(2);
   });

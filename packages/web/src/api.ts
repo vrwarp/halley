@@ -34,11 +34,13 @@ import { tracedFetch } from './help/traced-fetch.js';
 export class ApiError extends Error {
   readonly status: number;
   readonly url: string;
-  constructor(message: string, status: number, url: string) {
+  readonly detail: string;
+  constructor(message: string, status: number, url: string, detail?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.url = url;
+    this.detail = detail ?? message;
   }
 }
 
@@ -69,17 +71,19 @@ async function send(url: string, init?: RequestInit, signal?: AbortSignal): Prom
   } catch (err) {
     if (isAbortError(err)) throw err;
     throw new ApiError(
-      `Network error contacting ${url}: ${err instanceof Error ? err.message : String(err)}`,
+      "Halley's server didn't answer.",
       0,
       url,
+      `Network error contacting ${url}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   if (!res.ok) {
     const serverMessage = serverErrorMessage(await res.text());
     throw new ApiError(
-      serverMessage ? `${serverMessage} (HTTP ${res.status})` : `Request failed (HTTP ${res.status})`,
+      serverMessage || "That didn't work.",
       res.status,
       url,
+      serverMessage ? `${serverMessage} (HTTP ${res.status})` : `Request failed (HTTP ${res.status})`,
     );
   }
   return res;
@@ -94,9 +98,10 @@ async function apiFetch<T>(url: string, init?: RequestInit, signal?: AbortSignal
   } catch {
     const ct = res.headers.get('content-type') ?? 'unknown content-type';
     throw new ApiError(
-      `Unexpected non-JSON response from ${url} (HTTP ${res.status}, ${ct})`,
+      "Halley's server sent an unexpected answer.",
       res.status,
       url,
+      `Unexpected non-JSON response from ${url} (HTTP ${res.status}, ${ct})`,
     );
   }
 }

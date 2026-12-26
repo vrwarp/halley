@@ -241,7 +241,7 @@ export async function prepareDocxForAgent(
   filename: string,
 ): Promise<{ lines: string[]; showImages: Array<{ bytes: Buffer; mimeType: string }> }> {
   const resolved = await stager.resolveStagedFile(stagedId);
-  if (!resolved) return { lines: [`${label} (this file is no longer available: ask the user to attach it again)`], showImages: [] };
+  if (!resolved) return { lines: [`${label} (this file is no longer available: ask the user to attach it again.)`], showImages: [] };
   let doc: DocxConversion;
   try {
     doc = await convertDocx(resolved.bytes);

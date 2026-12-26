@@ -202,14 +202,14 @@ function fixStepsFor(kind: GoogleResourceKind, isFormEditorUrl: boolean): string
     if (isFormEditorUrl) {
       return [
         'Open the form in Google Forms and click Publish (or Send).',
-        'Copy the responder link (forms.gle/... or /viewform) instead of the /edit link.',
+        'Copy the responder link (forms.gle/… or /viewform) instead of the /edit link.',
         'Make sure Settings → Responses does not restrict access to your organization.',
       ];
     }
     return [
       'Open the form in Google Forms and go to Settings → Responses.',
       'Turn off "Restrict to users in your organization" and "Limit to 1 response".',
-      'Come back here and click Re-check access.',
+      'Come back here and click Recheck access.',
     ];
   }
   const noun =
@@ -223,7 +223,7 @@ function fixStepsFor(kind: GoogleResourceKind, isFormEditorUrl: boolean): string
   return [
     `Open the ${noun} in Google and click Share.`,
     'Under General access, choose Anyone with the link (Viewer).',
-    'Come back here and click Re-check access.',
+    'Come back here and click Recheck access.',
   ];
 }
 
@@ -293,6 +293,10 @@ export class GoogleResourceService {
     this.maxDownloadBytes = deps.maxDownloadBytes ?? DEFAULT_MAX_DOWNLOAD_BYTES;
   }
 
+  private formatDownloadLimit(): string {
+    return formatBytesShort(this.maxDownloadBytes).replace(/\.0 MB$/, ' MB');
+  }
+
   private async fetchGoogleSafe(
     initialUrl: string,
     opts: { timeoutMs?: number; accept?: string } = {},
@@ -306,10 +310,10 @@ export class GoogleResourceService {
         parsed = new URL(currentUrl);
       } catch (err) {
         if (!(err instanceof TypeError)) throw err;
-        return { kind: 'blocked_host', finalUrl: currentUrl, error: 'Invalid URL' };
+        return { kind: 'blocked_host', finalUrl: currentUrl, error: 'That link does not look like a valid URL.' };
       }
       if (parsed.protocol !== 'https:') {
-        return { kind: 'blocked_host', finalUrl: currentUrl, error: 'Only HTTPS Google URLs are allowed' };
+        return { kind: 'blocked_host', finalUrl: currentUrl, error: 'Only HTTPS Google links are allowed.' };
       }
       if (isSignInHost(parsed.hostname)) {
         return { kind: 'sign_in', finalUrl: currentUrl };
@@ -318,7 +322,7 @@ export class GoogleResourceService {
         return {
           kind: 'blocked_host',
           finalUrl: currentUrl,
-          error: `Blocked non-Google host: ${parsed.hostname}`,
+          error: 'This link redirected outside Google, so Halley could not check it.',
         };
       }
       if (
@@ -344,7 +348,7 @@ export class GoogleResourceService {
         return {
           kind: 'network_error',
           finalUrl: currentUrl,
-          error: err instanceof Error ? err.message : 'Network error',
+          error: 'Could not reach Google to verify this link right now.',
         };
       }
 
@@ -357,7 +361,7 @@ export class GoogleResourceService {
           currentUrl = new URL(loc, currentUrl).toString();
         } catch (err) {
           if (!(err instanceof TypeError)) throw err;
-          return { kind: 'blocked_host', finalUrl: currentUrl, error: 'Malformed redirect location' };
+          return { kind: 'blocked_host', finalUrl: currentUrl, error: 'Google returned an unreadable redirect link.' };
         }
         continue;
       }
@@ -365,7 +369,7 @@ export class GoogleResourceService {
       return { kind: 'response', res, finalUrl: currentUrl };
     }
 
-    return { kind: 'too_many_redirects', finalUrl: currentUrl, error: 'Too many redirects' };
+    return { kind: 'too_many_redirects', finalUrl: currentUrl, error: 'This link redirected too many times to verify.' };
   }
 
   async inspect(rawUrl: string): Promise<GoogleInspectResult> {
@@ -398,7 +402,7 @@ export class GoogleResourceService {
       return {
         ok: false,
         reason: 'drive_folder',
-        error: "Google Drive folders aren't supported — please paste a link to a single file instead.",
+        error: "Google Drive folders aren't supported. Please paste a link to a single file instead.",
       };
     }
 
@@ -435,7 +439,7 @@ export class GoogleResourceService {
         visibility = 'not_found';
       } else if (status >= 400) {
         visibility = 'error';
-        warnings.push(`Google returned HTTP ${status} while checking this link.`);
+        warnings.push('Google could not verify this link right now. Please try again in a moment.');
       } else {
         const ct = (probe.res.headers.get('content-type') || '').toLowerCase();
         if (ct.includes('text/html') || ct.includes('application/xhtml')) {
@@ -603,13 +607,15 @@ export class GoogleResourceService {
       return { status: 'not_applicable' };
     }
 
+    const limitLabel = this.formatDownloadLimit();
+
     if (parsed.kind === 'doc') {
       const mdUrl = `https://docs.google.com/document/d/${parsed.id}/export?format=md`;
       const outcome = await this.fetchGoogleSafe(mdUrl, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
       if (outcome.kind === 'response' && outcome.res?.ok) {
         const read = await readBoundedBytes(outcome.res, this.maxDownloadBytes);
         if (read.exceededLimit) {
-          return { status: 'skipped_too_large', warning: 'Document export exceeded the 25 MB limit.' };
+          return { status: 'skipped_too_large', warning: `Document export exceeded the ${limitLabel} limit.` };
         }
         const ct = (outcome.res.headers.get('content-type') || '').toLowerCase();
         if (!ct.includes('text/html') && read.bytes.length > 0) {
@@ -652,7 +658,7 @@ export class GoogleResourceService {
       if (outcome.kind === 'response' && outcome.res?.ok) {
         const read = await readBoundedBytes(outcome.res, this.maxDownloadBytes);
         if (read.exceededLimit) {
-          return { status: 'skipped_too_large', warning: 'Spreadsheet export exceeded the 25 MB limit.' };
+          return { status: 'skipped_too_large', warning: `Spreadsheet export exceeded the ${limitLabel} limit.` };
         }
         const ct = (outcome.res.headers.get('content-type') || '').toLowerCase();
         if (!ct.includes('text/html') && read.bytes.length > 0) {
@@ -712,7 +718,7 @@ export class GoogleResourceService {
         return {
           status: 'skipped_unsupported',
           label: 'Ready to embed',
-          warning: 'Video and audio files are embedded from Drive rather than copied into your site.',
+          warning: 'Video and audio files are embedded from Google Drive rather than copied into your site.',
         };
       }
       if (ct === 'text/html') {
@@ -729,7 +735,7 @@ export class GoogleResourceService {
         return {
           status: 'skipped_too_large',
           label: 'Too large to copy · Embed ready',
-          warning: 'This file is larger than 25 MB, so it will be embedded or linked from Google Drive.',
+          warning: `This file is larger than ${limitLabel}, so it will be embedded or linked from Google Drive.`,
         };
       }
       if (read.bytes.length === 0) {
@@ -787,36 +793,36 @@ export class GoogleResourceService {
     isDriveImage: boolean,
   ): string {
     if (visibility === 'private') {
-      return 'Website visitors cannot view this yet. Update sharing in Google and click Re-check access, or add it as a sign-in link button.';
+      return 'Website visitors cannot view this yet. Update sharing in Google and click Recheck access, or add it as a link button for signed-in visitors.';
     }
     if (visibility === 'not_found') {
       return 'Google could not find this item. Check that the link is complete and the file has not been deleted.';
     }
     if (visibility === 'error') {
-      return 'Could not verify this link right now. You can re-check access or still attach it as a link.';
+      return 'Could not verify this link right now. You can recheck access or still attach it as a link.';
     }
     switch (kind) {
       case 'form':
         return visibility === 'closed'
-          ? 'This form is currently closed to new responses. Re-open it in Google Forms before embedding if you want visitors to submit.'
+          ? 'This form is currently closed to new responses. Reopen it in Google Forms before embedding if you want visitors to submit.'
           : 'Anyone can submit this form without signing in. Copy the embed code above, or click Send below for Halley to add it to your page.';
       case 'sheet':
         return downloadStatus === 'downloaded'
-          ? 'Edits in Google Sheets sync automatically when embedded. Or choose Import table to turn the saved schedule into a mobile-friendly table.'
+          ? 'Edits in Google Sheets sync automatically when embedded. Or choose Import table to turn the spreadsheet into a mobile-friendly table.'
           : 'Edits you make in Google Sheets appear automatically on your website when embedded.';
       case 'doc':
         return downloadStatus === 'downloaded'
-          ? 'Document text is saved and ready. Embed the live doc, or choose Import text so Halley writes it natively into your page design.'
+          ? 'Document text is saved and ready. Embed the live doc, or choose Import text so Halley writes it directly into your page design.'
           : 'Visitors can read this document right on your page without leaving your website.';
       case 'slide':
         return 'Visitors can click through your slides directly on the page in a 16:9 viewer.';
       case 'drive_file':
         if (isDriveImage) {
-          return 'Photo downloaded and ready. Halley will optimize and add it cleanly to your site images instead of linking to Google Drive.';
+          return 'Image downloaded and ready. Halley will optimize and add it cleanly to your site images instead of linking to Google Drive.';
         }
         return downloadStatus === 'downloaded'
-          ? 'File downloaded and verified. Embed the Drive preview viewer, host the file directly on your site, or add a download button.'
-          : 'Verified for public viewing. Embed the Drive preview viewer or add a download button.';
+          ? 'File downloaded and verified. Embed the Google Drive preview, host the file directly on your site, or add a download button.'
+          : 'Verified for public viewing. Embed the Google Drive preview or add a download button.';
     }
   }
 }

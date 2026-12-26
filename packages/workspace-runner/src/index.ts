@@ -513,7 +513,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     logger.error(`checkpoint failed: ${context}`, { code: 'CHECKPOINT_FAILED', err });
     broadcast({
       type: 'error',
-      message: `Halley could not save a checkpoint of your latest changes (${context}). Your edits are still on disk; we will retry on the next change. ${err instanceof Error ? err.message : ''}`.trim(),
+      message: `Halley could not save a restore point for your latest changes (${context}). Your edits are still saved; Halley will try again on the next change.`,
     });
   }
 
@@ -643,7 +643,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
             }
           }
         } catch (err) {
-          reportCheckpointFailure('inline edit', err);
+          reportCheckpointFailure('direct edit', err);
         }
       })();
       inlineCheckpointInFlight = run;
@@ -670,8 +670,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
         if (!currentPreviewPaused) {
           astroCrashPaused = true;
           currentPreviewPaused = true;
-          currentPreviewPauseReason = 'Restarting preview server…';
-          broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+          currentPreviewPauseReason = 'Restarting preview…';
+          broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview…' });
         }
       } else if (astroCrashPaused) {
         astroCrashPaused = false;
@@ -880,8 +880,8 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
       const ownedPause = !currentPreviewPaused;
       if (ownedPause) {
         currentPreviewPaused = true;
-        currentPreviewPauseReason = 'Restarting preview server…';
-        broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview server…' });
+        currentPreviewPauseReason = 'Restarting preview…';
+        broadcast({ type: 'preview_paused', paused: true, reason: 'Restarting preview…' });
       }
       try {
         await astroManager.restart();
@@ -1153,7 +1153,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     const needsSourceRestart = deletedSourceFile || Boolean(opts?.restartOnSourceChange && changedSourceFile);
     if (!needsNmUpdate && !changedConfig && !depLockChanged && !needsSourceRestart) return;
 
-    const pauseReason = needsNmUpdate ? 'Updating site packages…' : 'Restarting preview server…';
+    const pauseReason = needsNmUpdate ? 'Updating site packages…' : 'Restarting preview…';
     const ownedPause = !currentPreviewPaused;
     if (ownedPause) {
       currentPreviewPaused = true;
@@ -1209,7 +1209,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     if (pathname === '/health' || pathname.endsWith('/__editor/health')) return next();
     return c.json(
       {
-        error: bootFailed ? 'Workspace failed to start' : 'Workspace is still starting',
+        error: bootFailed ? 'Your draft could not start.' : 'Your draft is still starting…',
         booting: !bootFailed,
       },
       503,
@@ -1254,7 +1254,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
   });
   app.use('*', async (c, next) => {
     if (!draining || c.req.method === 'GET' || c.req.method === 'HEAD') return next();
-    return c.json({ error: 'Workspace is going to sleep; reconnect to wake it.', draining: true }, 503);
+    return c.json({ error: 'Your draft is going to sleep; reconnect to wake it.', draining: true }, 503);
   });
 
   /**
@@ -1280,7 +1280,7 @@ export async function createRunner(config: RunnerConfig, deps: RunnerDeps = {}):
     '/internal/promote',
   ]);
   const PI_BUSY_EXEMPT_ROUTES = new Set(['/internal/git/restore-sha']);
-  const PI_BUSY_MESSAGE = 'Pi is currently editing; try again once it finishes.';
+  const PI_BUSY_MESSAGE = 'Halley is still working on an edit; try again once it finishes.';
   const treeMutex = new AsyncMutex();
   app.use('/internal/*', async (c, next) => {
     if (c.req.method !== 'POST' || !TREE_MUTATING_ROUTES.has(c.req.path)) return next();

@@ -46,15 +46,15 @@ export type HelpOutcome = z.infer<typeof HelpOutcomeSchema>;
 
 /** What the person is told once the issue is closed. */
 export const HELP_OUTCOME_LINES: Record<HelpOutcome, string> = {
-  closed: 'This is sorted now. Thank you for telling us.',
+  closed: 'This is fixed now. Thank you for telling us.',
   wont_fix: "This won't change soon. Thank you for telling us.",
 };
 
 export const HELP_MOMENT_LABELS: Record<HelpMoment, string> = {
   stuck: 'Stuck',
   // Fix round 4: "Something broke" read as if the person broke it
-  broken: 'Halley went wrong',
-  most_broken: 'Most things down',
+  broken: "Something didn't work",
+  most_broken: 'Most things are down',
   idea: 'An idea',
 };
 
@@ -253,13 +253,13 @@ export function repairLine(r: Pick<HelpRepairRecord, 'repair' | 'outcome' | 'bef
     case 'fixed':
       return `${name}: fixed it.`;
     case 'not_fixed':
-      return r.before?.state === 'ok' && r.after?.state === 'ok' ? `${name}: it was already working, so that changed nothing Halley can see.` : `${name}: tried; it didn't help.`;
+      return r.before?.state === 'ok' && r.after?.state === 'ok' ? `${name}: nothing changed.` : `${name}: didn't help.`;
     case 'skipped_upstream':
-      return `${name}: skipped, because the cause is further up.`;
+      return `${name}: skipped because something else is down.`;
     case 'running':
       return `${name}: running.`;
     case 'already_tried':
-      return `${name}: already tried on this problem.`;
+      return `${name}: tried for this problem.`;
     case 'not_available':
       return `${name}: not possible here.`;
   }
@@ -391,7 +391,7 @@ export function deviceStorageLine(rec: HelpRecorderStatus | null | undefined): s
   if (rec.storage === 'memory') {
     return rec.storageReason === 'quota_exceeded'
       ? "The device's storage was full, so Help kept notes in memory only; the trail is partial."
-      : 'Help could only keep notes in memory on this device (for example a private window); the trail is partial.';
+      : 'Help could only keep notes in memory on this device (for example, a private window); the trail is partial.';
   }
   if (rec.state === 'off') return 'The device kept no notes (the recorder was off).';
   return null;

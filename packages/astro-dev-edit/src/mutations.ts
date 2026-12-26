@@ -448,6 +448,30 @@ export interface MutationExpectation {
   outerSource?: string;
 }
 
+function friendlyElementName(tagName: string): string {
+  const t = tagName.toLowerCase();
+  if (t === 'h1' || t === 'h2' || t === 'h3' || t === 'h4' || t === 'h5' || t === 'h6') return 'heading';
+  if (t === 'p') return 'paragraph';
+  if (t === 'span' || t === 'strong' || t === 'b' || t === 'em' || t === 'i' || t === 'u' || t === 's' || t === 'small') return 'text';
+  if (t === 'blockquote') return 'quote';
+  if (t === 'a') return 'link';
+  if (t === 'button') return 'button';
+  if (t === 'img' || t === 'picture' || t === 'svg') return 'image';
+  if (t === 'figure' || t === 'figcaption') return 'caption';
+  if (t === 'ul' || t === 'ol') return 'list';
+  if (t === 'li') return 'list item';
+  if (t === 'nav') return 'navigation';
+  if (t === 'header') return 'header';
+  if (t === 'footer') return 'footer';
+  if (t === 'table' || t === 'tr' || t === 'td' || t === 'th') return 'table';
+  if (t === 'form' || t === 'input' || t === 'textarea' || t === 'select') return 'form';
+  return 'section';
+}
+
+function friendlyBlockKind(kind: AddBlockKind): string {
+  return kind === 'list-item' ? 'list item' : kind;
+}
+
 /**
  * Safety gate for structural/attribute mutations: the mutated file must parse without new
  * compiler errors, keep the expected number of elements (catches a span cut mid-tag that the
@@ -468,18 +492,18 @@ export async function verifyMutatedSource(input: {
       parse(input.patchedSource, { position: true }),
     ]);
     if (errorsAfter > errorsBefore) {
-      return { ok: false, error: 'Edit would produce an Astro file that does not compile' };
+      return { ok: false, error: 'This edit could not be saved because it would break the page.' };
     }
     const delta =
       countElementNodes(after.ast as unknown as AstNode) - countElementNodes(before.ast as unknown as AstNode);
     if (delta !== input.expect.elementDelta) {
-      return { ok: false, error: 'Edit changed the page structure unexpectedly; refusing to save' };
+      return { ok: false, error: 'This edit changed the page structure unexpectedly and could not be saved.' };
     }
     if (
       countMalformedElements(input.patchedSource, after.ast as unknown as AstNode) >
       countMalformedElements(input.originalSource, before.ast as unknown as AstNode)
     ) {
-      return { ok: false, error: 'Edit would leave an element unclosed; refusing to save' };
+      return { ok: false, error: 'This edit could not be saved safely because part of the page was left incomplete.' };
     }
     if (input.expect.loc === null) return { ok: true, inspected: null };
     const re = await inspectAstroElement(input.patchedSource, input.expect.loc, { file: input.file });
@@ -488,13 +512,13 @@ export async function verifyMutatedSource(input: {
       (input.expect.tagName !== undefined && re.tagName !== input.expect.tagName) ||
       (input.expect.outerSource !== undefined && re.outerSource !== input.expect.outerSource)
     ) {
-      return { ok: false, error: 'Edit changed the page structure around the element; refusing to save' };
+      return { ok: false, error: 'This edit changed the page structure around this item and could not be saved.' };
     }
     return { ok: true, inspected: re };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      error: `Edit would produce an unparseable Astro file: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'This edit could not be saved because the page could not be read safely.',
     };
   }
 }
@@ -528,7 +552,7 @@ export async function mutateAstroElement(
     if (!parseLoc(input.loc)) {
       return { ok: false, code: 400, error: 'Invalid source location' };
     }
-    const staleError = 'File changed on disk since you selected this element. Please re-click to refresh.';
+    const staleError = 'This page changed since you selected this item. Select it again to refresh.';
     const disabledReason = await inlineEditingDisabledReason(input.repoRoot);
     const currentFileHash = sha256(source);
     const fileChanged = Boolean(input.expectedFileHash) && input.expectedFileHash !== currentFileHash;
@@ -545,7 +569,7 @@ export async function mutateAstroElement(
           code: 409,
           error:
             matches.length > 1
-              ? 'File changed on disk and the element is no longer unique. Please re-click to refresh.'
+              ? 'This page changed and this item could not be matched safely. Select it again to refresh.'
               : staleError,
         };
       }
@@ -564,7 +588,7 @@ export async function mutateAstroElement(
       return {
         ok: false,
         code: 422,
-        error: `The <${inspected.tagName}> element's boundaries are ambiguous in the source — Ask Halley to edit it.`,
+        error: `This ${friendlyElementName(inspected.tagName)} could not be matched cleanly in the page — ask Halley to edit it.`,
       };
     }
     if (inspected.outerSnapshotHash !== input.expectedOuterHash) {
@@ -617,7 +641,7 @@ export async function mutateAstroElement(
     // ------------------------------------------------------------------
     if (m.kind === 'set-link') {
       if (!inspected.capabilities.link?.canEdit) {
-        return { ok: false, code: 422, error: 'This link has a dynamic href — Ask Halley to edit it.' };
+        return { ok: false, code: 422, error: 'This link is generated automatically — ask Halley to edit it.' };
       }
       const norm = normalizeHref(m.href, input.previewBase, input.originalBase);
       if (norm.kind === 'invalid') {
@@ -707,13 +731,13 @@ export async function mutateAstroElement(
     if (m.kind === 'set-image') {
       const imgCap = inspected.capabilities.image;
       if (!imgCap) {
-        return { ok: false, code: 422, error: 'Selected element is not an <img>' };
+        return { ok: false, code: 422, error: 'Selected item is not an image.' };
       }
       if (m.src !== undefined && !imgCap.canEditSrc) {
-        return { ok: false, code: 422, error: 'Image src is dynamic — Ask Halley to replace it.' };
+        return { ok: false, code: 422, error: 'This image is set automatically — ask Halley to replace it.' };
       }
       if (m.alt !== undefined && !imgCap.canEditAlt) {
-        return { ok: false, code: 422, error: 'Image alt is dynamic — Ask Halley to edit it.' };
+        return { ok: false, code: 422, error: 'This image description is set automatically — ask Halley to edit it.' };
       }
 
       const openTag = source.slice(inspected.outerStartOffset, inspected.openTagEndOffset);
@@ -778,7 +802,7 @@ export async function mutateAstroElement(
       return {
         ok: true,
         kind: 'set-image',
-        summary: m.src !== undefined ? `Replaced image in ${input.relFile}` : `Updated image alt in ${input.relFile}`,
+        summary: m.src !== undefined ? `Replaced image in ${input.relFile}` : `Updated image alt text in ${input.relFile}`,
         ...common(patched),
         newLoc,
         newHash: re?.snapshotHash ?? '',
@@ -802,7 +826,7 @@ export async function mutateAstroElement(
         return {
           ok: false,
           code: 422,
-          error: styleCap?.reason || 'Element classes cannot be edited directly — Ask Halley.',
+          error: styleCap?.reason || 'Styles for this item cannot be edited directly — ask Halley.',
         };
       }
       if (m.font !== undefined) {
@@ -810,7 +834,7 @@ export async function mutateAstroElement(
           return { ok: false, code: 422, error: 'Font cannot be changed on this container — select a text element.' };
         }
         if (styleCap.fontLocked) {
-          return { ok: false, code: 422, error: 'Font is locked by a scoped <style> rule — Ask Halley to update it.' };
+          return { ok: false, code: 422, error: 'Font is set by the page stylesheet — ask Halley to update it.' };
         }
         if (m.font !== null && !stylePresets.fonts.some((p) => p.id === m.font)) {
           return { ok: false, code: 400, error: `Unknown font preset: ${m.font}` };
@@ -821,7 +845,7 @@ export async function mutateAstroElement(
           return { ok: false, code: 422, error: 'Text size cannot be changed on this container — select a text element.' };
         }
         if (styleCap.textSizeLocked) {
-          return { ok: false, code: 422, error: 'Text size is locked by a scoped <style> rule — Ask Halley to update it.' };
+          return { ok: false, code: 422, error: 'Text size is set by the page stylesheet — ask Halley to update it.' };
         }
         if (m.textSize !== null && !stylePresets.textSizes.some((p) => p.id === m.textSize)) {
           return { ok: false, code: 400, error: `Unknown text size preset: ${m.textSize}` };
@@ -829,10 +853,10 @@ export async function mutateAstroElement(
       }
       if (m.textColor !== undefined) {
         if (!styleCap.supportsColor) {
-          return { ok: false, code: 422, error: 'Text color is not available for this element.' };
+          return { ok: false, code: 422, error: 'Text color cannot be changed on this container — select a text element.' };
         }
         if (styleCap.textColorLocked) {
-          return { ok: false, code: 422, error: 'Text color is locked by a scoped <style> rule — Ask Halley to update it.' };
+          return { ok: false, code: 422, error: 'Text color is set by the page stylesheet — ask Halley to update it.' };
         }
         if (m.textColor !== null && !stylePresets.textColors.some((p) => p.id === m.textColor)) {
           return { ok: false, code: 400, error: `Unknown text color preset: ${m.textColor}` };
@@ -937,7 +961,7 @@ export async function mutateAstroElement(
       return {
         ok: true,
         kind: 'duplicate',
-        summary: `Duplicated <${inspected.tagName}> in ${input.relFile}`,
+        summary: `Duplicated ${friendlyElementName(inspected.tagName)} in ${input.relFile}`,
         ...common(patched),
         newLoc: cloneLoc,
         newHash: re?.snapshotHash ?? '',
@@ -992,7 +1016,7 @@ export async function mutateAstroElement(
       return {
         ok: true,
         kind: 'delete',
-        summary: `Deleted <${inspected.tagName}> in ${input.relFile}`,
+        summary: `Deleted ${friendlyElementName(inspected.tagName)} in ${input.relFile}`,
         ...common(patched),
         newLoc: '',
         newHash: '',
@@ -1019,18 +1043,18 @@ export async function mutateAstroElement(
           code: 422,
           error:
             inspected.capabilities.structural.blockReason ||
-            `Cannot move <${inspected.tagName}> ${m.direction}`,
+            `Cannot move this ${friendlyElementName(inspected.tagName)} ${m.direction}.`,
         };
       }
 
       const buf = srcBuf;
       const sibNode = findAdjacentStaticSiblingNode(locatedTarget, buf, m.direction);
       if (!sibNode) {
-        return { ok: false, code: 422, error: `No static sibling to move ${m.direction}` };
+        return { ok: false, code: 422, error: `Cannot move ${m.direction} here — ask Halley to reorder.` };
       }
       const sibSpan = computeOuterSpan(buf, sibNode);
       if (!sibSpan) {
-        return { ok: false, code: 422, error: 'Sibling span could not be resolved' };
+        return { ok: false, code: 422, error: 'Could not locate the neighboring item — ask Halley to reorder.' };
       }
 
       const firstStart = Math.min(inspected.outerStartOffset, sibSpan.outerStartOffset);
@@ -1077,7 +1101,7 @@ export async function mutateAstroElement(
       return {
         ok: true,
         kind: 'move',
-        summary: `Moved <${inspected.tagName}> ${m.direction} in ${input.relFile}`,
+        summary: `Moved ${friendlyElementName(inspected.tagName)} ${m.direction} in ${input.relFile}`,
         ...common(patched),
         newLoc: movedLoc,
         newHash: re?.snapshotHash ?? inspected.snapshotHash,
@@ -1103,12 +1127,16 @@ export async function mutateAstroElement(
         !inspected.capabilities.structural.canAddAfter ||
         (Array.isArray(allowedKinds) && !allowedKinds.includes(m.blockKind))
       ) {
+        const blockLabel = friendlyBlockKind(m.blockKind);
+        const parentName = locatedTarget?.parent?.name
+          ? `this ${friendlyElementName(locatedTarget.parent.name)}`
+          : 'this container';
         return {
           ok: false,
           code: 422,
           error:
             inspected.capabilities.structural.blockReason ||
-            `Cannot insert ${m.blockKind} directly inside <${locatedTarget?.parent?.name || 'this container'}>`,
+            `Cannot add ${blockLabel === 'image' ? 'an image' : `a ${blockLabel}`} directly inside ${parentName}.`,
         };
       }
 
@@ -1199,7 +1227,7 @@ export async function mutateAstroElement(
       return {
         ok: true,
         kind: 'add-block',
-        summary: `Added ${m.blockKind} in ${input.relFile}`,
+        summary: `Added ${friendlyBlockKind(m.blockKind)} in ${input.relFile}`,
         ...common(patched),
         newLoc: insertedLoc,
         newHash: re?.snapshotHash ?? '',

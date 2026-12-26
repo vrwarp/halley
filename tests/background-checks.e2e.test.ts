@@ -536,7 +536,7 @@ describe.concurrent('Background site checks: critical user journeys (real stack,
       await waitNotice(page, /Halley will fix it in \d+s/);
       await notice(page).getByRole('button', { name: 'Not now' }).click();
       await page.locator('header button', { hasText: /^Publish/ }).click();
-      await page.click('button:has-text("Publish to Live Site")');
+      await page.click('button:has-text("Publish to live site")');
       await page.getByText(/checks failed|Built page links/i).first().waitFor({ timeout: 60_000 });
       await shot(page, '16a-publish-blocked');
       expect(stack.fakeGitHub.getPrCount()).toBe(0);

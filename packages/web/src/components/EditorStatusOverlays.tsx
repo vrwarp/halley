@@ -16,7 +16,7 @@ export function ErrorNoticeBanner({ text, onDismiss }: { text: string; onDismiss
       <span className="min-w-0 break-words">{text}</span>
       <button
         type="button"
-        aria-label="Dismiss"
+        aria-label="Close notice"
         onClick={onDismiss}
         className="shrink-0 text-red-700 hover:text-red-950"
       >
@@ -52,7 +52,7 @@ export function WsConnectionIndicator({ status, onRetry }: { status: WsStatus; o
           className="mb-2 max-w-[260px] rounded-xl bg-stone-900 px-3 py-2 text-[11.5px] leading-snug text-stone-100 shadow-lg"
         >
           <strong className="font-semibold text-white">Your work is saved.</strong> Only your
-          connection to the editor paused &mdash; your live site is unaffected.
+          connection to the editor paused. Your live site is unaffected.
         </div>
       )}
 
@@ -72,7 +72,7 @@ export function WsConnectionIndicator({ status, onRetry }: { status: WsStatus; o
               onClick={onRetry}
               className="ml-0.5 font-semibold text-stone-900 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-stone-400 focus-visible:rounded"
             >
-              Retry
+              Try again
             </button>
           </>
         ) : (

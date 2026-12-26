@@ -743,6 +743,7 @@ export function EditorPage({
     setActiveGoogleKey,
     folderNotice,
     skippedFiles,
+    skippedFileCount,
     setSkippedFiles,
     setFolderNotice,
     attachGoogleUrl,
@@ -880,7 +881,7 @@ export function EditorPage({
     if (status === 'ready') {
       await grabPreviewIntoMarkup();
     } else if (status === 'wrong-surface') {
-      setCapturePrimerHint('Please select this Halley tab so we can capture the preview.');
+      setCapturePrimerHint('Please select this Halley tab so Halley can capture the preview.');
       setShowCapturePrimer(true);
     }
     // Otherwise the user dismissed Chrome's dialog: return quietly with draft text preserved.
@@ -968,12 +969,12 @@ export function EditorPage({
       await loadSessionMeta();
       if (!res.alreadyUpToDate) {
         reloadPreview(true, 'site_update');
-        setSyncToast('Preview updated to the latest live website.');
+        setSyncToast('Preview updated to match the live site.');
       } else {
         setSyncToast('Already up to date with the live site.');
       }
     } catch (err) {
-      setSyncToast(err instanceof Error ? err.message : 'Refresh failed');
+      setSyncToast(err instanceof Error ? err.message : "Couldn't refresh the preview.");
     } finally {
       setRefreshingBrowse(false);
     }
@@ -1000,7 +1001,7 @@ export function EditorPage({
         await loadSessionMeta();
       }
     } catch (err) {
-      setSyncToast(err instanceof Error ? err.message : 'Sync failed');
+      setSyncToast(err instanceof Error ? err.message : "Couldn't get the latest updates.");
     } finally {
       setSyncing(false);
     }
@@ -1447,7 +1448,7 @@ export function EditorPage({
 
   if (!session) {
     if (initialLoadError) {
-      const isNotFound = /not found|404/i.test(initialLoadError.message);
+      const isNotFound = initialLoadError.status === 404 || /not found|404/i.test(initialLoadError.message);
       if (isNotFound) {
         const isContrib = !user.isAdmin && !user.isStaffEditor && user.role === 'contributor';
         return (
@@ -1470,7 +1471,7 @@ export function EditorPage({
                 className="mt-5 inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-stone-800"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                {isContrib ? 'Back to Your Proposals' : 'Back to dashboard'}
+                {isContrib ? 'Back to your proposals' : 'Back to dashboard'}
               </button>
             </div>
           </>
@@ -1560,7 +1561,7 @@ export function EditorPage({
       return {
         text:
           syncReview.status === 'needs_choices'
-            ? 'Live site conflict needs your choice'
+            ? 'Choose how to combine live site updates'
             : syncReview.summary,
         actionLabel: 'Review',
         onAction: () => {
@@ -1601,7 +1602,7 @@ export function EditorPage({
       const other = visibleCoEditors[0]!;
       return {
         text: formatCoEditorNotice(other),
-        actionLabel: 'Dismiss',
+        actionLabel: 'Close',
         onAction: () => handleDismissCoEditor(other),
         tone: 'amber',
       };
@@ -1609,7 +1610,7 @@ export function EditorPage({
     if (syncToast) {
       return {
         text: syncToast,
-        actionLabel: 'Dismiss',
+        actionLabel: 'Close',
         onAction: () => setSyncToast(null),
         tone: 'teal',
       };
@@ -1780,7 +1781,7 @@ export function EditorPage({
         {session.canEdit && !isWorkspaceBooting && (
           <div
             role="group"
-            aria-label="Preview interaction mode"
+            aria-label="Preview mode"
             className="grid h-[30px] w-[120px] shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-[#EFECE7] p-[2.5px]"
           >
             <button
@@ -1972,8 +1973,9 @@ export function EditorPage({
           <button
             type="button"
             onClick={onBack}
+            aria-label="All edits"
             className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900"
-            title="Back to edits"
+            title="All edits"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -1981,7 +1983,7 @@ export function EditorPage({
             title={session.title}
             editable={canChat}
             onRename={renameSession}
-            onError={(err) => showErrorNotice(`Couldn't rename this draft: ${errorMessage(err)}`)}
+            onError={(err) => showErrorNotice(`Couldn't rename ${isBrowseOnly ? 'this chat' : 'this draft'}: ${errorMessage(err)}`)}
           />
           {isBrowseOnly && (
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
@@ -2072,7 +2074,7 @@ export function EditorPage({
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Check live update
+                    Check again
                   </button>
                 )
               )}
@@ -2090,7 +2092,7 @@ export function EditorPage({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-50"
               >
                 <Copy className="h-3.5 w-3.5" />
-                Duplicate into my edit
+                Copy to my drafts
               </button>
             </>
           )}
@@ -2120,7 +2122,7 @@ export function EditorPage({
                 disabled={syncing || live.busy}
                 data-help-id="chat.get-latest"
                 onClick={() => void handleManualSync()}
-                title="Bring in the latest live website updates"
+                title="Bring in the latest updates from the live site"
                 className="hidden md:inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 {syncing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="h-3.5 w-3.5" />}
@@ -2201,8 +2203,8 @@ export function EditorPage({
               type="button"
               aria-haspopup="menu"
               aria-expanded={showMoreMenu}
-              aria-label="More draft actions"
-              title="More draft actions"
+              aria-label="More actions"
+              title="More actions"
               onClick={() => {
                 setShowHistory(false);
                 setShowMoreMenu((v) => !v);
@@ -2220,7 +2222,7 @@ export function EditorPage({
             {showMoreMenu && (
               <div
                 role="menu"
-                aria-label="More draft actions"
+                aria-label="More actions"
                 className="absolute right-0 top-10 z-40 w-64 rounded-xl border border-stone-200 bg-white p-1.5 shadow-[0_14px_32px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.04)]"
               >
                 {session.canEdit && (
@@ -2246,7 +2248,7 @@ export function EditorPage({
                           {syncing ? 'Updating…' : 'Get latest'}
                         </span>
                         <span className="mt-0.5 block text-[11px] text-stone-500">
-                          Bring in the latest live website updates
+                          Bring in the latest updates from the live site
                         </span>
                       </span>
                     </button>
@@ -2330,13 +2332,13 @@ export function EditorPage({
                   ? 'Wait for Halley to finish'
                   : changedCount === 0
                     ? 'Make at least one change before submitting for review'
-                    : `${changedCount} page change${changedCount === 1 ? '' : 's'} ready to send`
+                    : `${changedCount} page change${changedCount === 1 ? '' : 's'} ready to submit`
               }
               onClick={() => setShowSubmitProposal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-45"
             >
               <Send className="h-3.5 w-3.5" />
-              {session.proposalStatus === 'changes_requested' ? 'Review & resend…' : 'Review & send…'}
+              {session.proposalStatus === 'changes_requested' ? 'Review & resubmit…' : 'Review & submit…'}
             </button>
           ) : session.canWithdrawProposal ? (
             <div className="flex items-center gap-2">
@@ -2476,7 +2478,7 @@ export function EditorPage({
                   <>
                     <span className="hidden text-amber-600 sm:inline" aria-hidden="true">—</span>
                     <span className="hidden truncate text-amber-950 sm:inline">
-                      &ldquo;{session.proposalFeedback}&rdquo;
+                      "{session.proposalFeedback}"
                     </span>
                   </>
                 )}
@@ -2507,7 +2509,7 @@ export function EditorPage({
                   <>
                     <span className="hidden text-stone-300 sm:inline" aria-hidden="true">·</span>
                     <span className="hidden truncate text-stone-700 sm:inline">
-                      &ldquo;{session.proposalNote}&rdquo;
+                      "{session.proposalNote}"
                     </span>
                   </>
                 )}
@@ -2558,7 +2560,7 @@ export function EditorPage({
       {!isWorkspaceBooting && isBrowseOnly && upstreamNotice?.behind && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-xs text-amber-950">
           <span>
-            <strong>Live site was updated</strong> — {upstreamNotice.newerCount} newer update
+            <strong>The live site was updated</strong> — {upstreamNotice.newerCount} newer update
             {upstreamNotice.newerCount === 1 ? '' : 's'} published since this chat started.
           </span>
           <button
@@ -2631,7 +2633,7 @@ export function EditorPage({
                       onClick={() => void handleManualSync()}
                       className="shrink-0 rounded-lg bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
                     >
-                      Get latest
+                      {syncing ? 'Updating…' : 'Get latest'}
                     </button>
                   </div>
                 ) : null}
@@ -2642,7 +2644,7 @@ export function EditorPage({
                     </p>
                     <button
                       type="button"
-                      aria-label="Dismiss"
+                      aria-label="Close"
                       onClick={() => handleDismissCoEditor(visibleCoEditors[0]!)}
                       className="shrink-0 text-amber-700 hover:text-amber-950"
                     >
@@ -2658,6 +2660,7 @@ export function EditorPage({
                 <span>{syncToast}</span>
                 <button
                   type="button"
+                  aria-label="Close"
                   onClick={() => setSyncToast(null)}
                   className="text-teal-700 hover:text-teal-950"
                 >
@@ -2722,12 +2725,12 @@ export function EditorPage({
                   <span className="truncate max-w-[85%]">
                     {session.kind === 'revert' ? (
                       <>
-                        Undoing &ldquo;{priorThread.parentTitle}&rdquo;
+                        Undoing "{priorThread.parentTitle}"
                         {session.revertReason ? ` · ${session.revertReason}` : ''}
                       </>
                     ) : (
                       <>
-                        Continued from &ldquo;{priorThread.parentTitle}&rdquo; ·{' '}
+                        Continued from "{priorThread.parentTitle}" ·{' '}
                         {new Date(priorThread.parentPublishedAt).toLocaleDateString()}
                       </>
                     )}
@@ -2744,9 +2747,9 @@ export function EditorPage({
                     Undo draft ready to review or refine.
                   </p>
                   <p className="text-xs leading-relaxed text-stone-600">
-                    All changes from this update are currently undone in the preview
+                    All changes from this update are undone in the preview
                     {session.revertReason && !(priorThread && priorThread.entries.length > 0)
-                      ? ` (Reason: “${session.revertReason}”)`
+                      ? ` (Reason: "${session.revertReason}")`
                       : ''}
                     . Click{' '}
                     <strong>Publish</strong> to undo everything, or tell Halley here if you only
@@ -2792,7 +2795,7 @@ export function EditorPage({
                     </div>
                   ) : isBrowseOnly ? (
                     <p className="text-xs leading-relaxed text-stone-500">
-                      Ask Halley about this site. To change something, press <strong>Start editing</strong>.
+                      Ask Halley about this site. To change something, click <strong>Start editing</strong>.
                     </p>
                   ) : null}
                   {session.canEdit && (
@@ -3009,21 +3012,21 @@ export function EditorPage({
                       {(
                         [
                           {
-                            label: 'Rewrite clearer',
+                            label: 'Make clearer',
                             prompt:
                               chips.length === 1
                                 ? 'Rewrite this so it reads more clearly and warmly while keeping all factual details.'
                                 : 'Rewrite these selected sections so they read more clearly and warmly while keeping all factual details.',
                           },
                           {
-                            label: 'Explain this',
+                            label: chips.length === 1 ? 'Explain this' : 'Explain these',
                             prompt:
                               chips.length === 1
                                 ? 'Explain where this content comes from and how it works.'
                                 : 'Explain where these selected sections come from and how they work.',
                           },
                           {
-                            label: 'Remove this',
+                            label: chips.length === 1 ? 'Remove this' : 'Remove these',
                             prompt:
                               chips.length === 1
                                 ? 'Remove this from the page cleanly.'
@@ -3109,8 +3112,12 @@ export function EditorPage({
 
               {skippedFiles && (
                 <GoogleFolderNotice
-                  title="This file type can't be attached"
-                  message={`${skippedFiles} was left out. Attach photos, PDFs, Word .docx files or fonts (.woff2, .woff, .ttf, .otf).`}
+                  title={
+                    skippedFileCount > 1
+                      ? "These files can't be attached"
+                      : "This file type can't be attached"
+                  }
+                  message={`${skippedFiles} ${skippedFileCount > 1 ? 'were' : 'was'} left out. Attach photos, PDFs, Word .docx files, or fonts (.woff2, .woff, .ttf, .otf).`}
                   onDismiss={() => setSkippedFiles(null)}
                 />
               )}
@@ -3137,15 +3144,15 @@ export function EditorPage({
                           [
                             {
                               label: 'Embed on page',
-                              prompt: 'Embed this Google resource cleanly on the current page.',
+                              prompt: 'Embed this Google file cleanly on the current page.',
                             },
                             {
                               label: 'Import content',
-                              prompt: 'Import the content from this Google resource natively into the current page.',
+                              prompt: 'Import the content from this Google file into the current page.',
                             },
                             {
                               label: 'Add link button',
-                              prompt: 'Add a clear link button for this Google resource on the current page.',
+                              prompt: 'Add a link button for this Google file on the current page.',
                             },
                           ] as const
                         ).map((q) => (
@@ -3505,7 +3512,7 @@ export function EditorPage({
       {/* Mobile Full-Screen Sheets */}
       {isMobile && mobileSheet === 'history' && (
         <MobileFullSheet
-          title="Conversation History"
+          title="Conversation history"
           subtitle={session.title}
           onClose={() => setMobileSheet(null)}
         >
@@ -3547,8 +3554,8 @@ export function EditorPage({
                   <div className="h-px flex-1 bg-stone-200" />
                   <span className="truncate max-w-[85%]">
                     {session.kind === 'revert'
-                      ? `Undoing “${priorThread.parentTitle}”`
-                      : `Continued from “${priorThread.parentTitle}”`}
+                      ? `Undoing "${priorThread.parentTitle}"`
+                      : `Continued from "${priorThread.parentTitle}"`}
                   </span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
@@ -3560,8 +3567,12 @@ export function EditorPage({
                 <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs text-stone-600">
                   <p className="font-medium text-stone-900">Undo draft ready to review or refine.</p>
                   <p className="mt-1 leading-relaxed">
-                    All changes from this update are currently undone in the preview. Tell Halley
-                    here if you only want to undo a specific part and keep the rest.
+                    All changes from this update are undone in the preview
+                    {session.revertReason && !(priorThread && priorThread.entries.length > 0)
+                      ? ` (Reason: "${session.revertReason}")`
+                      : ''}
+                    . Tap <strong>Publish</strong> to undo everything, or tell Halley here if you only
+                    want to undo a specific part and keep the rest.
                   </p>
                 </div>
               ) : (
@@ -3724,8 +3735,8 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'review' && (
         <MobileFullSheet
-          title="Review Updates"
-          subtitle="Resolve live site updates or page issues"
+          title="Review updates"
+          subtitle="Review live site updates and page issues"
           onClose={() => setMobileSheet(null)}
         >
           <div className="space-y-4">
@@ -3779,7 +3790,7 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'pages' && (
         <MobileFullSheet
-          title="Switch Page"
+          title="Switch page"
           subtitle={`Currently on ${currentRoute}`}
           onClose={() => setMobileSheet(null)}
           footer={
@@ -3841,7 +3852,7 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'menu' && (
         <MobileFullSheet
-          title="Draft menu"
+          title={isBrowseOnly ? 'Chat menu' : 'Draft menu'}
           subtitle={session.canEdit ? `Page: ${currentRoute}` : `${session.title} · Page: ${currentRoute}`}
           onClose={() => setMobileSheet(null)}
         >
@@ -3855,7 +3866,7 @@ export function EditorPage({
                   title={session.title}
                   editable
                   onRename={renameSession}
-                  onError={(err) => showErrorNotice(`Couldn't rename this draft: ${errorMessage(err)}`)}
+                  onError={(err) => showErrorNotice(`Couldn't rename ${isBrowseOnly ? 'this chat' : 'this draft'}: ${errorMessage(err)}`)}
                   className="block truncate text-sm font-semibold text-stone-900"
                   inputClassName="min-h-[40px] w-full rounded-lg border border-stone-300 bg-white px-3 text-base font-semibold text-stone-900 outline-none focus:border-stone-500 focus:ring-2 focus:ring-stone-200"
                 />
@@ -4037,7 +4048,7 @@ export function EditorPage({
                   className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-amber-900"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  Check website update
+                  Check again
                 </button>
               )}
 
@@ -4098,7 +4109,7 @@ export function EditorPage({
                 className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left text-sm font-medium text-stone-600"
               >
                 <Activity className="h-4 w-4 text-stone-500" />
-                Diagnostics (for support)
+                Diagnostics (for Help)
               </button>
             </div>
           </div>
@@ -4107,7 +4118,7 @@ export function EditorPage({
 
       {isMobile && mobileSheet === 'checkpoints' && (
         <MobileFullSheet
-          title="Version History"
+          title="Version history"
           subtitle="Restore an earlier version"
           onClose={() => setMobileSheet(null)}
         >
@@ -4329,7 +4340,7 @@ export function EditorPage({
             </button>
             <button
               type="button"
-              aria-label="Dismiss"
+              aria-label="Close"
               onClick={() => setCopiedFromToast(null)}
               className="text-stone-400 hover:text-white"
             >

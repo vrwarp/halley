@@ -46,7 +46,7 @@ describe('PreviewErrorCover', () => {
   it('offers no fix to people who cannot ask, and claims nothing about the live site outside drafts', () => {
     render(<PreviewErrorCover working={false} isDraft={false} hasDetails />);
     expect(screen.queryByText('Ask Halley to fix it')).toBeNull();
-    expect(screen.queryByText(/live website/)).toBeNull();
+    expect(screen.queryByText(/live site/)).toBeNull();
     fireEvent.click(screen.getByText('Show technical details'));
     expect(screen.queryByTestId('preview-error-cover')).toBeNull();
     fireEvent.click(screen.getByText('Hide technical details'));
@@ -80,6 +80,6 @@ describe('recognising a broken preview page', () => {
       '<h2 id="name">ReferenceError</h2><div id="message-content">x is\n not defined</div><section id="code"><header><h2>pages/a.astro:3:5</h2></header></section>';
     const message = readPreviewError(doc);
     expect(message).toBe('ReferenceError: x is not defined (pages/a.astro:3:5)');
-    expect(fixPagePrompt({ route: '/a', message, checking: false })).toContain('The page /a shows an error');
+    expect(fixPagePrompt({ route: '/a', message, checking: false })).toContain("The preview for /a isn't loading properly.");
   });
 });

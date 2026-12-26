@@ -192,7 +192,7 @@ export function parseGoogleUrl(raw: string): ParsedGoogleUrl | null {
         supported: false,
         reason: 'drive_folder',
         originalUrl: trimmed,
-        message: `${DRIVE_FOLDER_NOTICE_TITLE} — please paste a link to a single file instead.`,
+        message: `${DRIVE_FOLDER_NOTICE_TITLE}. ${DRIVE_FOLDER_NOTICE_BODY}`,
       };
     }
 
@@ -306,6 +306,6 @@ export function friendlyGoogleKind(kind: GoogleResourceKind): string {
     case 'form':
       return 'Google Form';
     case 'drive_file':
-      return 'Drive File';
+      return 'Google Drive file';
   }
 }

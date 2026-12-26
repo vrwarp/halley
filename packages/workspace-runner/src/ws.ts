@@ -58,11 +58,11 @@ export function createRunnerWs(ctx: RunnerContext): { wss: WebSocketServer; wsHa
     );
     ws.on('message', async (raw) => {
       if (ctx.draining) {
-        safeSend(ws, JSON.stringify({ type: 'error', message: 'Workspace is going to sleep; reconnect to wake it.' }));
+        safeSend(ws, JSON.stringify({ type: 'error', message: 'Your draft is going to sleep; reconnect to wake it.' }));
         return;
       }
       if (ctx.readOnly) {
-        safeSend(ws, JSON.stringify({ type: 'error', message: 'Session is read-only' }));
+        safeSend(ws, JSON.stringify({ type: 'error', message: 'This draft is read-only.' }));
         return;
       }
       let frame: unknown;

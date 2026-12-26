@@ -170,8 +170,8 @@ export class EditUndoStack {
           code: 409,
           error:
             direction === 'undo'
-              ? 'File was modified since this edit. Use Version history to restore an earlier version.'
-              : 'File was modified since undo. Redo is no longer valid.',
+              ? 'This page changed since this edit. Use Version history to restore an earlier version.'
+              : "This page changed after you undid this edit, so it can't be redone.",
           ...status(),
         };
       }

@@ -2,6 +2,7 @@ import type {
   ElementContext,
   GoogleResourceAttachment,
   GoogleResourceIntent,
+  GoogleResourceKind,
   PreviewMode,
   StagedAttachment,
 } from '@halley/shared';
@@ -18,6 +19,14 @@ import type { GoogleChipState } from '../components/GoogleResourceChips.js';
 import { sendPromptDraft } from '../lib/prompt-draft.js';
 import { errorMessage, reportIgnored } from '../lib/retry.js';
 
+const GOOGLE_KIND_TITLE: Record<GoogleResourceKind, string> = {
+  doc: 'Google Doc',
+  sheet: 'Google Sheet',
+  slide: 'Google Slides',
+  form: 'Google Form',
+  drive_file: 'Google Drive file',
+};
+
 const draftKey = (sessionId: string) => `halley:prompt-draft:${sessionId}`;
 
 function readSavedDraft(sessionId: string): string {
@@ -32,7 +41,7 @@ function readSavedDraft(sessionId: string): string {
 /** Chips are unique per element + highlighted phrase. */
 export const chipKeyOf = (c: ElementContext) => `${elementKey(c)}|${c.selectedText ?? ''}`;
 export const chipLabelOf = (c: ElementContext, persona: 'non-technical' | 'developer' = 'non-technical') => {
-  if (c.selectedText) return `“${c.selectedText}”`;
+  if (c.selectedText) return `"${c.selectedText}"`;
   const kind = persona === 'developer' ? `<${c.tagName}>` : friendlyElementKind(c.tagName);
   return c.renderedText ? `${kind}: ${c.renderedText}` : kind;
 };
@@ -67,14 +76,15 @@ export function defaultPromptFor(draft: {
   const { chipCount, attachments, googleTitles } = draft;
   if (googleTitles.length > 0 && chipCount === 0 && attachments.length === 0) {
     return googleTitles.length === 1
-      ? `Please add "${googleTitles[0]}" to this page using my selected mode.`
-      : 'Please add these attached Google resources to this page.';
+      ? `Please add "${googleTitles[0]}" to this page.`
+      : 'Please add these Google files to this page.';
   }
   if (attachments.length > 0 && chipCount === 0) {
-    // "photo" only when every attachment is one: a PDF, Word document or font is a file
+    // "photo" only when every attachment is one: a PDF, Word document, or font is a file
+    const plural = attachments.length > 1;
     return attachments.every((a) => a.mimeType.startsWith('image/'))
-      ? 'Please use the attached photo.'
-      : 'Please use the attached file.';
+      ? `Please use the attached ${plural ? 'photos' : 'photo'}.`
+      : `Please use the attached ${plural ? 'files' : 'file'}.`;
   }
   return chipCount === 1
     ? 'What is this section on the page and how could I update or improve it?'
@@ -100,7 +110,12 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
   /** Body of the notice for a refused Drive folder link that has no field of its own to report in (a pasted link). */
   const [folderNotice, setFolderNotice] = useState<string | null>(null);
   /** Names of dropped or picked files that were left out because Halley can't read their type. */
-  const [skippedFiles, setSkippedFiles] = useState<string | null>(null);
+  const [skippedFileList, setSkippedFileList] = useState<string[]>([]);
+  const skippedFiles = skippedFileList.length > 0 ? skippedFileList.join(', ') : null;
+  const skippedFileCount = skippedFileList.length;
+  const setSkippedFiles = (value: string | null) => {
+    setSkippedFileList(value ? [value] : []);
+  };
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [sendingPrompt, setSendingPrompt] = useState(false);
@@ -119,7 +134,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
    * caller (the "Attach a Google link" field) shows that error itself, so no notice is raised here.
    */
   const attachGoogleUrl = (rawUrl: string): string | null => {
-    if (!canEdit) return 'Session is read-only.';
+    if (!canEdit) return 'This draft is read-only.';
     const parsed = parseGoogleUrl(rawUrl);
     if (!parsed) {
       return 'Please paste a Google Docs, Sheets, Slides, Forms, or Drive file link.';
@@ -180,7 +195,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
                     canonicalKey: key,
                     kind: parsed.kind,
                     id: parsed.id,
-                    title: parsed.kind === 'drive_file' ? 'Drive File' : `Google ${parsed.kind}`,
+                    title: GOOGLE_KIND_TITLE[parsed.kind],
                     originalUrl: parsed.originalUrl,
                     viewUrl: parsed.viewUrl,
                     visibility: 'error',
@@ -342,7 +357,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     if (!files || !canEdit) return;
     const all = Array.from(files);
     const skipped = all.filter((f) => !isAttachable(f)).map((f) => f.name);
-    setSkippedFiles(skipped.length > 0 ? skipped.join(', ') : null);
+    setSkippedFileList(skipped);
     setUploading(true);
     try {
       for (const file of all) {
@@ -368,6 +383,7 @@ export function useComposer({ sessionId, canEdit, editorContext, dispatch }: Use
     setActiveGoogleKey,
     folderNotice,
     skippedFiles,
+    skippedFileCount,
     setSkippedFiles,
     setFolderNotice,
     attachGoogleUrl,

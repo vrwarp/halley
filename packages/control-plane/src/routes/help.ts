@@ -44,8 +44,7 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
   async function body<S extends ZodTypeAny>(c: C, schema: S): Promise<{ ok: true; data: z.output<S> } | { ok: false; res: Response }> {
     const parsed = schema.safeParse(await readJsonObject(c));
     if (parsed.success) return { ok: true, data: parsed.data as z.output<S> };
-    const issue = parsed.error.issues[0];
-    return { ok: false, res: c.json({ error: issue ? `${issue.path.join('.') || 'body'}: ${issue.message}` : 'Invalid request' }, 400) };
+    return { ok: false, res: c.json({ error: "That didn't work. Please check what you entered and try again." }, 400) };
   }
 
   /** True when one more anonymous intake step is allowed now (and counts it). */
@@ -95,10 +94,10 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     const parsed = await body(c, CreateHelpCaseRequestSchema);
     if (!parsed.ok) return parsed.res;
     const input = parsed.data;
-    if (!normalizeReferenceCode(input.code)) return c.json({ error: 'code: not a valid reference code' }, 400);
+    if (!normalizeReferenceCode(input.code)) return c.json({ error: 'That reference code was not recognized.' }, 400);
     if (!user && !allowAnonymous()) return tooBusy(c);
     if ((input.onBehalfOf || input.inboundEmailId || input.forPerson) && !(user && isHelpEditorOrAdmin(user))) {
-      return c.json({ error: 'Only editors and admins can file help for someone else.' }, 403);
+      return c.json({ error: "Only editors and admins can ask for help on someone else's behalf." }, 403);
     }
     if (input.sessionId && !(user && db.getVisibleSession(input.sessionId, user))) {
       // A draft the person cannot see is simply not attached
@@ -183,7 +182,8 @@ export function register(app: App, ctx: ControlPlaneContext, help: HelpService):
     try {
       return c.json(help.updateSettings(parsed.data));
     } catch (err) {
-      return c.json({ error: `model: ${err instanceof Error ? err.message : 'not a model Halley knows'}` }, 400);
+      const msg = err instanceof Error ? err.message : 'That model is not recognized by Halley.';
+      return c.json({ error: `Model: ${msg.endsWith('.') ? msg : `${msg}.`}` }, 400);
     }
   });
 

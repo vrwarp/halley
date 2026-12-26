@@ -62,7 +62,7 @@ describe('preview starting status self-recovery & cold-restart reconciliation', 
         });
         expect(previewRes.status).toBe(503);
         const html = await previewRes.text();
-        expect(html).toContain('Preview server is starting…');
+        expect(html).toContain('Starting your preview…');
         expect(html).toBe(STARTING_STATUS_HTML);
 
         const script = extractInlineScript(html);

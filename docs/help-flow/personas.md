@@ -11,10 +11,10 @@ anything and that someone will help. Never reads error messages longer than a li
 
 **Tomás, the youth worker on a phone.** 29, edits the youth pages between sessions on a phone,
 impatient, tries things until something works, often half-finishes. Wants to get unstuck fast and
-hates filling in forms. Will happily let a smart helper do the explaining.
+hates filling out forms. Will happily let a smart helper do the explaining.
 
 **Joy, the church administrator.** 51, part-time, receives everyone's "it's not working" by text and
-email. Not technical, very organised. Wants clear requests, to know what's already been tried, and
+email. Not technical, very organized. Wants clear requests, to know what's already been tried, and
 to pass problems on without retyping them.
 
 **The developer (the owner).** Builds and runs Halley for the church; the only developer and the
@@ -27,9 +27,9 @@ issue.
 
 **Imani, support-experience designer.** Has designed guided support flows (diagnostic wizards,
 in-store tech support, contextual help) and dislikes generic chatbots. Thinks about what makes
-support feel distinctive, calm and genuinely helpful, and how an agent can lead rather than chat.
+support feel distinctive, calm, and genuinely helpful, and how an agent can lead rather than chat.
 
-**Ken, observability engineer.** Has built logging, tracing, crash reporting and privacy-preserving
+**Ken, observability engineer.** Has built logging, tracing, crash reporting, and privacy-preserving
 session replay for consumer apps. Thinks about what to capture, how to connect a browser click to a
 server log line, how to replay what happened, and how to keep it non-personal.
 
@@ -43,10 +43,10 @@ requirements and pushes each one further.
 
 **Pat the Pruner, scope keeper.** Has maintained small open-source tools alone for years and has
 watched many of them die under features nobody needed. The Expander's counterweight. For every
-screen, setting, message and code path, asks: which of the owner's own words (CHARTER.md) or
+screen, setting, message, and code path, asks: which of the owner's own words (CHARTER.md) or
 owner decisions (CONCEPT.md) does this serve? Is there a simpler version that serves them just as
 well? What will this cost one developer to keep working for the next five years, for one church?
 Counts the parts that move: settings, states, message variants, special cases, tables, background
-jobs, tests. Favours deleting and merging over adding, and one way of doing a thing over two.
+jobs, tests. Favors deleting and merging over adding, and one way of doing a thing over two.
 Never cuts something the owner asked for: those come to the owner as a plain question with the
 cost on both sides.

@@ -38,13 +38,13 @@ export const ADMIN_TABS: Array<{ id: AdminSection; label: string; about: string 
     about: "The daily AI allowance, today's spend, and which AI models Halley uses.",
   },
   // Staff see "draft" everywhere else; the id (and so the address) stays `sessions`
-  { id: 'sessions', label: 'Drafts', about: "Everyone's drafts and chats: open them, put them to sleep or delete them." },
-  { id: 'email', label: 'Email requests', about: 'Requests that staff send by email: the mail, its settings and the Microsoft 365 connection.' },
-  { id: 'help', label: 'Help', about: "The Help board with every help report, and Help's own settings." },
+  { id: 'sessions', label: 'Drafts', about: "Everyone's drafts and chats: open them, put them to sleep, or delete them." },
+  { id: 'email', label: 'Email requests', about: 'Requests that staff send by email: the mail, its settings, and the Microsoft 365 connection.' },
+  { id: 'help', label: 'Help', about: 'All help reports and Halley Help settings.' },
   {
     id: 'site',
     label: 'Site & server',
-    about: 'Checks the site for free inline text editing and fast publishing, and has the server logs.',
+    about: 'Site checks for direct text editing and fast publishing, plus server logs.',
   },
 ];
 
@@ -308,7 +308,7 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
           <>
         {/* Allowlist */}
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
-          <h2 className="text-base font-semibold text-stone-900">Allowed People &amp; Domains</h2>
+          <h2 className="text-base font-semibold text-stone-900">Allowed people &amp; domains</h2>
           <p className="mt-1 text-xs text-stone-600">
             Anyone signing in with Google must match an allowed email or domain. Choose whether new sign-ins can publish or only propose changes.
           </p>
@@ -330,13 +330,13 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
               className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800"
             >
               <option value="email">Email</option>
-              <option value="domain">Google Domain</option>
+              <option value="domain">Google domain</option>
             </select>
             <input
               type="text"
               value={val}
               onChange={(e) => setVal(e.target.value)}
-              placeholder={kind === 'email' ? 'editor@thecrossing.website' : 'thecrossing.website'}
+              placeholder={kind === 'email' ? 'editor@example.com' : 'example.com'}
               className="flex-1 min-w-[200px] rounded-xl border border-stone-300 bg-[#FAF9F7] px-3.5 py-2 text-sm outline-none focus:border-amber-600 focus:bg-white"
             />
             <select
@@ -384,7 +384,7 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
 
         {/* Team Access Levels */}
         <section ref={teamRef} className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
-          <h2 className="text-base font-semibold text-stone-900">Team Access Levels</h2>
+          <h2 className="text-base font-semibold text-stone-900">Team access levels</h2>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
             <strong>Contributors</strong> can only see their own drafts and submit proposals for review.{' '}
             <strong>Editors</strong> can publish their own edits and review submitted proposals.{' '}
@@ -404,12 +404,12 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
                   ? 'contributor'
                   : 'editor';
               const subtitle = u.isAdmin
-                ? 'Full access · Manages site & team settings'
+                ? 'Full access · Manages site and team settings'
                 : currentLevel === 'staff_editor'
                   ? 'Can edit, take over, and publish any team draft'
                   : currentLevel === 'contributor'
                     ? "Proposes changes · Cannot publish or view others' unpublished drafts"
-                    : 'Can publish edits & review contributor proposals';
+                    : 'Can publish edits and review contributor proposals';
               const avatarStyle = u.isAdmin
                 ? 'bg-stone-900 text-white'
                 : currentLevel === 'contributor'
@@ -467,9 +467,9 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
         <section className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-stone-900">Daily AI Spend &amp; Budget</h2>
+              <h2 className="text-base font-semibold text-stone-900">Daily AI spend &amp; budget</h2>
               <p className="mt-1 text-xs text-stone-500">
-                Per-editor daily cap (USD). Grant extra budget anytime if someone is mid-project.
+                Per-person daily cap (USD). Grant extra budget anytime if someone is mid-project.
               </p>
             </div>
             <form
@@ -528,7 +528,7 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
                 <span key={p.purpose}>
                   {idx > 0 && ' · '}
                   <strong className="capitalize font-medium text-stone-800">{p.purpose}</strong>: $
-                  {p.costUsd.toFixed(3)} ({p.requestCount} req{p.requestCount === 1 ? '' : 's'})
+                  {p.costUsd.toFixed(3)} ({p.requestCount} {p.requestCount === 1 ? 'request' : 'requests'})
                 </span>
               ))}
             </p>
@@ -554,7 +554,7 @@ export function AdminPage({ onBack, onOpenSession, user, section, onSection, ema
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-stone-900">Server logs</h2>
               <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                Download recent server logs as a text file for troubleshooting. Secrets and tokens are removed, but names, emails, and report text may appear — share with care.
+                Download recent server logs as a text file for troubleshooting. Secrets and tokens are removed, but names, emails, and report text may appear. Share with care.
               </p>
             </div>
             <a

@@ -5,6 +5,7 @@ import { getProcessRunner, killProcessesWithEnv, killProcessGroup, withMaxOldSpa
 import { RUNNER_PROTOCOL_HEADER, RUNNER_PROTOCOL_VERSION } from '../runner-protocol.js';
 import { sleep } from '../clock.js';
 import {
+  BOOT_STAGE_MESSAGES,
   FatalBootError,
   type ManagedSession,
   type CrashedSessionInfo,
@@ -295,7 +296,7 @@ export function createProcessManager(ctx: SupervisorContext) {
       throw err;
     }
 
-    emitProgress(params.sessionId, 'starting_preview', 'Starting Astro live preview…', {
+    emitProgress(params.sessionId, 'starting_preview', BOOT_STAGE_MESSAGES.starting_preview!, {
       warmHit: params.isWarmStandby || undefined,
     });
 
@@ -430,7 +431,7 @@ export function createProcessManager(ctx: SupervisorContext) {
           }
           if (health.bootFailed) {
             await stopSessionProcess(params.sessionId);
-            throw new FatalBootError(`Workspace failed to start: ${health.bootFailed}`);
+            throw new FatalBootError(`Your draft could not start: ${health.bootFailed}`);
           }
           managed.astroBase = health.originalBase || '/';
           if (health.baseSha) managed.baseSha = health.baseSha;
@@ -448,7 +449,7 @@ export function createProcessManager(ctx: SupervisorContext) {
               params.phasesMs.runnerSpawn = Date.now() - spawnT0;
               for (const [k, v] of Object.entries(health.bootTimings ?? {})) params.phasesMs[`runner.${k}`] = v;
             }
-            emitProgress(params.sessionId, 'ready', 'Workspace ready!');
+            emitProgress(params.sessionId, 'ready', BOOT_STAGE_MESSAGES.ready!);
             return managed;
           }
           if (health.astroState === 'crashed') {
@@ -461,7 +462,7 @@ export function createProcessManager(ctx: SupervisorContext) {
               .join('\n');
             await stopSessionProcess(params.sessionId);
             throw new FatalBootError(
-              `Workspace preview server crashed during startup.${tail ? `\n${tail}` : ''}`,
+              `The preview stopped while starting.${tail ? `\n${tail}` : ''}`,
             );
           }
         }
@@ -481,7 +482,7 @@ export function createProcessManager(ctx: SupervisorContext) {
       .join('\n');
     await stopSessionProcess(params.sessionId);
     throw new Error(
-      `Timed out waiting for workspace preview server to become ready${lastAstroState ? ` (state=${lastAstroState})` : ''}.${tail ? `\n${tail}` : ''}`,
+      `Timed out waiting for the preview to become ready${lastAstroState ? ` (state=${lastAstroState})` : ''}.${tail ? `\n${tail}` : ''}`,
     );
   }
 

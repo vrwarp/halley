@@ -3,7 +3,7 @@
 I checked the concept against the code as it is today (worktree `agent-acbba15b59b4137c7`). Several pieces already exist and should be built on, not rebuilt:
 - **Request ids.** `packages/control-plane/src/request-context.ts` already adds an X-Request-Id and a run id to every log line and passes them on to the supervisor and runner.
 - **A small log buffer.** `log.ts` keeps the most recent log lines in memory (`recentLogLines()`) and already strips secrets (`redactSecrets`).
-- **A GitHub App client.** `github/client.ts` has retry and back-off.
+- **A GitHub App client.** `github/client.ts` has retry and backoff.
 - **A report flow.** `packages/web/src/improvements/` has ReportDialog, a "Report this" button on failed screens, screen capture, My reports and an admin Reports page. It is documented in `docs/help/improving-halley.md`.
 
 So "one id from tap to log line" is mostly a matter of adding the browser end. Halley Help should grow out of the existing report flow, not sit beside it as a second one.
@@ -65,7 +65,7 @@ So "one id from tap to log line" is mostly a matter of adding the browser end. H
 - These tests are how I'll believe the layers work.
 
 **R9**
-- Have the web app create the request id and send it on every fetch and live message. The control plane already honours a well-formed incoming id, so the browser half is small.
+- Have the web app create the request id and send it on every fetch and live message. The control plane already honors a well-formed incoming id, so the browser half is small.
 - Write down one allowlisted event format shared by browser and server, kept in `packages/shared`, so the gate and the replay read the same records.
 - Attach the existing assistant debug trace by run id.
 
@@ -112,7 +112,7 @@ So "one id from tap to log line" is mostly a matter of adding the browser end. H
 7. **GitHub:**
    - The same repository as the code. Coding agents and `Fixes #N` work best there.
    - One issue per fingerprint, with +1 comments.
-   - The outside watchdog may open one issue per outage, labelled as such.
+   - The outside watchdog may open one issue per outage, labeled as such.
 8. **Fully down:** yes, the phone may go around the server with a pre-filled email to me or Joy, carrying a QR digest or a short code (non-personal). The offline page and office card show Joy's number.
 9. **Notifications:** in Halley plus email for people who emailed in or chose email. Joy gets a copy for people she flags, and a daily summary, not every report.
 10. **Storage:** cases and replays kept 90 days, server logs 14 days, a 2 GB limit on the NAS, oldest removed first. Cases with an open issue are kept until it closes.

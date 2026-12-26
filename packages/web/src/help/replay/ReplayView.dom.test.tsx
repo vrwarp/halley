@@ -37,7 +37,7 @@ describe('ReplayView', () => {
     expect(server.textContent).toContain('PUBLISH_FAILED');
     expect(server.querySelector('[data-joined="true"]')).not.toBeNull();
     expect(screen.getByTestId('replay-state').textContent).toContain('Harvest Supper');
-    expect(screen.getByTestId('replay-state').textContent).toContain('Publish (greyed out)');
+    expect(screen.getByTestId('replay-state').textContent).toContain('Publish (grayed out)');
     expect(screen.getByTestId('replay-preview-note').textContent).toContain("can't be recorded");
     expect(screen.getByTestId('replay-layers').textContent).toContain('Rebuilt screens: 1');
   });
@@ -72,7 +72,7 @@ describe('ReplayView', () => {
     const failing = screen.getAllByTestId('replay-panel').filter((p) => p.getAttribute('data-failure') === 'true');
     expect(failing).toHaveLength(1);
     expect(screen.getByTestId('replay-failure-arrow')).toBeTruthy();
-    expect(screen.getByText(/It went wrong here/)).toBeTruthy();
+    expect(screen.getByText(/It stopped here/)).toBeTruthy();
   });
 });
 
@@ -99,7 +99,7 @@ describe("the person's replay (fix round 1)", () => {
   it('the rebuilt screen uses Halley\'s real labels, laid out as the screen was', () => {
     render(<ReplayView replay={replay()} />);
     const sketch = screen.getByTestId('replay-sketch');
-    expect(sketch.querySelector('[data-replay-control="editor.publish"]')!.textContent).toBe('Publish (greyed out)');
+    expect(sketch.querySelector('[data-replay-control="editor.publish"]')!.textContent).toBe('Publish (grayed out)');
     expect(sketch.textContent).toContain('The preview of the site');
   });
 });

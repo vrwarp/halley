@@ -12,6 +12,22 @@ interface Props {
   onLoggedIn: () => void;
 }
 
+function authErrorMessage(authError: string): string {
+  if (authError === 'access_denied' || authError === 'canceled' || authError === 'cancelled') {
+    return 'Sign-in was canceled. Please try again.';
+  }
+  if (authError === 'sign_in_expired') {
+    return 'Your sign-in timed out. Please try again.';
+  }
+  if (authError === 'unverified_email') {
+    return "Your Google account's email address isn't verified. Please verify it in Google and try again.";
+  }
+  if (authError === 'google_auth_error') {
+    return "Google sign-in didn't finish. Please try again.";
+  }
+  return "Sign-in didn't complete. Please try again.";
+}
+
 export function SignInPage({
   repo,
   googleEnabled,
@@ -56,15 +72,13 @@ export function SignInPage({
 
         {authError === 'not_allowed' && (
           <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
-            <strong>{deniedEmail || 'This account'}</strong> doesn&apos;t have editor access yet. Please ask your site administrator to add your email.
+            <strong>{deniedEmail || 'This account'}</strong> doesn&apos;t have access yet. Please ask your site administrator to add your email.
           </div>
         )}
 
         {authError && authError !== 'not_allowed' && (
           <div className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {authError === 'access_denied'
-              ? 'Sign-in was canceled. Please try again.'
-              : 'Sign-in did not complete. Please try again.'}
+            {authErrorMessage(authError)}
           </div>
         )}
 
@@ -99,7 +113,7 @@ export function SignInPage({
 
           {devLoginEnabled && (
             <div className="mt-5 border-t border-stone-200 pt-5">
-              <p className="mb-2 text-xs font-medium text-stone-500">Local Dev Login</p>
+              <p className="mb-2 text-xs font-medium text-stone-500">Local dev sign-in</p>
               <div className="flex gap-2">
                 <input
                   type="email"
@@ -114,7 +128,7 @@ export function SignInPage({
                   onClick={handleDevLogin}
                   className="rounded-lg bg-stone-900 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-50"
                 >
-                  {busy ? 'Signing in…' : 'Dev Sign In'}
+                  {busy ? 'Signing in…' : 'Dev sign in'}
                 </button>
               </div>
             </div>

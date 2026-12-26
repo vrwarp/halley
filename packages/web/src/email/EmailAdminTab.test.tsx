@@ -115,7 +115,7 @@ describe('Mail', () => {
     expect(screen.getByText("Says it's Dan")).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start draft' })).toBeNull();
     expect(button('Delete').className).toContain('bg-stone-900');
-    await click(button("It's real, start a draft as me"));
+    await click(button("It's real. Start a draft as me"));
     expect(api.claimHeld).toHaveBeenCalledWith('h1', { forUserId: null, suggestAlias: false });
   });
 
@@ -169,7 +169,7 @@ describe('Settings', () => {
   it('edits and stops reading a mailing list', async () => {
     keep(status({ settings: { ...settings, watchedLists: [{ address: 'a@g.org', ownerUserId: 'dan', instructions: 'x' }, { address: 'b@g.org', ownerUserId: 'gone', instructions: '' }] } }));
     await open('settings');
-    expect(screen.getByText('Nobody looks after it any more. Choose someone.')).toBeTruthy();
+    expect(screen.getByText('Nobody looks after it anymore. Choose someone.')).toBeTruthy();
     await click(button('Edit a@g.org'));
     fireEvent.change(screen.getByLabelText('Mailing list address'), { target: { value: 'b@g.org' } });
     await click(button('Save mailing list'));
