@@ -316,7 +316,7 @@ export function loadConfig(): HalleyConfig {
       process.env.CONTROL_PLANE_INTERNAL_URL || `http://127.0.0.1:${port}`,
     workspaceIdleTimeoutMs: envNumber('WORKSPACE_IDLE_TIMEOUT_MS', 20 * 60_000, { min: 1000 }),
     browserIdleTimeoutMs: envNumber('HALLEY_BROWSER_IDLE_TIMEOUT_MS', 60 * 60_000, { min: 1000 }),
-    archiveRetentionDays: envNumber('ARCHIVE_RETENTION_DAYS', 90, { min: 1 }),
+    archiveRetentionDays: envNumber('ARCHIVE_RETENTION_DAYS', 420, { min: 1 }),
     nodeModulesPruneDays: envNumber('NODE_MODULES_PRUNE_DAYS', 7, { min: 1 }),
     browseRetentionDays: envNumber('HALLEY_BROWSE_RETENTION_DAYS', 30, { min: 1 }),
     browseExpiringWarningDays: envNumber('HALLEY_BROWSE_WARNING_DAYS', 10, { min: 1 }),

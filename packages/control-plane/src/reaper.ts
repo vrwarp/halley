@@ -146,7 +146,7 @@ export async function runReaperPass(
       }
     }
 
-    // 3. Clean up published session volumes after ARCHIVE_RETENTION_DAYS (default 90d)
+    // 3. Clean up published session volumes after ARCHIVE_RETENTION_DAYS (default 420d)
     //    ('merged' sessions are still awaiting deploy verification and keep their volume)
     if (s.status === 'published' && !isPublishProtected(s)) {
       const refIso = s.archived_at ?? s.merged_at ?? s.last_active_at;
@@ -168,7 +168,7 @@ export async function runReaperPass(
       return;
     }
 
-    // 4. Expire abandoned drafts after ARCHIVE_RETENTION_DAYS (default 90d) from last activity.
+    // 4. Expire abandoned drafts after ARCHIVE_RETENTION_DAYS (default 420d) from last activity.
     //    Their chat exists only in the volume: the volume is kept until the chat is saved.
     if ((s.status === 'sleeping' || s.status === 'error') && !isPublishProtected(s)) {
       const lastActive = new Date(s.last_active_at).getTime();

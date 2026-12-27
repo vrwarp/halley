@@ -4,14 +4,6 @@ Notes for the person who runs a Halley install, for updates that need more than
 [`scripts/update.sh`](../scripts/update.sh). Read the section for the release you are moving to
 before you update.
 
-## Unused drafts are kept 90 days instead of 420
-
-The default for `ARCHIVE_RETENTION_DAYS` is now 90. If your `.env` sets it, your number still applies.
-If it does not, the first cleanup after the update starts deleting the files of published edits and
-unfinished drafts that nobody used for more than 90 days. **The unpublished changes in those drafts
-cannot be brought back.** To keep them longer, set the number before you update, for example
-`ARCHIVE_RETENTION_DAYS=420`.
-
 ## Halley Help replaces reports
 
 Halley Help replaces **Report a problem**, **My reports**, and the **Improvements** area, and is always on.

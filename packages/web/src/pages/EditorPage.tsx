@@ -140,7 +140,7 @@ interface Props {
   sessionId: string;
   user: UserDto;
   initialSpend: SpendStatusDto;
-  /** Days a workspace is kept before it expires (server setting; 90 unless changed). */
+  /** Days a workspace is kept before it expires (server setting; 420 unless changed). */
   archiveRetentionDays?: number;
   initialOpenPublish?: boolean;
   /** Open the email Review window on load (the dashboard's waiting-emails Open). */
@@ -178,7 +178,7 @@ export function EditorPage({
   sessionId,
   user,
   initialSpend,
-  archiveRetentionDays = 90,
+  archiveRetentionDays = 420,
   initialOpenPublish = false,
   initialOpenEmailReview = false,
   initialCopiedFrom = null,

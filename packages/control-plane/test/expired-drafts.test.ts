@@ -67,9 +67,9 @@ describe('expired drafts', () => {
   }
   const idle = (now: number) => ({ status: 'sleeping', last_active_at: new Date(now - 8 * DAY).toISOString() });
 
-  it('keeps files for 90 days unless the server says otherwise', () => {
+  it('keeps files for 420 days unless the server says otherwise', () => {
     vi.stubEnv('ARCHIVE_RETENTION_DAYS', undefined);
-    expect(loadConfig().archiveRetentionDays).toBe(90);
+    expect(loadConfig().archiveRetentionDays).toBe(420);
     vi.stubEnv('ARCHIVE_RETENTION_DAYS', '7');
     expect(loadConfig().archiveRetentionDays).toBe(7);
     vi.unstubAllEnvs();
