@@ -17,7 +17,8 @@ function isNavigableSiteRoute(raw: string, knownRoutes?: Set<string>): boolean {
 
 interface InlineProps {
   text: string;
-  onNavigateRoute: (route: string) => void;
+  /** Without it (no preview to open), links to pages of the site show as plain text. */
+  onNavigateRoute?: (route: string) => void;
   knownRoutes?: Set<string>;
   astroBase?: string;
 }
@@ -57,7 +58,9 @@ function renderInline({ text, onNavigateRoute, knownRoutes, astroBase }: InlineP
       const previewFromExternal = /^https?:\/\//i.test(linkHref)
         ? extractPreviewRouteFromUrl(linkHref, astroBase)
         : null;
-      if (linkHref.startsWith('/') || previewFromExternal) {
+      if (!onNavigateRoute && linkHref.startsWith('/')) {
+        nodes.push(linkLabel);
+      } else if (onNavigateRoute && (linkHref.startsWith('/') || previewFromExternal)) {
         const cleanRoute = previewFromExternal ?? (linkHref.split(/[?#]/)[0] || '/');
         nodes.push(
           <button
@@ -89,7 +92,7 @@ function renderInline({ text, onNavigateRoute, knownRoutes, astroBase }: InlineP
       }
     } else if (codeText !== undefined) {
       const trimmed = codeText.trim();
-      if (isNavigableSiteRoute(trimmed, knownRoutes)) {
+      if (onNavigateRoute && isNavigableSiteRoute(trimmed, knownRoutes)) {
         const cleanRoute = trimmed.split(/[?#]/)[0] || '/';
         nodes.push(
           <button
@@ -129,7 +132,7 @@ function renderInline({ text, onNavigateRoute, knownRoutes, astroBase }: InlineP
       const cleanUrl = bareUrl.replace(/[.,;:!?]+$/, '');
       const trailing = bareUrl.slice(cleanUrl.length);
       const previewRoute = extractPreviewRouteFromUrl(cleanUrl, astroBase);
-      if (previewRoute) {
+      if (previewRoute && onNavigateRoute) {
         nodes.push(
           <button
             key={key++}
@@ -158,7 +161,7 @@ function renderInline({ text, onNavigateRoute, knownRoutes, astroBase }: InlineP
       }
       if (trailing) nodes.push(trailing);
     } else if (bareRoute !== undefined) {
-      if (isNavigableSiteRoute(bareRoute, knownRoutes)) {
+      if (onNavigateRoute && isNavigableSiteRoute(bareRoute, knownRoutes)) {
         nodes.push(
           <button
             key={key++}
@@ -196,7 +199,7 @@ export const ChatMessageContent = memo(function ChatMessageContent({
   astroBase,
 }: {
   text: string;
-  onNavigateRoute: (route: string) => void;
+  onNavigateRoute?: (route: string) => void;
   knownRoutes?: Set<string>;
   astroBase?: string;
 }) {

@@ -20,7 +20,8 @@ import {
   isContributorUser,
   isProposalLockedForUser,
 } from '../db.js';
-import { isPublishInFlight } from '../session-state.js';
+import { DraftExpiredError } from '../drivers/workspace-driver.js';
+import { isExpiredDraft, isPublishInFlight } from '../session-state.js';
 import { runGit } from '../drivers/workspace-driver.js';
 import { readJsonObject } from '../http-body.js';
 import { ignore, logger, orDefault } from '../log.js';
@@ -196,6 +197,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
     const s = db.getVisibleSession(c.req.param('id')!, user);
     if (!s) return c.json({ error: 'Not found.' }, 404);
 
+    if (isExpiredDraft(s)) return c.json({ error: new DraftExpiredError().message }, 409);
     if (s.status === 'sleeping' || s.status === 'error') {
       db.transitionSession(s.id, {
         fromStatuses: ['sleeping', 'error'],
@@ -220,6 +222,8 @@ export function register(app: App, ctx: ControlPlaneContext) {
     if (s.kind === 'browse' ? s.owner_user_id !== user.id : !canSteerSession(s, user)) {
       return c.json({ error: 'Only the draft owner or a staff editor can restart this draft.' }, 403);
     }
+
+    if (isExpiredDraft(s)) return c.json({ error: new DraftExpiredError().message }, 409);
 
     const isFrozen = s.status === 'published' || s.status === 'merged';
     db.transitionSession(s.id, {

@@ -62,6 +62,13 @@ afterEach(() => {
 });
 
 describe('useSessionMeta', () => {
+  it('does not wake an expired draft (it would start as a blank workspace)', async () => {
+    vi.mocked(api.getSession).mockResolvedValue(sessionResult('Old', { status: 'sleeping', volumeExpired: true }));
+    const { hook } = setup();
+    await waitFor(() => expect(hook.result.current.session?.title).toBe('Old'));
+    expect(api.wakeSession).not.toHaveBeenCalled();
+  });
+
   it('loads the session on mount', async () => {
     vi.mocked(api.getSession).mockResolvedValueOnce(sessionResult('First'));
     const { hook } = setup();

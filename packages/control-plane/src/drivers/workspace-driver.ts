@@ -44,6 +44,14 @@ export interface WorkspaceCrashInfo {
   retryAfterSec?: number;
 }
 
+/** The draft's files were deleted after the retention time: starting it would give a blank workspace. */
+export class DraftExpiredError extends Error {
+  constructor() {
+    super('This draft expired and its files were deleted. Use Continue editing to start a new draft from the live site.');
+    this.name = 'DraftExpiredError';
+  }
+}
+
 export class WorkspaceCrashLoopError extends Error {
   readonly crashLoop = true;
   readonly oom: boolean;

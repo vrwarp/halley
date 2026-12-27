@@ -23,6 +23,8 @@ sources:
   - packages/web/src/components/UserMessageBadges.tsx
   - packages/web/src/components/PendingDeploysCard.tsx
   - packages/web/src/components/ArchiveChangesView.tsx
+  - packages/web/src/components/ExpiredDraftView.tsx
+  - packages/control-plane/src/draft-expiry.ts
   - packages/web/src/components/MakeCopyModal.tsx
   - packages/web/src/components/InstallAppBanner.tsx
   - packages/control-plane/src/reaper.ts
@@ -130,7 +132,7 @@ For contributors this tab is labeled **Your proposals**; their own work is under
 - *Discard*: click the trash can icon on your draft's card on the dashboard (**Discard draft** / **Discard proposal**; there is no discard button inside an open draft). It warns "This permanently removes the unpublished draft. Your live site isn't affected." (for a contributor it says "unpublished proposal"). Discarding cannot be undone, and a discarded draft is gone for everyone, not just for you.
   - The trash can icon appears only on your own drafts' cards, so from the dashboard you can discard only your own. A teammate's card under **Team drafts (read-only)** has no trash can, only **View →** and **Copy to my drafts**; to remove a teammate's draft, ask them or an admin (admins can do it from the **Admin** page).
   - A published update has no trash can; it stays under **Published history**. Only a publish running at that moment blocks discarding: **"Cannot delete a draft while publishing is in progress."** A draft marked **Needs attention** can be discarded right away.
-  - Discarding is not the only way a draft ends: one left untouched for 420 days (unless your administrator changed the number) expires as described under "Sleeping, limits, and cleanup". Opening a draft never loses work.
+  - Discarding is not the only way a draft ends: one left untouched for 90 days (unless your administrator changed the number) expires as described under "Sleeping, limits, and cleanup". Opening a draft counts as using it and never loses work.
 - There is no manual "archive": published edits are kept automatically under **Published history**.
 - **Withdraw to edit** (on a contributor's submitted proposal) takes it out of review so it can be changed.
 
@@ -145,7 +147,9 @@ For contributors this tab is labeled **Your proposals**; their own work is under
 
 - A draft untouched for about 20 minutes pauses automatically. Changes and chat are kept; opening it shows **Waking up your draft…** briefly.
 - Only a limited number of drafts (5 by default, team-wide) are awake at once. When another needs to start, the longest-idle one is put to sleep. Drafts that are publishing are not put to sleep.
-- Files of unfinished drafts and published edits are kept 420 days unless your administrator changed it. After that: **This draft's preview expired after … days, but your conversation history is still here.** **Continue editing** and **Undo publication** still work.
+- Files of unfinished drafts and published edits are kept 90 days unless your administrator changed it.
+  - *An unfinished draft* that nobody used for that long expires: its unpublished changes are deleted for good and its card says **Expired**. Halley saves the chat first, and keeps the draft if it cannot. Opening it shows **This draft has expired** and the saved chat, or **No chat was saved for this draft.** (drafts that expired before Halley saved chats, or that never had one). **Continue editing** starts a new draft from the live site with a summary of the chat; the deleted changes are not in it.
+  - *A published edit* stays under **Published history** and says **This draft's preview expired after … days, but your conversation history is still here.** **Continue editing** and **Undo publication** still work.
 - **Browse & Ask** chats are deleted after 30 days idle (or the number of days your administrator set; the dashboard shows it).
 
 ## Email requests (when switched on)
@@ -229,7 +233,7 @@ Your initials, your name, and the small arrow at the top right of the dashboard 
 ## Technical notes (only for users who ask)
 
 - Sign-in is a 14-day cookie; the allow list is rechecked on every request. When an admin takes someone off it, any draft that person has open is disconnected right away.
-- Server defaults: 20-minute idle sleep, 5 awake workspaces, 420-day retention, 30-day Browse & Ask retention with a warning in the last 10 days, 30-minute empty-chat cleanup. The retention numbers shown on screen follow the server's settings. Installed dependencies are removed from sleeping and published workspaces after 7 days.
+- Server defaults: 20-minute idle sleep, 5 awake workspaces, 90-day retention, 30-day Browse & Ask retention with a warning in the last 10 days, 30-minute empty-chat cleanup. The retention numbers shown on screen follow the server's settings. Installed dependencies are removed from sleeping and published workspaces after 7 days.
 - "Continue editing" starts from the current live branch; "Make a copy" branches from the draft's current state.
 - Retention removes a draft's workspace files on the Halley server, not anything on GitHub. Published changes stay in the site repository's history, each publish as its own squash-merged commit, so publishing twice in a day loses nothing.
 - "Merged" means merged on GitHub with the site deploy not yet verified.

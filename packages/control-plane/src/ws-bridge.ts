@@ -1,3 +1,4 @@
+import { isExpiredDraft } from './session-state.js';
 import { type ChatServerMessage, type PublishProgressPayload } from '@halley/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { type TimerHandle } from './clock.js';
@@ -232,6 +233,9 @@ export function register(
           );
         }
       };
+
+      // Nothing to connect to: the page shows the saved chat
+      if (isExpiredDraft(latestSession)) return;
 
       try {
         const ep = await driver.ensureRunning(latestSession);

@@ -86,7 +86,7 @@ export function register(app: App, ctx: ControlPlaneContext) {
           }
         : null;
 
-    // If volume expired (>420d), serve archived transcript from DB without waking a deleted volume
+    // If volume expired (ARCHIVE_RETENTION_DAYS), serve archived transcript from DB without waking a deleted volume
     if (s.volume_expired_at) {
       const ownArchive = db.getSessionArchive(s.id);
       if (ownArchive) {

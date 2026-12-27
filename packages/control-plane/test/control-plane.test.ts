@@ -307,7 +307,7 @@ describe('control-plane auth, allowlist, spend caps & session permissions', () =
       });
 
       const { runReaperPass } = await import('../src/reaper.js');
-      await runReaperPass(cfg, cp.db, driver, now);
+      await runReaperPass(cfg, cp.db, driver, now, { saveDraftChat: async () => true });
 
       expect(pruned).toContain('draft-10d');
       expect(pruned).toContain('merged-425d');

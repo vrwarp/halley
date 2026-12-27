@@ -32,6 +32,7 @@ import {
   IN_FLIGHT_PUBLISH_STATES_SQL,
   PUBLISH_STATE_SET,
   SESSION_STATUS_SET,
+  isExpiredDraft,
 } from './session-state.js';
 
 export interface SessionRecord {
@@ -1067,6 +1068,19 @@ export const MIGRATIONS: Migration[] = [
         if (!d.tableColumns(table).has('list_address')) d.db.exec(`ALTER TABLE ${table} ADD COLUMN list_address TEXT`);
       }
       if (!d.tableColumns('email_threads').has('shown_card')) d.db.exec('ALTER TABLE email_threads ADD COLUMN shown_card TEXT');
+    },
+  },
+  {
+    version: 30,
+    name: 'expired drafts that were reopened are normal drafts again',
+    up: (d) => {
+      // Opening an expired draft used to start a new workspace for it and leave the mark in place, so
+      // new work there was neither backed up nor openable once expired drafts stopped starting.
+      d.db.exec(`
+        UPDATE editor_sessions SET volume_expired_at = NULL
+        WHERE volume_expired_at IS NOT NULL AND last_active_at > volume_expired_at
+          AND status NOT IN ('published', 'merged')
+      `);
     },
   },
 ];
@@ -2142,7 +2156,8 @@ export class ControlPlaneDb {
   ): EditorSessionDto {
     const isOwner = row.owner_user_id === viewer.id;
     const isBrowse = row.kind === 'browse';
-    const isFrozen = row.status === 'published' || row.status === 'merged';
+    // Published, or expired with its files gone: nothing left to change
+    const isFrozen = row.status === 'published' || row.status === 'merged' || isExpiredDraft(row);
     const staff = viewer.isAdmin || viewer.isStaffEditor === true;
     const viewerIsContributor = isContributorUser(viewer);
     const proposalStatus: ProposalStatus =

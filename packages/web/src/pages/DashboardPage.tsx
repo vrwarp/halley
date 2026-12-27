@@ -73,6 +73,13 @@ interface Props {
  * proposals are waiting for review.
  */
 function statusBadge(s: EditorSessionDto, opts: { inReviewList?: boolean } = {}) {
+  if (s.volumeExpired) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
+        Expired
+      </span>
+    );
+  }
   if (s.publishState === 'published') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/70">

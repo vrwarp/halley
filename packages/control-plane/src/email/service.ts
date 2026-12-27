@@ -8,6 +8,7 @@
  * the fallback (every 60 s, or every 5 minutes while the webhook subscription is healthy). The
  * webhook payload is never trusted: every message is re-read from the mailbox and classified.
  */
+import { isExpiredDraft } from '../session-state.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -760,10 +761,10 @@ export class EmailService {
       // follow-up from the live site owned by them, with its own one email. Anything else waits.
       const newestId = this.store.newestSessionInThread(root);
       const newest = newestId ? this.ctx.db.getSession(newestId) : null;
-      if (newest && (newest.status === 'published' || newest.status === 'merged') && verdict.kind === 'user' && addressed === 'to') {
+      if (newest && (newest.status === 'published' || newest.status === 'merged' || isExpiredDraft(newest)) && verdict.kind === 'user' && addressed === 'to') {
         const sender = this.ctx.db.getUserById(verdict.userId);
         if (sender) {
-          trace.push(`thread ${root.slice(0, 8)} is published: follow-up session for ${sender.email}`);
+          trace.push(`thread ${root.slice(0, 8)} is ${isExpiredDraft(newest) ? 'expired' : 'published'}: follow-up session for ${sender.email}`);
           await this.startSessionFromEmail(id, mail, sender, s, base, finish, trace, dry, { followUpOf: newest, root });
           return;
         }
@@ -962,7 +963,7 @@ export class EmailService {
         if (!owner) return holdAll(`${address} is no longer watched`);
         session = await this.startThread(owner, last, rows[0]!.id);
         this.store.setThreadList(session.id, address);
-      } else if (session.status === 'published' || session.status === 'merged') {
+      } else if (session.status === 'published' || session.status === 'merged' || isExpiredDraft(session)) {
         const owner = this.ctx.db.getUserById(session.owner_user_id);
         if (!owner) return holdAll('The owner of the published draft has no account anymore');
         session = await this.startFollowUp(session, owner);
@@ -990,7 +991,7 @@ export class EmailService {
       if (!speaker || !lastMail) throw new Error('the message or its sender is gone');
       let session = this.newestDraft(root);
       if (!session) session = await this.startThread(speaker, lastMail, last.id);
-      else if (session.status === 'published' || session.status === 'merged') session = await this.startFollowUp(session, speaker);
+      else if (session.status === 'published' || session.status === 'merged' || isExpiredDraft(session)) session = await this.startFollowUp(session, speaker);
       // Emails that never reached the agent because the workspace did not start: "try again" runs them
       const draftId = session.id;
       const kept = this.store.listPendingForThread(session.email_thread_root ?? session.id).filter((r) => r.session_id === draftId);
@@ -1642,7 +1643,7 @@ export class EmailService {
   private async addToSession(session: SessionRecord, root: string, actor: UserDto, add: InboundEmailRow[]): Promise<SessionRecord> {
     const nowIso = new Date(this.ctx.clock.now()).toISOString();
     let target = session;
-    if (session.status === 'published' || session.status === 'merged') {
+    if (session.status === 'published' || session.status === 'merged' || isExpiredDraft(session)) {
       const owner = this.ctx.db.getUserById(session.owner_user_id) ?? actor;
       target = await duplicateSessionForUser(this.ctx, session, owner, { title: `Follow-up: ${cleanSubject(session.title)}`, waitForHandoff: true });
       this.ctx.db.updateSession(target.id, {
@@ -1800,7 +1801,7 @@ export class EmailService {
       }
       try {
         let target = src;
-        if (src.status === 'published' || src.status === 'merged') {
+        if (src.status === 'published' || src.status === 'merged' || isExpiredDraft(src)) {
           const owner = this.ctx.db.getUserById(src.owner_user_id) ?? by;
           target = await duplicateSessionForUser(this.ctx, src, owner, { title: `Follow-up: ${cleanSubject(src.title)}`, waitForHandoff: true });
           this.ctx.db.updateSession(target.id, { requested_by_email: by.email, email_thread_root: src.email_thread_root ?? null });
