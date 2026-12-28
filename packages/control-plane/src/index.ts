@@ -20,7 +20,8 @@ import {
   isContributorUser,
   isProposalLockedForUser,
 } from './db.js';
-import { type WorkspaceDriver } from './drivers/workspace-driver.js';
+import { DraftExpiredError, type WorkspaceDriver } from './drivers/workspace-driver.js';
+import { isExpiredDraft } from './session-state.js';
 import { ControlPlaneMirror } from './drivers/control-plane-mirror.js';
 import { WorkspaceHostDriver } from './drivers/workspace-host-driver.js';
 import { GitHubService } from './github/client.js';
@@ -36,6 +37,7 @@ import {
   runWithContext,
 } from './request-context.js';
 import { createRunnerClient } from './runner-client.js';
+import { createDraftChatSaver } from './draft-expiry.js';
 import { startSessionReaper } from './reaper.js';
 import { OptimizeService } from './routes/optimize.js';
 import { PublishService } from './routes/publish.js';
@@ -291,6 +293,7 @@ export function createControlPlane(
     if (err instanceof ScreenshotBusyError) {
       return c.json({ error: err.message, retryable: true }, 503);
     }
+    if (err instanceof DraftExpiredError) return c.json({ error: err.message }, 409);
     return c.json(
       { error: "That didn't work. Please try again." },
       500,
@@ -328,6 +331,7 @@ export function createControlPlane(
     if (s.kind === 'browse') {
       return { error: 'Browse & Ask chats are read-only. Use Start editing first.', status: 403 as const };
     }
+    if (isExpiredDraft(s)) return { error: new DraftExpiredError().message, status: 409 as const };
     if (s.status === 'published' || s.status === 'merged') {
       return { error: 'This draft has already been published.', status: 409 as const };
     }
@@ -347,6 +351,7 @@ export function createControlPlane(
     if (s.kind === 'browse') {
       return { error: 'Browse & Ask chats are read-only. Use Start editing first.', status: 403 as const };
     }
+    if (isExpiredDraft(s)) return { error: new DraftExpiredError().message, status: 409 as const };
     if (s.status === 'published' || s.status === 'merged') {
       return { error: 'This draft has already been published.', status: 409 as const };
     }
@@ -481,6 +486,7 @@ export function createControlPlane(
     email,
     help,
     handleWsUpgrade,
+    saveDraftChat: createDraftChatSaver({ db, driver, runnerFetch, clock }),
     hasActiveConnections: (sessionId: string) => (browserWsBySession.get(sessionId)?.size ?? 0) > 0,
     dispose,
     drainInFlight,
@@ -543,6 +549,7 @@ if (isMain) {
   const stopReaper = startSessionReaper(config, cp.db, cp.driver, {
     clock,
     hasActiveConnections: cp.hasActiveConnections,
+    saveDraftChat: cp.saveDraftChat,
     extraPasses: [
       { name: 'manual-merge reconcile', run: () => cp.publishService.reconcileManualMerges() },
     ],

@@ -173,6 +173,8 @@ export function useSessionMeta({ sessionId, initialSpend, onReadOnly, onLoadStar
   // Wake a sleeping workspace once; poll while it boots or Astro is not ready yet.
   useEffect(() => {
     if (!session) return;
+    // An expired draft has nothing to wake; ExpiredDraftView shows its saved chat
+    if (session.volumeExpired && session.status !== 'published' && session.status !== 'merged') return;
     if (session.status === 'sleeping' && !wakeRequestedRef.current) {
       wakeRequestedRef.current = true;
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -199,7 +201,7 @@ export function useSessionMeta({ sessionId, initialSpend, onReadOnly, onLoadStar
       void loadSessionMeta();
     }, 1500);
     return () => clearInterval(timer);
-  }, [sessionId, session?.status, session?.astroReady, astroReady]);
+  }, [sessionId, session?.status, session?.volumeExpired, session?.astroReady, astroReady]);
 
   return {
     session,

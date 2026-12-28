@@ -18,12 +18,18 @@ async function removeBranchBackup(driver: WorkspaceDriver, session: SessionRecor
     .catch((err) => ignore(err, 'reaper: removing a destroyed draft\'s branch from the mirror failed', { sessionId: session.id }));
 }
 
+/**
+ * Saves a draft's chat where it outlives the draft's files. Anything but true: keep the files.
+ * 'skipped': tried recently, so nothing was woken this time.
+ */
+export type SaveDraftChat = (session: SessionRecord) => Promise<boolean | 'skipped'>;
+
 export async function runReaperPass(
   config: HalleyConfig,
   db: ControlPlaneDb,
   driver: WorkspaceDriver,
   now = realClock.now(),
-  opts?: { hasActiveConnections?: (sessionId: string) => boolean },
+  opts?: { hasActiveConnections?: (sessionId: string) => boolean; saveDraftChat?: SaveDraftChat },
 ): Promise<void> {
   await driver.reconcileSessions?.().catch((err) => ignore(err, 'reaper: reconcileSessions failed'));
   const sessions = db.listSessions();
@@ -37,6 +43,9 @@ export async function runReaperPass(
     activeRunSessionIds.has(s.id) ||
     isPublishInFlight(s.publish_state) ||
     s.publish_state === 'failed_conflict';
+
+  // Saving a chat wakes its draft, and waking can put someone else's to sleep: one per pass
+  let savedChatThisPass = false;
 
   // Sessions are processed with bounded concurrency so one slow supervisor call (stop/prune/destroy)
   // can't stall the whole pass; a failure on one session never aborts the others.
@@ -159,7 +168,8 @@ export async function runReaperPass(
       return;
     }
 
-    // 4. Expire abandoned drafts after ARCHIVE_RETENTION_DAYS (default 420d) from last activity
+    // 4. Expire abandoned drafts after ARCHIVE_RETENTION_DAYS (default 420d) from last activity.
+    //    Their chat exists only in the volume: the volume is kept until the chat is saved.
     if ((s.status === 'sleeping' || s.status === 'error') && !isPublishProtected(s)) {
       const lastActive = new Date(s.last_active_at).getTime();
       if (now - lastActive > retentionMs) {
@@ -167,12 +177,25 @@ export async function runReaperPass(
         if (
           freshBeforeExpire &&
           (freshBeforeExpire.status === 'sleeping' || freshBeforeExpire.status === 'error') &&
-          !isPublishProtected(freshBeforeExpire)
+          !isPublishProtected(freshBeforeExpire) &&
+          !opts?.hasActiveConnections?.(s.id) &&
+          !savedChatThisPass
         ) {
+          savedChatThisPass = true;
+          const saved = await opts?.saveDraftChat?.(freshBeforeExpire);
+          // A draft that can't be saved must not use up every pass and keep the others from expiring
+          if (saved === 'skipped') savedChatThisPass = false;
+          if (saved !== true) return;
+          if (opts?.hasActiveConnections?.(freshBeforeExpire.id)) {
+            // Someone opened it meanwhile: it is in use again
+            db.updateSession(freshBeforeExpire.id, { last_active_at: new Date(now).toISOString() });
+            return;
+          }
           console.log(`[reaper] Expiring abandoned draft volume for session ${freshBeforeExpire.id}`);
           try {
             await driver.destroy(freshBeforeExpire);
             db.updateSession(freshBeforeExpire.id, {
+              status: 'sleeping',
               volume_expired_at: new Date(now).toISOString(),
             });
             await removeBranchBackup(driver, freshBeforeExpire);
@@ -281,6 +304,7 @@ export interface ReaperDeps {
   clock?: Clock;
   intervalMs?: number;
   hasActiveConnections?: (sessionId: string) => boolean;
+  saveDraftChat?: SaveDraftChat;
   /** Extra maintenance run after each pass (e.g. manual-merge reconciliation); failures are logged. */
   extraPasses?: Array<{ name: string; run: () => Promise<unknown> }>;
 }
@@ -303,6 +327,7 @@ export function startSessionReaper(
       inFlight = true;
       void runReaperPass(config, db, driver, clock.now(), {
         hasActiveConnections: deps.hasActiveConnections,
+        saveDraftChat: deps.saveDraftChat,
       })
         .catch((err) => logger.error('reaper pass failed', { code: 'REAPER_PASS_FAILED', err }))
         .then(() => runMaintenancePass(config, db, maintenance, clock.now(), driver))

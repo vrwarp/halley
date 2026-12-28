@@ -22,6 +22,15 @@ export function isPublishInFlight(state: string | null | undefined): boolean {
   return state !== null && state !== undefined && IN_FLIGHT_PUBLISH_STATES.has(state as PublishState);
 }
 
+/**
+ * An unpublished draft whose files were deleted after the retention time. It can be read and
+ * continued from the live site, but not started: that would give a blank workspace under its name.
+ * (A published one is different: what it changed is on the live site.)
+ */
+export function isExpiredDraft(s: { status: string; volume_expired_at: string | null }): boolean {
+  return Boolean(s.volume_expired_at) && s.status !== 'published' && s.status !== 'merged';
+}
+
 export const SESSION_STATUS_SET: ReadonlySet<string> = new Set<string>(SessionStatusSchema.options);
 export const PUBLISH_STATE_SET: ReadonlySet<string> = new Set<string>(PublishStateSchema.options);
 

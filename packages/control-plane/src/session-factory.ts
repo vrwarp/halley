@@ -1,6 +1,7 @@
 /**
  * Session creation shared by the web routes and email intake.
  */
+import { isExpiredDraft } from './session-state.js';
 import type { UserDto } from '@halley/shared';
 import { deriveWorkspaceToken } from '@halley/shared/auth';
 import { slugify, type ControlPlaneContext } from './control-plane-context.js';
@@ -65,7 +66,7 @@ export async function createSessionForUser(
 
 /**
  * Duplicates `src` for `user`: a branch-off copy of an open draft, or a fresh-from-main
- * `continuation` of a published one (carrying the transcript handoff note).
+ * `continuation` of a published or expired one (carrying the transcript handoff note).
  */
 export async function duplicateSessionForUser(
   ctx: ControlPlaneContext,
@@ -105,7 +106,7 @@ export async function duplicateSessionForUser(
     }
   }
 
-  const isFinished = src.status === 'published' || src.status === 'merged';
+  const isFinished = src.status === 'published' || src.status === 'merged' || isExpiredDraft(src);
   const mode = isFinished ? 'fresh-from-main' : 'branch-off';
   const kind = isFinished ? 'continuation' : 'edit';
   const id = randomUUID();

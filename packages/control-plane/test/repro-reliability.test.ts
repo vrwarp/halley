@@ -645,10 +645,10 @@ describe('control-plane reliability regressions', () => {
       pushSessionBranch: async () => {},
       fetchIntoSession: async () => {},
     } as WorkspaceDriver;
-    await runReaperPass(t.cfg, t.db, driver);
+    await runReaperPass(t.cfg, t.db, driver, undefined, { saveDraftChat: async () => true });
     expect(t.db.getSession('sess-1')!.volume_expired_at).toBeNull();
     fail = false;
-    await runReaperPass(t.cfg, t.db, driver);
+    await runReaperPass(t.cfg, t.db, driver, undefined, { saveDraftChat: async () => true });
     expect(t.db.getSession('sess-1')!.volume_expired_at).toBeTruthy();
   });
 

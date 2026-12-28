@@ -72,6 +72,7 @@ import { flyToChip } from '../components/attachFlight.js';
 import { ArchiveChangesView } from '../components/ArchiveChangesView.js';
 import { ChatMessageContent, parseUserMessageDisplay } from '../components/ChatMessageContent.js';
 import { CapturePrimerModal } from '../components/CapturePrimerModal.js';
+import { ExpiredDraftView } from '../components/ExpiredDraftView.js';
 import { MakeCopyModal } from '../components/MakeCopyModal.js';
 import { UserMessageBadges } from '../components/UserMessageBadges.js';
 import { ConflictCards } from '../components/ConflictCards.js';
@@ -1498,6 +1499,20 @@ export function EditorPage({
           <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
           <span>Opening your draft…</span>
         </div>
+      </>
+    );
+  }
+
+  if (session.volumeExpired && session.status !== 'published' && session.status !== 'merged') {
+    return (
+      <>
+        {overlays}
+        <ExpiredDraftView
+          session={session}
+          retentionDays={archiveRetentionDays}
+          onBack={onBack}
+          onOpenSession={(id) => onOpenSession(id)}
+        />
       </>
     );
   }

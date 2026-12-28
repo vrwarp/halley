@@ -22,10 +22,11 @@ import type { GitHubService } from '../github/client.js';
 import { writeCrashNote } from '@halley/shared/log-files';
 import { ignore, logger, orDefault } from '../log.js';
 import { correlationHeaders } from '../request-context.js';
-import { isPublishInFlight } from '../session-state.js';
+import { isExpiredDraft, isPublishInFlight } from '../session-state.js';
 import { ControlPlaneMirror, type EnsureMirrorOptions } from './control-plane-mirror.js';
 import {
   CrashLoopTracker,
+  DraftExpiredError,
   WorkspaceCrashLoopError,
   type BootProgressListener,
   type DoctorCheckResult,
@@ -854,6 +855,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
 
   /** Crash-loop gate + startOrWake, tracked in `booting` so reconcile leaves the row alone. */
   private bootSession(latest: SessionRecord): Promise<WorkspaceEndpoint> {
+    if (isExpiredDraft(latest)) return Promise.reject(new DraftExpiredError());
     try {
       this.crashTracker.assertCanAttempt(latest.id);
     } catch (err) {
@@ -1133,6 +1135,7 @@ export class WorkspaceHostDriver implements WorkspaceDriver {
    * already in flight settle (bounded) so the two never race on the supervisor or the lease.
    */
   restart(session: SessionRecord): Promise<WorkspaceEndpoint> {
+    if (isExpiredDraft(this.db.getSession(session.id) ?? session)) return Promise.reject(new DraftExpiredError());
     const previous = this.ensureInflight.get(session.id);
     const p: Promise<WorkspaceEndpoint> = this.restartOnce(session, previous).finally(() => {
       if (this.ensureInflight.get(session.id) === p) this.ensureInflight.delete(session.id);
