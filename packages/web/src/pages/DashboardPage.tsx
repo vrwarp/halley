@@ -913,7 +913,7 @@ export function DashboardPage({
                                 onClick={() => handleDelete(s)}
                                 title={isContributor ? 'Discard proposal' : 'Discard draft'}
                                 aria-label={isContributor ? 'Discard proposal' : 'Discard draft'}
-                                className="flex h-7 w-7 items-center justify-center rounded text-stone-400 hover:bg-stone-100 hover:text-red-600"
+                                className="flex h-7 w-7 items-center justify-center rounded text-stone-600 hover:bg-stone-100 hover:text-red-600"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
