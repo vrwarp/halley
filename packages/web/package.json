@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@halley/shared": "workspace:*",
+    "@khmyznikov/pwa-install": "0.7.0",
+    "lit": "^3.3.3",
     "lucide-react": "^0.487.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

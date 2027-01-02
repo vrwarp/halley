@@ -1,10 +1,10 @@
 import type { SpendStatusDto, UserDto } from '@halley/shared';
-import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, PlusSquare, Settings, Share } from 'lucide-react';
+import { ChevronDown, Download, LifeBuoy, ListChecks, LogOut, Settings } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useHelp } from '../help/HelpProvider.js';
 import { getAppHistory } from '../lib/app-history.js';
 import { myHelpUrl } from '../lib/app-route.js';
-import { usePwaInstall } from '../pwa/usePwaInstall.js';
+import { INSTALL_GUIDE_FAILED, usePwaInstall } from '../pwa/usePwaInstall.js';
 
 interface AccountMenuProps {
   user: UserDto;
@@ -40,11 +40,9 @@ export function AccountMenu({
   onLogout,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
-  const [showIosTip, setShowIosTip] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { isStandalone, canPromptInstall, isIosSafari, triggerInstall } = usePwaInstall();
+  const { canInstall, guideFailed, triggerInstall } = usePwaInstall();
 
-  const showInstallItem = !isStandalone && (canPromptInstall || isIosSafari);
   const initials = getUserInitials(user.name, user.email);
   const totalBudget = spend.dailyCapUsd + spend.extraGrantedUsd;
 
@@ -61,13 +59,11 @@ export function AccountMenu({
     const onPointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
-        setShowIosTip(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpen(false);
-        setShowIosTip(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -78,13 +74,10 @@ export function AccountMenu({
     };
   }, [open]);
 
-  const handleInstallClick = () => {
-    if (canPromptInstall) {
-      setOpen(false);
-      void triggerInstall();
-    } else if (isIosSafari) {
-      setShowIosTip((prev) => !prev);
-    }
+  const handleInstallClick = async () => {
+    setOpen(false);
+    // The install steps could not load: the menu says so
+    if (!(await triggerInstall())) setOpen(true);
   };
 
   return (
@@ -93,7 +86,6 @@ export function AccountMenu({
         type="button"
         onClick={() => {
           setOpen((prev) => !prev);
-          if (open) setShowIosTip(false);
         }}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -200,32 +192,16 @@ export function AccountMenu({
                 </span>
               )}
             </button>
-            {showInstallItem && (
+            {canInstall && (
               <>
-                <button type="button" role="menuitem" onClick={handleInstallClick} className={menuItemClass}>
+                <button type="button" role="menuitem" onClick={() => void handleInstallClick()} className={menuItemClass}>
                   <Download className="h-4 w-4 shrink-0 text-stone-500" />
                   <span>Install Halley app</span>
                 </button>
-                {showIosTip && (
-                  <ol className="mx-2 mt-1 mb-1.5 space-y-1.5 rounded-xl bg-[#FAF9F7] p-3 text-xs text-stone-600">
-                    <li className="flex items-center gap-2">
-                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-stone-200/80 text-[10px] font-semibold text-stone-700">
-                        1
-                      </span>
-                      <span className="flex items-center gap-1">
-                        Tap <Share className="inline h-3.5 w-3.5 text-stone-800" /> <strong>Share</strong> in Safari
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-stone-200/80 text-[10px] font-semibold text-stone-700">
-                        2
-                      </span>
-                      <span className="flex items-center gap-1">
-                        Choose <PlusSquare className="inline h-3.5 w-3.5 text-stone-800" />{' '}
-                        <strong>Add to Home Screen</strong>
-                      </span>
-                    </li>
-                  </ol>
+                {guideFailed && (
+                  <p role="alert" className="px-2 pb-1.5 text-xs text-red-800">
+                    {INSTALL_GUIDE_FAILED}
+                  </p>
                 )}
               </>
             )}
