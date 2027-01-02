@@ -2,7 +2,7 @@
 topic: dashboard-and-drafts
 title: The dashboard, drafts, and your account
 summary: Signing in, dashboard tabs/cards/filter, draft statuses, copy/discard/rename, sleeping and expiry, team drafts, email requests, account menu, installing the app.
-reviewed: 11117ac
+reviewed: a798230
 sources:
   - packages/web/src/pages/AdminPage.tsx
   - packages/web/src/help/error-card/words.ts
@@ -27,6 +27,8 @@ sources:
   - packages/control-plane/src/draft-expiry.ts
   - packages/web/src/components/MakeCopyModal.tsx
   - packages/web/src/components/InstallAppBanner.tsx
+  - packages/web/src/pwa/usePwaInstall.ts
+  - packages/web/src/pwa/install-guide.ts
   - packages/control-plane/src/reaper.ts
   - packages/control-plane/src/config.ts
   - packages/control-plane/src/auth/google.ts
@@ -202,7 +204,11 @@ Your initials, your name, and the small arrow at the top right of the dashboard 
 ## Installing the app and updates
 
 - An **Install Halley** card ("Open Halley from your home screen.") sits at the bottom of the dashboard when installing is possible. **Install** starts it; X hides the card permanently on that device.
-- On iPhone/iPad Safari, tapping **Install** makes the card itself show the two steps: tap Safari's **Share** button, then **Add to Home Screen**. Safari does not prompt by itself. On an iPhone or iPad this works in Safari; other browsers and in-app browsers there may not offer it.
+- In Chrome or Edge on a computer or an Android device, **Install** opens the browser's own install prompt.
+- Some browsers can install Halley but have no prompt of their own: any browser on an iPhone or iPad, Safari 17 or later on a Mac with macOS Sonoma or later, and Firefox on an Android phone held upright. There, **Install** opens a panel with the steps for that browser. On an iPhone or iPad the steps lead to *Add to Home Screen* in the Share menu; in Safari on a Mac they lead to *Add to Dock*. The panel only shows the steps; the person does them in the browser's own menus. It follows the browser's language, so it may not be in English. On an iPhone, iPad, or Mac, X closes it. On Android, tap **Install** once more in the panel to see the steps, and drag the small gray handle at its top down to the bottom of the screen to close it.
+- Inside another app's built-in browser (for example a link opened in Instagram) on an iPhone or iPad, the panel says to open Halley in a regular browser first and has a button that copies the link.
+- If the steps cannot load, Halley shows "Couldn't load the install steps. Check your connection, then reload the page and try again."
+- If there is no card and no **Install Halley app** in the account menu, the browser cannot install Halley (for example Firefox on a computer), or it is already installed.
 - The browser's own menu entry (for example *Add to Home screen* or *Install app* in Chrome) installs the same app and works just as well.
 - The installed app is the same website in its own window, with the same sign-in and the same drafts; it is not a second copy. A draft open in two windows (app and browser, or two devices) is one draft: changes made in either land in the same place.
 - The installed icon opens Halley at the dashboard, never at one particular draft; open the draft from there. There is one icon for the whole app, not one per draft.

@@ -1,7 +1,7 @@
-import { Download, PlusSquare, Share, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useState } from 'react';
 import { reportIgnored } from '../lib/retry.js';
-import { usePwaInstall } from '../pwa/usePwaInstall.js';
+import { INSTALL_GUIDE_FAILED, usePwaInstall } from '../pwa/usePwaInstall.js';
 
 const DISMISS_STORAGE_KEY = 'halley_install_banner_dismissed_v1';
 
@@ -20,11 +20,10 @@ function readDismissed(): boolean {
  * with the primary CTA. Automatically hidden when installed or dismissed.
  */
 export function InstallAppBanner() {
-  const { isStandalone, canPromptInstall, isIosSafari, triggerInstall } = usePwaInstall();
+  const { canInstall, guideFailed, triggerInstall } = usePwaInstall();
   const [dismissed, setDismissed] = useState(readDismissed);
-  const [showIosTip, setShowIosTip] = useState(false);
 
-  if (dismissed || isStandalone || (!canPromptInstall && !isIosSafari)) {
+  if (dismissed || !canInstall) {
     return null;
   }
 
@@ -34,14 +33,6 @@ export function InstallAppBanner() {
       window.localStorage.setItem(DISMISS_STORAGE_KEY, '1');
     } catch (err) {
       reportIgnored(err, 'install-banner-write-dismissed');
-    }
-  };
-
-  const handleInstall = () => {
-    if (canPromptInstall) {
-      void triggerInstall();
-    } else if (isIosSafari) {
-      setShowIosTip((prev) => !prev);
     }
   };
 
@@ -64,7 +55,7 @@ export function InstallAppBanner() {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={handleInstall}
+            onClick={() => void triggerInstall()}
             className="inline-flex h-10 items-center rounded-xl bg-[#F5F4F0] px-3.5 text-xs font-semibold text-stone-900 transition hover:bg-[#EAE7E1]"
           >
             Install
@@ -80,26 +71,10 @@ export function InstallAppBanner() {
         </div>
       </div>
 
-      {showIosTip && (
-        <ol className="mt-3 space-y-2 border-t border-[#F0EEEB] pt-3 text-xs text-stone-600">
-          <li className="flex items-center gap-2">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#F5F4F0] text-[11px] font-semibold text-stone-700">
-              1
-            </span>
-            <span className="flex items-center gap-1">
-              Tap <Share className="inline h-3.5 w-3.5 text-stone-800" /> <strong>Share</strong> in Safari
-            </span>
-          </li>
-          <li className="flex items-center gap-2">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#F5F4F0] text-[11px] font-semibold text-stone-700">
-              2
-            </span>
-            <span className="flex items-center gap-1">
-              Choose <PlusSquare className="inline h-3.5 w-3.5 text-stone-800" />{' '}
-              <strong>Add to Home Screen</strong>
-            </span>
-          </li>
-        </ol>
+      {guideFailed && (
+        <p role="alert" className="mt-3 border-t border-[#F0EEEB] pt-3 text-xs text-red-800">
+          {INSTALL_GUIDE_FAILED}
+        </p>
       )}
     </section>
   );
